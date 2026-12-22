@@ -146,7 +146,7 @@ const record = { id: 'US-2026-0001', slug: 'a-b', title: 'Fire & graffiti at 100
 
 describe('exports', () => {
   it('provenance names the query, its address, the version, the citation and the license', () => {
-    expect(meta.query).toBe('Published records (V1, V2 and V3): Jan. 1, 2026 to today · Michigan')
+    expect(meta.query).toBe('Published records (V1, V2 and V3): Jan 1, 2026 to today · Michigan')
     expect(meta.query_url).toMatch(/\/incidents\?state=MI&from=2026-01-01$/)
     expect(meta.citation).toContain('(Version 2026.12.21) [Data set]. Query: Published records')
     expect(meta.license).toBe('CC BY 4.0')

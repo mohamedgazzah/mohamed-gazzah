@@ -1,9 +1,8 @@
-import { FileSpreadsheet } from 'lucide-react'
 import { BarList } from '@/components/charts/BarList'
 import { ChartTips } from '@/components/charts/ChartTips'
 import { MiniMap } from '@/components/charts/MiniMap'
 import { PeriodColumns } from '@/components/charts/PeriodColumns'
-import { StateMap } from '@/components/charts/StateMap'
+import { DiamondMap, DiamondScale } from '@/components/charts/DiamondMap'
 import { mapClasses } from '@/lib/choropleth'
 import type { ChartSpec } from '@/lib/chart-svg'
 import { chartNotes, chartTitle } from '@/lib/chart-spec'
@@ -78,17 +77,22 @@ export function ChartPanel({
     ) : model.kind === 'bars' ? (
       bars(model.x.map((x) => x.total), model.x.map(xHref), `${title}: all records`)
     ) : (
-      <StateMap counts={counts(model.x.map((x) => x.total))} stateHref={(code) => recordsHref({ ...filters, state: [code], city: null }, view)} noun="record" />
+      <>
+        <DiamondMap counts={counts(model.x.map((x) => x.total))} label={`${title}: map`} stateHref={(code) => recordsHref({ ...filters, state: [code], city: null }, view)} />
+        <div className="legend">
+          <DiamondScale />
+        </div>
+      </>
     )
 
   const notes = chartNotes(model, range)
   return (
-    <section id="chart" aria-labelledby="chart-heading" className="count-card mt-6">
-      <h3 id="chart-heading" className="text-xl leading-tight">
+    <section id="chart" aria-labelledby="chart-heading" className="count-panel">
+      <h3 id="chart-heading" className="t-panel">
         {title}
       </h3>
       <GroupControls key={`${view.by}-${view.by2}`} filters={filters} view={view} mode="chart" />
-      <figure className="mt-5" aria-labelledby="chart-heading">
+      <figure className="chart-figure" aria-labelledby="chart-heading">
         <p className="sr-only">
           {model.kind === 'map' ? 'A map of the United States shaded by the number of records in each state.' : `A chart of records by ${by.noun}.`}
           {split ? ` One panel for all records, then one for each ${GROUP_FIELDS[model.by2!].noun}.` : ''} The numbers are in the table after the chart.
@@ -123,26 +127,25 @@ export function ChartPanel({
         ) : null}
       </figure>
 
-      <p className="no-print chart-downloads mt-4">
-        <span className="text-sm font-semibold">Download this chart:</span>
-        <ChartDownloads spec={spec} sprite={sprite} fileName={fileName} className="btn btn-quiet btn-sm" />
-        <a href={downloadHref('chart-csv', filters, view)} className="btn btn-quiet btn-sm" download>
-          <FileSpreadsheet aria-hidden="true" size={16} />
+      <p className="no-print chart-downloads">
+        <span>Download this chart:</span>
+        <ChartDownloads spec={spec} sprite={sprite} fileName={fileName} className="link link-sm" />
+        <a href={downloadHref('chart-csv', filters, view)} className="link link-sm" download>
           Its numbers (CSV)
         </a>
       </p>
 
       {notes.length ? (
-        <ul className="mt-3 max-w-[80ch] space-y-1 text-sm text-muted">
+        <ul className="count-notes">
           {notes.map((n) => (
             <li key={n}>{n}</li>
           ))}
         </ul>
       ) : null}
 
-      <details className="mt-4">
-        <summary className="chart-table-summary">The numbers in this chart, as a table</summary>
-        <div className="mt-3">
+      <details className="table-toggle">
+        <summary className="link link-sm">The numbers in this chart, as a table</summary>
+        <div>
           <CountTable
             caption={`${title}: the numbers`}
             corner={by.label}

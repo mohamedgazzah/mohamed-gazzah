@@ -2,13 +2,12 @@
 
 import { useEffect } from 'react'
 
-const OPEN_MENUS = 'details.results-menu[open], details.custom-range[open]'
+const OPEN_MENUS = 'details.tool-menu[open]'
 
 /**
- * "Download or print" and "Custom range" are <details>, so they work without
+ * Export, Columns and Cite this view are <details>, so they work without
  * JavaScript. With it they close as menus do: on Escape, with focus back on
- * their button, and on a press outside them while they float over the page
- * (on phones the custom range opens in the page, and scrolling must not shut it).
+ * their button, and on a press outside them while they float over the page.
  */
 export function DismissMenus() {
   useEffect(() => {

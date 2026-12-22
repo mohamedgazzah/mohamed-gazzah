@@ -62,12 +62,12 @@ export function SummaryPanel({ pivot, filters, view, noun }: { pivot: Pivot; fil
   ].filter((n): n is string => !!n)
 
   return (
-    <section id="summary" aria-labelledby="summary-heading" className="count-card mt-6">
-      <h3 id="summary-heading" className="text-xl leading-tight">
+    <section id="summary" aria-labelledby="summary-heading" className="count-panel">
+      <h3 id="summary-heading" className="t-panel">
         {title}
       </h3>
       <GroupControls key={`${view.by}-${view.by2}`} filters={filters} view={view} mode="summary" />
-      <p className="no-print mt-3 mb-3 max-w-[72ch] text-sm text-muted">
+      <p className="no-print t-small">
         Select a count to see its records{by2 ? '; the arrow keys move between counts' : ''}. Export has this table as CSV or Excel.
       </p>
       <CountTable
@@ -81,7 +81,7 @@ export function SummaryPanel({ pivot, filters, view, noun }: { pivot: Pivot; fil
         noun={noun}
       />
       {notes.length ? (
-        <ul className="mt-3 max-w-[80ch] space-y-1 text-sm text-muted">
+        <ul className="count-notes">
           {notes.map((n) => (
             <li key={n}>{n}</li>
           ))}

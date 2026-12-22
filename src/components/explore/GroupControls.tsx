@@ -1,4 +1,3 @@
-import { ChevronDown } from 'lucide-react'
 import { serializeFilters, type Filters, type ViewState } from '@/lib/filters'
 import { GROUP_CHOICES, GROUP_FIELDS, type GroupKey } from '@/lib/grouping'
 
@@ -32,27 +31,21 @@ export function GroupControls({ filters, view, mode }: { filters: Filters; view:
       {carry.map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
-      <label htmlFor={`${id}-by`} className="group-control">
-        <span className="label">{mode === 'summary' ? 'Count by' : 'Chart by'}</span>
-        <span className="relative block">
-          <select id={`${id}-by`} name="by" defaultValue={view.by} className="control">
-            <Options />
-          </select>
-          <ChevronDown aria-hidden="true" size={16} className="pointer-events-none absolute end-3.5 top-1/2 -translate-y-1/2 text-muted" />
-        </span>
+      <label htmlFor={`${id}-by`} className="f-line group-control">
+        {mode === 'summary' ? 'Count by' : 'Chart by'}
+        <select id={`${id}-by`} name="by" defaultValue={view.by} className="line-input">
+          <Options />
+        </select>
       </label>
-      <label htmlFor={`${id}-by2`} className="group-control">
-        <span className="label">{mode === 'summary' ? 'Then by (columns)' : 'Split by'}</span>
-        <span className="relative block">
-          <select id={`${id}-by2`} name="by2" defaultValue={view.by2 ?? ''} className="control">
-            <option value="">Nothing</option>
-            {/* A split already in the address stays selectable, so the control shows what the chart draws. */}
-            <Options exclude={mode === 'chart' ? NO_CHART_SPLIT.filter((k) => k !== view.by2) : []} />
-          </select>
-          <ChevronDown aria-hidden="true" size={16} className="pointer-events-none absolute end-3.5 top-1/2 -translate-y-1/2 text-muted" />
-        </span>
+      <label htmlFor={`${id}-by2`} className="f-line group-control">
+        {mode === 'summary' ? 'Then by (columns)' : 'Split by'}
+        <select id={`${id}-by2`} name="by2" defaultValue={view.by2 ?? ''} className="line-input">
+          <option value="">Nothing</option>
+          {/* A split already in the address stays selectable, so the control shows what the chart draws. */}
+          <Options exclude={mode === 'chart' ? NO_CHART_SPLIT.filter((k) => k !== view.by2) : []} />
+        </select>
       </label>
-      <button type="submit" className="btn btn-sm group-apply">
+      <button type="submit" className="pill pill-outline group-apply">
         Show
       </button>
     </form>

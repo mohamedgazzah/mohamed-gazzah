@@ -1,9 +1,10 @@
 import type { Metadata } from 'next'
-import { ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
-import { legalLabel, verificationLabel } from '@/components/Badges'
-import { BrandMark } from '@/components/BrandMark'
+import { legalLabel } from '@/components/Badges'
+import { verificationWords } from '@/components/RecordList'
+import { Logo } from '@/components/Logo'
 import { PrintButton } from '@/components/PrintButton'
+import { DiamondMap, DiamondScale } from '@/components/charts/DiamondMap'
 import { StateMap } from '@/components/charts/StateMap'
 import { INCIDENT_TYPES, INCIDENT_TYPE_META, type IncidentType } from '@/db/enums'
 import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
@@ -47,7 +48,7 @@ function list(words: string[], joiner: 'or' | 'and'): string {
   return words.length <= 2 ? words.join(` ${joiner} `) : `${words.slice(0, -1).join(', ')} ${joiner} ${words.at(-1)}`
 }
 
-/** A date that wraps, if it must, only before its year: "Sept. 14," then "2026". */
+/** A date that wraps, if it must, only before its year: "Sept 14," then "2026". */
 function DateText({ text }: { text: string }) {
   const cut = text.lastIndexOf(', ')
   if (cut < 0) return <span className="whitespace-nowrap">{text}</span>
@@ -124,45 +125,42 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
   ].join('')
 
   return (
-    <main className="wrap print-report pt-8 pb-12">
-      <div className="no-print print-toolbar mb-6 flex flex-wrap items-center gap-4">
-        <PrintButton />
-        <Link href={explorePath(filters, vs)} className="arrow-link">
-          <ArrowLeft aria-hidden="true" size={16} className="nudge-back" />
+    <main className="wrap page print-report">
+      <div className="no-print print-toolbar">
+        <PrintButton className="pill pill-primary" />
+        <Link href={explorePath(filters, vs)} className="link link-sm">
           Back to Explore
         </Link>
-        <p className="text-sm text-muted">The printout lists every matching record. Use “Save as PDF” in the print dialog for a file.</p>
+        <p className="t-small">The printout lists every matching record. Use “Save as PDF” in the print dialog for a file.</p>
       </div>
 
       {/* On screen the report is shown as the sheet it prints on, in the light theme. */}
       <div className="paper print-sheet">
-      <header className="border-b border-rule pb-5">
-        <p className="kicker flex items-center gap-2">
-          {/* The mark is drawn, so it prints even without background graphics. */}
-          <span className="text-accent">
-            <BrandMark size={16} />
-          </span>
-          {SITE.fullName} · Report
+      <header className="print-head">
+        <p className="print-brand">
+          {/* The logo is drawn, so it prints even without background graphics. */}
+          <Logo className="logo logo-print" title={SITE.name} />
+          <span className="t-small">{SITE.fullName} · Report</span>
         </p>
-        <h1 className="mt-2 text-2xl leading-tight">{title}</h1>
-        <p className="mono mt-3 text-muted">
+        <h1 className="t-block">{title}</h1>
+        <p className="t-small">
           Printed {formatDate(today)} from {exploreUrl}
         </p>
-        <p className="mt-3 text-base">
-          <span className="font-semibold">Filters: </span>
-          {active.length ? active.map((c) => c.label).join(' · ') : 'none (all published records, verification levels V1, V2 and V3)'}
+        <p className="t-note">
+          Filters: {active.length ? active.map((c) => c.label).join(' · ') : 'none (all published records, verification levels V1, V2 and V3)'}
         </p>
       </header>
 
       {result.total === 0 ? (
-        <p className="mt-6 text-lg">No published records match these filters as of {formatDate(today)}.</p>
+        <p className="t-lead">No published records match these filters as of {formatDate(today)}.</p>
       ) : (
       <>
       <div className={`print-summary mt-6 ${wide ? 'print-summary-wide' : ''}`}>
       <section aria-labelledby="print-map" className="break-inside-avoid">
-        <h2 id="print-map" className="mb-2 text-base font-semibold">
+        <h2 id="print-map" className="t-panel print-h2">
           {focusName ? `${focusName}, by city` : 'By state'}
         </h2>
+        {focusCode ? (
         <StateMap
           counts={byState}
           stateHref={(code) => explorePath({ ...filters, state: [code], city: null }, vs)}
@@ -179,12 +177,20 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
           }
           noun={includesV1 ? 'incident' : 'record'}
         />
+        ) : (
+          <>
+            <DiamondMap counts={byState} label="Map of records by state" />
+            <div className="legend">
+              <DiamondScale />
+            </div>
+          </>
+        )}
       </section>
 
       <div className="print-totals">
         {/* A long list of places may run on to the next page (a row never splits); the map and the types stay whole. */}
         <section aria-labelledby="print-states">
-          <h2 id="print-states" className="mb-2 text-base font-semibold">
+          <h2 id="print-states" className="t-panel print-h2">
             {focusName ? 'Records by city' : 'Records by state'}
           </h2>
           {/* Many places: two tables side by side, each with its column names. */}
@@ -212,7 +218,7 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
           </div>
         </section>
         <section aria-labelledby="print-types" className="break-inside-avoid">
-          <h2 id="print-types" className="mb-2 text-base font-semibold">
+          <h2 id="print-types" className="t-panel print-h2">
             Records by incident type
           </h2>
           <table className="data-table print-table">
@@ -233,13 +239,13 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-sm text-muted">A record can have more than one type, so these can add up to more than the total.</p>
+          <p className="t-small">A record can have more than one type, so these can add up to more than the total.</p>
         </section>
       </div>
       </div>
 
-      <section aria-labelledby="print-records" className="mt-10">
-        <h2 id="print-records" className="mb-2 text-base font-semibold">
+      <section aria-labelledby="print-records" className="print-records">
+        <h2 id="print-records" className="t-panel print-h2">
           The records
         </h2>
         <div className="table-scroll">
@@ -268,12 +274,12 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
                   <Link href={incidentPath(r.id, r.slug)} className="text-text">
                     {r.title}
                   </Link>
-                  <span className="mono block text-muted">
+                  <span className="block t-small">
                     {r.id} · {r.incidentTypes.map((t) => INCIDENT_TYPE_META[t].label).join(', ')}
                   </span>
                 </td>
                 <td>
-                  {verificationLabel(r.verificationLevel, r.sourceTypes)}
+                  {verificationWords(r.verificationLevel, r.sourceTypes)}
                   {r.autoPublished ? <span className="block text-muted">{AUTO_PUBLISHED_LABEL}</span> : null}
                 </td>
                 <td>{legalLabel(r.legalStatus, r.hateCrimeCharged)}</td>
@@ -293,7 +299,7 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
       </>
       )}
 
-      <p className="mono mt-10 border-t border-rule pt-4 text-muted">
+      <p className="t-small print-source">
         Source: {SITE.fullName}, {absoluteUrl('/')}. Data licensed {SITE.dataLicense.name}. Allegations are not convictions; each record shows its
         legal status. Records and counts change as cases develop.
       </p>

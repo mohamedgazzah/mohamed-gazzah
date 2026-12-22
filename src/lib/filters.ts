@@ -51,12 +51,15 @@ export const SORT_LABELS: Record<Sort, string> = {
   severity: 'Most severe first',
 }
 
-// The list under the map, or counts: a summary table or a chart (src/lib/explore-params.ts).
-// (A former "map" view is now always shown; old view=map links redirect to the canonical URL without it.)
-export const VIEWS = ['table', 'cards', 'summary', 'chart'] as const
+// The records as a list (`table`, the default; `cards` is the same list, kept so old links work), on
+// the map, as trends (records per month and the most common types), or counts: a summary table or a
+// chart (src/lib/explore-params.ts).
+export const VIEWS = ['table', 'cards', 'map', 'trends', 'summary', 'chart'] as const
 export type View = (typeof VIEWS)[number]
 /** Views that count records by `by` (and `by2`) instead of listing them. */
 export const isCountView = (view: View | undefined): view is 'summary' | 'chart' => view === 'summary' || view === 'chart'
+/** Views that list records, page by page. */
+export const isListView = (view: View | undefined): boolean => view === undefined || view === 'table' || view === 'cards'
 
 export const PAGE_SIZE = 50
 const MAX_QUERY_LENGTH = 200
@@ -214,7 +217,7 @@ export function serializeFilters(f: Filters, view: Partial<ViewState> = {}): str
     if (view.by2 && view.by2 !== by) out.push(['by2', view.by2])
   }
   if (view.fields?.length) out.push(['fields', view.fields.join(',')])
-  if (view.page && view.page > 1 && !isCountView(view.view)) out.push(['page', String(view.page)])
+  if (view.page && view.page > 1 && isListView(view.view)) out.push(['page', String(view.page)])
   // Commas stay readable in canonical URLs; everything else is encoded.
   return out.map(([k, v]) => `${k}=${encodeURIComponent(v).replace(/%2C/g, ',')}`).join('&')
 }
@@ -285,6 +288,35 @@ export function chips(f: Filters, view: Partial<ViewState> = {}, today?: string)
 }
 
 export type DatePreset = { key: 'all' | 'year' | '12m' | '30d'; label: string; from: string | null; to: string | null }
+
+/**
+ * Explore's filter form sends `when` (a preset's key, or `custom` with `from` and `to`) and
+ * `was_state` (the state it was opened with). This turns them into the canonical filters: the
+ * preset's dates, and no city once the state has changed, since the city belonged to the old one.
+ * The page then redirects to the canonical address, without either parameter.
+ */
+export function applyFormParams(params: Record<string, string | string[] | undefined>, today: string): Record<string, string | string[] | undefined> {
+  const out = { ...params }
+  const one = (k: string) => {
+    const v = out[k]
+    return Array.isArray(v) ? (v[v.length - 1] ?? '') : (v ?? '')
+  }
+  if (out.when !== undefined) {
+    const when = one('when')
+    const preset = datePresets(today).find((p) => p.key === when)
+    if (preset) {
+      out.from = preset.from ?? undefined
+      out.to = preset.to ?? undefined
+    }
+    delete out.when
+  }
+  if (out.was_state !== undefined) {
+    const norm = (v: string) => v.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean).sort().join(',')
+    if (norm(one('state')) !== norm(one('was_state'))) delete out.city
+    delete out.was_state
+  }
+  return out
+}
 
 /**
  * Date ranges offered above the map, ending today (US Eastern). They match
