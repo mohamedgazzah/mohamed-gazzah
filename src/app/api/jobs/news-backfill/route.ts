@@ -10,10 +10,10 @@ export const maxDuration = 300
 /**
  * One chunk of the one-time backfill of past news (src/server/jobs/news/backfill.ts).
  * Call it again and again until it answers `"done": true`; each call carries on
- * where the last stopped. `?days=N` sets how far back a new run reaches (at
- * most 90, the default); `?restart=1` sets an unfinished run aside and starts
- * a new one. Answers 409 while another chunk is running, 503 without a model,
- * and 502 if the model could not be used.
+ * where the last stopped, and once done a call only reports it. `?days=N` sets
+ * how far back a new run reaches (at most 90, the default); `?restart=1` sets
+ * the last run aside and starts a new one. Answers 409 while another chunk is
+ * running, 503 without a model, and 502 if the model could not be used.
  */
 export async function GET(request: Request) {
   if (!authorizedJob(request)) return new Response('Unauthorized', { status: 401 })

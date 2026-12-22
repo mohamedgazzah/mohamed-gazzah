@@ -693,19 +693,19 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
     if (!client || !ids.length) return false
     const targets = await loadMatchTargets(adminDb(), ids)
     if (!targets.length) return false
-    if (result.aiError) {
+    /** Back to wait with its reading kept, its try not counted: the comparison waits for a pass that can use the model. */
+    const holdBack = async () => {
       if (taken) untake(c)
-      await putBack(c)
+      await finish(c, 'pending', { assessment: patch.assessment, model: patch.model, usage: patch.usage ?? null, attempts: c.attempts - 1, note: `Not compared yet: the model could not be used (${result.aiError}).` })
       return true
     }
+    if (result.aiError) return holdBack()
     const article = { headline: c.headline, outlet: bestOutlet(c, patch.assessment.article), url: c.url, publishedAt: c.publishedAt?.toISOString() ?? null, text: read.text, today }
     const res = await judgeSameIncident(client, model, article, patch.assessment, targets, ctx.limits)
     if (!res.ok) {
       if (res.setup) {
         setupFailed(res.error)
-        if (taken) untake(c)
-        await putBack(c)
-        return true
+        return holdBack()
       }
       // Could not compare: an editor sees the records it is near, as before.
       patch.note = `Not compared with ${ids.join(', ')}: ${res.error}`

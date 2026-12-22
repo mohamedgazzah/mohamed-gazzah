@@ -282,7 +282,9 @@ export default function MethodologyPage() {
                 Leads come from public submissions, news monitoring, organization and agency press releases, and court dockets. Every morning an
                 automated scan reads news searches (Google News and the GDELT news index, including searches of Reuters and the Associated Press)
                 and press releases, and an AI model (Claude, by Anthropic) checks each article against the
-                inclusion criteria above. It suggests leads, and an editor reads every article it passes on.
+                inclusion criteria above. It suggests leads, and an editor reads every article it passes on. Articles it judges outside the
+                criteria, roundups of headlines and incidents outside the United States are set aside without an editor, kept so its judgment
+                can be checked.
               </li>
               <li>An editor triages each lead: new incident, update to an existing record, duplicate, or out of scope (with a reason). Possible duplicates are suggested by date (within three days), city and similar text.</li>
               <li>The editor drafts the record, attaches every source and writes the summary, then sets the verification level. For single-source reports the editor tries to reach a second source.</li>
@@ -302,8 +304,11 @@ export default function MethodologyPage() {
               When the project turns it on, the scan can also publish a record itself, before an editor has seen it, but only when the model is
               highly confident that a news article reports a new incident meeting all three criteria, and the article states the date, the state,
               the type of incident, what was targeted and an <span className="whitespace-nowrap">anti-Muslim</span> element, with no similar record
-              already here. Such a record cites only that article, names no one (not victims, witnesses, suspects or officials), says “allegedly” for
-              anyone not convicted, and is a single-source (V1) report, so it is left out of the verified counts. Only a few are published a day.
+              already here. Such a record first cites only that article, names no one (not victims, witnesses, suspects or officials), says
+              “allegedly” for anyone not convicted, and is a single-source (V1) report, left out of the verified counts. When the model clearly
+              judges that a later news report, or an organization’s public statement, describes the same incident, the scan adds it to the record
+              as a further source; once two or more independent news outlets have reported it (a wire story carried by several outlets counts
+              once), the record is independently reported (V2), as any record would be. Only a few are published a day.
               Each is labelled “{AUTO_PUBLISHED_LABEL.replace(/\.$/, '')}” until an editor has checked it against the article and it has been
               approved: by a second editor, or, while the project has only one editor, by that editor, and then the record says “Reviewed and
               published by one editor.”

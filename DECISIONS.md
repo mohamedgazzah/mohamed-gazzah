@@ -415,7 +415,8 @@ and components stand.
       headline and address must name no one either), must say "allegedly" about anyone accused, and
       the record has no names, statements or cases. Every sentence cites the article as source [1].
     - **Labelled and kept apart**: the record is single-source (V1), so it stays out of the verified
-      counts, the default Explore view and the "verified" downloads; it says "From news reports; not
+      counts (until two independent outlets report it: item 90), the default Explore view and the
+      "verified" downloads; it says "From news reports; not
       yet reviewed by an editor." on its page, in lists and in the print report, and is flagged in
       the data (`auto_published`); its page is noindex and left out of the sitemap. Its first
       change-log entry reads "Published automatically from a news report; not yet reviewed by an
@@ -424,7 +425,8 @@ and components stand.
       only for the news scan's own account (inactive, no password, unchangeable, not listed under
       Users) and only a first publication of a draft that account wrote and no person edited. The
       snapshot's approved review may be empty only on such a record, which must be V1 (check
-      constraints); every rule for records people publish is unchanged. The lead is created,
+      constraints; V2 too, with two independent outlets, since item 90); every rule for records
+      people publish is unchanged. The lead is created,
       marked as a new incident and linked both ways, and the audit log records the creation and
       the publication under the news scan's account.
     - **Editors stay in charge**: confirming a record takes the usual path, an editor edits and a
@@ -551,16 +553,142 @@ and components stand.
     limit again, which now counts leads by when they were made. A lead an editor has triaged is
     left as it is.
 
+## More coverage for each incident (December 22, 2026)
+
+90. **Further reports of an incident are added to it; two independent outlets make it V2; Bluesky;
+    a backfill of 90 days.** The owner's decisions of December 22, 2026: "the more sources a single
+    event has the better", so the scan attaches more coverage of an incident already on the site
+    (the widely reported attack on a mosque in Washington, for example); once two or more
+    independent outlets are attached to a record published from news, it moves from V1 to V2 by
+    itself (chosen over waiting for an editor); a one-time scan of the past 90 days, with Claude
+    reading each article at about $0.02 (roughly $20–40 accepted); and, for official statements by
+    organizations and public figures, Bluesky only, which is free. It overrides item 84 and the
+    open question on V2 for these records, and item 58 for added sources.
+    - **Matching** (`src/server/jobs/news/coverage.ts`): an article whose reading lands in the same
+      state, the same city (or a record without one) and within a week of a record (the
+      possible-duplicate search of item 84) is compared with those records by a second model call
+      (`compareWithRecords()` in `assess.ts`, fixed prompt, low effort): the record's public title,
+      numbered summary sentences, date, place, type and target. Only a clear match counts: the same
+      event (place, date, target and kind of act), at high confidence to be added by itself; a
+      medium-confidence match only names the record on an update lead; low or "none" leaves the
+      article as before. A wrong match would put an unrelated article on a public record, so the
+      prompt says to answer "none" unless sure.
+    - **Records the scan published and no person has touched** (edited, reviewed or published): the
+      article becomes source n+1, after the existing ones, which keep their numbers, so every
+      sentence's citation stays valid. Its number is added to the summary sentences the model says
+      the article also reports (the words do not change; the summary check must still pass). It is
+      added only when the article was read in full (or is a Bluesky post, whose whole text the API
+      gives), reports the incident itself (a case update, such as an arrest, goes to an editor, since
+      it would change the legal status), names no one in its headline, outlet or address (checked as
+      for publishing, item 84), and the record has fewer than 20 sources. The source is complete:
+      the outlet as the page names it (`og:site_name`), the article's headline, address and date
+      (`article:published_time`), and, for a wire story another outlet carries, the agency as its
+      claim attribution.
+    - **One narrow path in the database** (`record.autopublish_update()`, migration 0009): the news
+      scan's account may republish its own record without a review only while the live version is
+      the one it published (`auto_published`), no person has ever edited, reviewed or published it,
+      and the only changes are new sources appended after the existing ones, source markers in the
+      summary (its words unchanged) and the verification level: title, date, place, types, target,
+      severity, legal status and events, and every published source must stay as they are. Sources
+      may be news reports, advocacy releases or social-media posts; still no names, statements or
+      cases. The snapshot stays labelled "From news reports; not yet reviewed by an editor."; the
+      public change log gets an "updated" entry ("Updated automatically: a further news report was
+      added as a source; … now independently reported (V2). Not yet reviewed by an editor."), and the
+      audit log `incident.source_added` and `incident.auto_updated`. Nothing changes for records
+      people publish.
+    - **Records a person has reviewed or edited** are never changed by the scan: the article becomes
+      an update lead for the editors with the record named (`leads.matched_incident_id`, item 92).
+    - **Independent outlets** (`src/lib/news-sources.ts`, mirrored by `record.source_publisher()`
+      and `record.independent_outlets()` in migration 0008): a source's publisher is the registered
+      domain of its address (washingtonpost.com for www.washingtonpost.com, bbc.co.uk for
+      news.bbc.co.uk), except a wire story carried by another outlet, which counts as the agency's:
+      the scan recognizes an Associated Press, Reuters or AFP story by its dateline ("(AP) —"), its
+      credit line ("Copyright 2026 The Associated Press") or its byline, and records the agency as the
+      source's claim attribution, shown on the record. Only news sources count; advocacy releases and
+      social-media posts are sources but not outlets. With two or more, the record becomes V2 (never
+      back to V1), and enters the verified counts, still labelled. The check on
+      `published_incidents` now allows an auto-published snapshot to be V1, or V2 only when
+      `record.independent_outlets(sources) >= 2` (`published_auto_news_levels`, replacing
+      `published_auto_single_source`); the function checks it too. A syndicated copy the scan cannot
+      recognize (no dateline, credit or byline) counts as its own outlet: a known limit.
+    - **Bluesky** (`src/server/jobs/news/bluesky.ts`): the public posts of the accounts in
+      `NEWS_SCAN_BLUESKY_ACCOUNTS` (comma-separated handles or DIDs; empty by default, so nothing is
+      asked until it is set), read from Bluesky's public AppView without signing in
+      (`public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed`, `filter=posts_no_replies`, 100 posts
+      a page, the cursor for more). Only posts the keyword rule matches are kept, so most are never
+      sent to the model. A post linking to an article gives the article, read at its publisher like a
+      GDELT link (a link to an advocacy group's own site is a release, never published by itself); a
+      post with no link is a statement, read from its own text: it can be added to a matching record
+      as a social-media source, or become a lead, but never creates or publishes a record. Built from
+      Bluesky's API reference; the build environment cannot reach Bluesky, so it is tested with
+      stand-ins, and the first morning with accounts set should be checked in the scan log.
+    - **Backfill** (`src/server/jobs/news/backfill.ts`, `/api/jobs/news-backfill`,
+      `npm run news:backfill`, or the workflow's `news-backfill`): one run over the last 90 days (at
+      most; GDELT's article lists cover about three months), in chunks that each answer within about
+      85 s, since Cloudflare cuts a proxied request at 100 s and the `.vercel.app` address redirects
+      through it. The run is kept in `record.news_backfills` with a cursor, so each call carries on
+      where the last stopped, and a lease stops two chunks working at once. It collects the Bluesky
+      accounts' posts over the range, then one UTC day at a time from the newest: GDELT with explicit
+      start and end times (250 articles at most; a day that fills it is asked again in two halves)
+      and the Google News searches with `after:`/`before:` dates (whole days, about 100 results a
+      search). Then it reads its own articles with the morning scan's steps, those with their own
+      address first. It needs the model. Its cost cap is `NEWS_BACKFILL_MAX_ARTICLES` (default 1,500
+      articles read; any left are kept unread in the scan log), and it may publish at most
+      `NEWS_BACKFILL_MAX_PUBLISH` records (default 200) in all; its articles, leads and publications
+      do not count toward the morning scan's daily limits, and the morning scan never reads them.
+91. **Every field filled in from the article** (the owner, December 22, 2026: "simply put,
+    everything must be filled in, and the reviewers job at most is to read through it and vote on
+    it"). The reading now asks for every field of a record an article can state, besides those of
+    item 57: the end date, the county as named, the attributes of the person targeted, deaths and
+    injuries, property damage, who did it and how many, the people charged (only once charged, as
+    written; private, and never on a record the scan publishes), the agencies investigating or
+    prosecuting, what authorities say about a bias motive (hate crime, not a hate crime, under
+    review, no statement), every dated legal step, and up to three statements (quotes of 25 words
+    at most). Leads and sources carry the outlet and date the article's page gives. The schema
+    stays within the structured-output limits of Claude 5.5 models (13 nullable properties of the
+    16 allowed, none optional; tested), and a request the API refuses for its format stops the
+    pass like a refused key rather than sending every article on unread. Fields no article can
+    give are left to editors: coordinates and the county code (the project has no gazetteer of
+    places), tags, related records and court cases.
+92. **The scan closes readings it judges not relevant, and names the record an update concerns.**
+    The owner, December 22, 2026, on leads such as a prostitution charge in Beaver Dam or an
+    incident in Serbia: "i don't want to waste space and time by having silly things like this! or
+    things that are unrelated to the U.S". It overrides items 57 and 58 for these readings.
+    - **Closed without an editor**: every reading judged not relevant, whatever its confidence (the
+      prompt now says so, and asks for a low-confidence new incident or case update instead when an
+      article may report one), every roundup or digest of headlines (`roundup`, whose incidents are
+      read from their own articles), and every incident outside the United States (no state, and
+      the model says it happened abroad, `outside_us`, so a US article that names no state stays
+      open). A clearly irrelevant article (medium or high confidence) stays in the scan log as before,
+      never a lead; the rest, which would have reached the inbox, become leads closed as out of scope,
+      triaged by the news scan's account, with the reason "Closed automatically by the news scan: "
+      followed by why and the model's own reason, kept and never deleted, out of the inbox's default
+      view. Their articles show as "Closed automatically" in the scan log.
+    - **Cleanup**: every pass closes, the same way, open leads the scan made (untriaged, no record)
+      whose reading matches, readings stored before the scan asked about roundups and the US being
+      read by their reason ("outside the United States"). The 63 such leads closed by hand in
+      production on December 22 used the same marker, so they are left as they are; leads an editor
+      has triaged are never touched. The first pass after this change does the work; later passes
+      find nothing.
+    - **For the triage page**: a closed lead is `status = 'out_of_scope'`, `triaged_by =
+      record.news_scan_actor()` and `triage_reason LIKE 'Closed automatically by the news scan:%'`
+      (`AUTO_CLOSED_REASON_PREFIX`, `isAutoClosedLead()` in `src/lib/news-assessment.ts`). An update
+      lead names the record it concerns in `leads.matched_incident_id` (a suggestion; `incident_id`
+      is set only at triage), and its article's reading holds the comparison in `assessment.match`
+      (the record, confidence, reason, the sentences it supports, whether it adds information, and
+      why it was not added by itself) and the page's details in `assessment.article`.
+
 ## Open questions (**Ask**)
 
 - Organizational home, media lawyer, and the contents of About (team, board, funding).
 - Final project name; then the favicon in `src/lib/site.ts`. (The domain is settled: item 83.)
 - Whether submissions should create drafts directly (item 16).
 - A US Muslim population source for per-capita rates (Phase 2 choropleth).
-- Whether records the news scan publishes should stay single-source (V1), outside the verified
-  counts and the default views, until an editor reviews them (item 84, the current rule), or count
-  as V2 at once. Making them V2 needs a migration (the database allows only V1) and would put
-  records no editor has read into the counts the site calls verified.
+- (Settled, item 90: a record the news scan publishes moves to V2 by itself once two or more
+  independent news outlets report it, still labelled until an editor reviews it.)
+- Whether the wording on the home page and the methodology about the "verified" counts should say
+  that they include records from news reports that no editor has reviewed yet, once two outlets
+  report them (item 90); the record pages and lists label each one.
 - The reviewer voting system (item 87): who may sign up and how reviewers are vetted; whether
   set-aside records are public; whether votes apply to leads or to drafted records; how editors
   and votes interact.

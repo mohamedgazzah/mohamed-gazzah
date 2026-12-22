@@ -197,6 +197,8 @@ export type BlueskyFetchOptions = {
   /** Pages per account: 1 for the morning scan, more for a backfill. */
   maxPages?: number
   timeoutMs?: number
+  /** Time left for the caller (a backfill chunk): no further page is asked once too little is left. */
+  timeLeft?: () => number
   userAgent: string
 }
 
@@ -205,12 +207,14 @@ export async function fetchBlueskyPosts(fetchImpl: typeof fetch, actor: string, 
   const out: BlueskyPost[] = []
   let cursor: string | null = null
   const pages = Math.max(1, opts.maxPages ?? 1)
+  const timeoutMs = opts.timeoutMs ?? 12_000
   for (let page = 0; page < pages; page++) {
+    if (page && opts.timeLeft && opts.timeLeft() < timeoutMs + 5_000) break
     const q = new URLSearchParams({ actor, limit: String(BLUESKY_PAGE_SIZE), filter: 'posts_no_replies' })
     if (cursor) q.set('cursor', cursor)
     const res = await fetchImpl(`${BLUESKY_APPVIEW}/xrpc/app.bsky.feed.getAuthorFeed?${q}`, {
       headers: { 'user-agent': opts.userAgent, accept: 'application/json' },
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 12_000),
+      signal: AbortSignal.timeout(timeoutMs),
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}${page ? ` (page ${page + 1})` : ''}`)
     const parsed = parseAuthorFeed(await res.json())

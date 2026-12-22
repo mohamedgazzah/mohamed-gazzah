@@ -503,7 +503,7 @@ describe('the backfill', () => {
       if (String(input).includes('api.gdeltproject.org')) clock += 30_000
       return fakeFetch(input, init)
     }) as typeof fetch
-    const first = await chunk({ days: 2, fetchImpl: slow, deadline: clock + 85_000 })
+    const first = await chunk({ days: 2, fetchImpl: slow, deadline: clock + 85_000, restart: true })
     expect(first).toMatchObject({ ok: true, phase: 'collect', done: false, range: { start: '2026-12-19T00:00:00.000Z', end: '2026-12-21T00:00:00.000Z' }, cursor: '2026-12-20T00:00:00.000Z' })
     expect(first.chunk).toMatchObject({ windows: 1, added: 1, read: 0 })
     // The same run, from its cursor: the second day, then no time to read.
@@ -517,14 +517,36 @@ describe('the backfill', () => {
     expect(third.totals).toMatchObject({ articlesRead: 2, publishedRecords: 2, windows: 2, added: 2, read: 2, published: 2, waiting: 0 })
     const found = await adminDb().select().from(newsCandidates).where(eq(newsCandidates.backfillId, first.backfillId!))
     expect(found.map((c) => c.feed).sort()).toEqual(['backfill-gdelt', 'backfill-gdelt'])
-    // A finished run is not started again: the next call begins a new one.
-    expect((await chunk({ days: 1 })).backfillId).not.toBe(first.backfillId)
+    // Done once: calling again only reports the finished run; a new one takes ?restart=1.
+    const again = await chunk({ days: 1 })
+    expect(again).toMatchObject({ backfillId: first.backfillId, done: true, phase: 'done' })
+    expect(again.chunk).toMatchObject({ windows: 0, read: 0 })
+    const fresh = await chunk({ days: 1, restart: true })
+    expect(fresh.backfillId).not.toBe(first.backfillId)
+    expect(fresh.range).toEqual({ start: '2026-12-20T00:00:00.000Z', end: '2026-12-21T00:00:00.000Z' })
+  })
+
+  it('asks GDELT once more for a day it could not answer, before reading', async () => {
+    clock = NOW.getTime()
+    world = [{ key: 'late', title: `Mosque window smashed ${run}`, host: 'late.example', reading: publishable(town(), '2026-12-20'), seen: '20261220' }]
+    // GDELT refuses its first request (a 429), then answers.
+    let refusals = 1
+    const flaky = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes('api.gdeltproject.org') && refusals-- > 0) return new Response('Too Many Requests', { status: 429 })
+      return fakeFetch(input, init)
+    }) as typeof fetch
+    const res = await chunk({ days: 1, fetchImpl: flaky, restart: true, gdelt: { gapMs: 0, waits: [] }, deadline: clock + 45_000 })
+    expect(res.chunk.feedErrors).toEqual([{ feed: 'gdelt', error: 'HTTP 429' }])
+    expect(res.chunk).toMatchObject({ windows: 2, added: 1 })
+    expect(res).toMatchObject({ phase: 'read' })
+    expect(res.totals).toMatchObject({ retried: 1, missed: [] })
+    expect((await candidate('late')).backfillId).toBe(res.backfillId)
   })
 
   it('stops at its article limit, keeps what it did not read, and publishes only up to its own cap', async () => {
     clock = NOW.getTime()
     world = [1, 2, 3].map((i) => ({ key: `n${i}`, title: `Mosque vandalized, case ${i} ${run}`, host: `h${i}.example`, reading: publishable(town(), '2026-12-20'), seen: '20261220' }))
-    const res = await chunk({ days: 1, maxArticles: 2, maxPublish: 1 })
+    const res = await chunk({ days: 1, maxArticles: 2, maxPublish: 1, restart: true })
     expect(res).toMatchObject({ phase: 'done', done: true })
     expect(res.chunk).toMatchObject({ read: 2, published: 1, stoppedAt: 'article_limit' })
     expect(res.totals).toMatchObject({ articlesRead: 2, maxArticles: 2, publishedRecords: 1, maxPublish: 1 })
@@ -538,7 +560,7 @@ describe('the backfill', () => {
     clock = NOW.getTime()
     world = [{ key: 'old', title: `Mosque fire investigated ${run}`, host: 'old.example', reading: publishable(town(), '2026-12-20'), seen: '20261220' }]
     // Collect only (no time left to read).
-    const res = await chunk({ days: 1, deadline: clock + 45_000 })
+    const res = await chunk({ days: 1, deadline: clock + 45_000, restart: true })
     expect(res).toMatchObject({ phase: 'read' })
     // The morning scan does not read the backfill's articles, nor count them as waiting.
     const morning = await scan({ collect: false })
@@ -558,7 +580,7 @@ describe('the backfill', () => {
       { rkey: `${run}in`, text: `CAIR condemns the attack on the mosque in ${town()}.`, at: '2026-12-19T15:00:00Z' },
       { rkey: `${run}out`, text: 'CAIR condemns an attack on a mosque, long ago.', at: '2026-11-01T15:00:00Z' },
     ]
-    const res = await chunk({ days: 2, deadline: clock + 45_000 })
+    const res = await chunk({ days: 2, deadline: clock + 45_000, restart: true })
     const found = await adminDb().select().from(newsCandidates).where(eq(newsCandidates.backfillId, res.backfillId!))
     expect(found.map((c) => c.url)).toEqual([`https://bsky.app/profile/did:plc:cairtest/post/${run}in`])
     const [held] = await adminDb().select().from(newsBackfills).where(eq(newsBackfills.id, res.backfillId!))

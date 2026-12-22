@@ -156,7 +156,7 @@ export default async function IncidentPage(props: PageProps<'/incidents/[record]
                 <Newspaper aria-hidden="true" />
                 <p>
                   <strong className="note-label">{AUTO_PUBLISHED_LABEL}</strong>
-                  The news scan published this record automatically from the article it cites, which an AI model judged to meet the inclusion
+                  The news scan published this record automatically from the {inc.sources.length > 1 ? 'news reports it cites' : 'article it cites'}, which an AI model judged to meet the inclusion
                   criteria. It names no one, and no editor has checked it yet. <Link href="/methodology#news-records">How these records are made</Link>
                 </p>
               </div>

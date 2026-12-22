@@ -18,14 +18,18 @@ on:
       job:
         description: 'Job to run'
         type: choice
-        options: [archive, export, retention, nightly, news-scan]
+        options: [archive, export, retention, nightly, news-scan, news-backfill]
         default: archive
+      days:
+        description: 'news-backfill only: days back, when a new run starts (at most 90)'
+        type: string
+        default: '90'
 
 permissions: {}
 
 jobs:
   run:
-    if: vars.ENABLE_SCHEDULED_JOBS == 'true' || github.event_name == 'workflow_dispatch'
+    if: (vars.ENABLE_SCHEDULED_JOBS == 'true' || github.event_name == 'workflow_dispatch') && github.event.inputs.job != 'news-backfill'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -79,3 +83,37 @@ jobs:
               -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/jobs/$JOB"
           fi
           echo
+
+  # The one-time backfill of past news (docs/DEPLOY.md, step 8.5.9). Each call
+  # reads one chunk, answering within about 90 s (Cloudflare cuts a proxied
+  # request at 100 s); this repeats them until the run is done. Running it again
+  # carries on where it stopped. Paid: about $0.02–0.03 an article read, at most
+  # NEWS_BACKFILL_MAX_ARTICLES articles (1,500 by default).
+  backfill:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.job == 'news-backfill'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Run the backfill to the end
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          DAYS: ${{ github.event.inputs.days }}
+        run: |
+          if [ -z "$SITE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "SITE_URL and CRON_SECRET secrets are not set; skipping."
+            exit 0
+          fi
+          case "$DAYS" in ''|*[!0-9]*) DAYS=90 ;; esac
+          for chunk in $(seq 1 500); do
+            code=$(curl --silent --show-error --max-time 100 -o out.json -w '%{http_code}' \
+              -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/jobs/news-backfill?days=$DAYS") || code=000
+            echo "chunk $chunk: HTTP $code"
+            cat out.json 2>/dev/null; echo
+            # Another chunk is still running, or the connection was cut: wait and carry on.
+            if [ "$code" = "409" ] || [ "$code" = "000" ] || [ "$code" = "524" ]; then sleep 60; continue; fi
+            if [ "$code" != "200" ]; then echo "Stopped: HTTP $code"; exit 1; fi
+            if [ "$(jq -r '.done' out.json)" = "true" ]; then echo "Backfill done."; exit 0; fi
+          done
+          echo "Not done yet: run the workflow again to carry on."
+

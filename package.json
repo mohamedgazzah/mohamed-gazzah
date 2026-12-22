@@ -21,6 +21,7 @@
     "check:no-demo": "tsx --conditions=react-server scripts/check-no-demo.ts",
     "dictionary": "tsx --conditions=react-server scripts/generate-dictionary.ts",
     "news:scan": "tsx --conditions=react-server scripts/news-scan.ts",
+    "news:backfill": "tsx --conditions=react-server scripts/news-backfill.ts",
     "geo:build": "node scripts/build-geo.mjs",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",

@@ -49,4 +49,9 @@ export type BackfillStats = {
   failed?: number
   /** Sources that failed in the last chunk, as the morning scan reports them. */
   lastErrors?: { feed: string; error: string }[]
+  /** Bluesky accounts whose posts over the range are collected. */
+  blueskyAccounts?: string[]
+  /** Days (their start, ISO) whose GDELT queries failed, asked once more before reading; and how many were. */
+  missed?: string[]
+  retried?: number
 }

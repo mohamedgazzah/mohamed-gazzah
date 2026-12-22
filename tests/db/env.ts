@@ -12,4 +12,8 @@ delete process.env.NEWS_AUTOPUBLISH
 delete process.env.NEWS_AUTOPUBLISH_MAX_PER_DAY
 // So is Bing News (NEWS_SCAN_BING=on): only the tests about it turn it on.
 delete process.env.NEWS_SCAN_BING
+// No Bluesky accounts, and the backfill's default limits, unless a test sets them (tests/db/news-coverage.test.ts).
+delete process.env.NEWS_SCAN_BLUESKY_ACCOUNTS
+delete process.env.NEWS_BACKFILL_MAX_ARTICLES
+delete process.env.NEWS_BACKFILL_MAX_PUBLISH
 Object.assign(process.env, TEST_KEYS)

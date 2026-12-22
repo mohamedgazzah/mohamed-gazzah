@@ -112,12 +112,20 @@ export type BackfillResult = {
 
 const startOfUtcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
 
-/** The unfinished run, or a new one over the last `days` days, in whole UTC days up to the end of today. */
+/**
+ * The unfinished run; else the last one, finished (a backfill is done once:
+ * calling again only reports it); else, or with `restart`, a new one over the
+ * last `days` days, in whole UTC days up to the end of today.
+ */
 async function currentRun(opts: { days: number; restart: boolean; now: Date; maxArticles: number; maxPublish: number }): Promise<Run> {
   const db = adminDb()
   if (opts.restart) await db.update(newsBackfills).set({ phase: 'done', finishedAt: new Date(), updatedAt: new Date() }).where(ne(newsBackfills.phase, 'done'))
-  const [open] = await db.select().from(newsBackfills).where(ne(newsBackfills.phase, 'done')).orderBy(desc(newsBackfills.createdAt)).limit(1)
-  if (open) return open
+  else {
+    const [open] = await db.select().from(newsBackfills).where(ne(newsBackfills.phase, 'done')).orderBy(desc(newsBackfills.createdAt)).limit(1)
+    if (open) return open
+    const [last] = await db.select().from(newsBackfills).orderBy(desc(newsBackfills.createdAt)).limit(1)
+    if (last) return last
+  }
   const end = new Date(startOfUtcDay(opts.now).getTime() + DAY_MS)
   const start = new Date(end.getTime() - opts.days * DAY_MS)
   const [run] = await db
@@ -146,7 +154,8 @@ async function articlesRead(id: string): Promise<number> {
   return row?.n ?? 0
 }
 
-const add = (stats: BackfillStats, key: keyof Omit<BackfillStats, 'lastErrors'>, n: number) => {
+type Counter = 'windows' | 'found' | 'added' | 'read' | 'leads' | 'published' | 'attached' | 'closed' | 'skipped' | 'failed'
+const add = (stats: BackfillStats, key: Counter, n: number) => {
   stats[key] = (stats[key] ?? 0) + n
 }
 
@@ -198,7 +207,7 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
   const days = Math.min(MAX_BACKFILL_DAYS, Math.max(1, Math.round(opts.days ?? MAX_BACKFILL_DAYS)))
   let run = await currentRun({ days, restart: !!opts.restart, now: now(), maxArticles: opts.maxArticles ?? settings.maxArticles, maxPublish: opts.maxPublish ?? settings.maxPublish })
   Object.assign(result, { backfillId: run.id, phase: run.phase, range: { start: run.rangeStart.toISOString(), end: run.rangeEnd.toISOString() }, cursor: run.cursor.toISOString() })
-  if (!(await lease(run.id))) return { ...result, busy: true }
+  if (run.phase !== 'done' && !(await lease(run.id))) return { ...result, busy: true }
 
   const scope: ReadScope = { backfillId: run.id }
   const stats: BackfillStats = { ...run.stats }
@@ -215,42 +224,43 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
     // 1. Collect.
     if (run.phase === 'collect') {
       const errors: { feed: string; error: string }[] = []
+      const timeLeft = () => deadline - now().getTime()
       if (!run.blueskyDone) {
+        // The accounts' posts over the whole range, as many accounts as this chunk has time for.
         const accounts = blueskyAccounts(env)
         const accountDomains = accounts.map(handleDomain).filter((d): d is string => !!d)
         const items: FeedItem[] = []
-        for (let i = 0; i < accounts.length; i += 4) {
-          await Promise.all(
-            accounts.slice(i, i + 4).map(async (actor) => {
-              try {
-                const posts = await fetchBlueskyPosts(fetchImpl, actor, { since: run.rangeStart, until: run.rangeEnd, maxPages: BLUESKY_MAX_PAGES, userAgent: USER_AGENT })
-                for (const p of posts) {
-                  const item = postToItem(p, { accountDomains })
-                  if (item) items.push(item)
-                }
-              } catch (err) {
-                errors.push({ feed: `bluesky:@${actor}`, error: (err as Error).message })
-              }
-            }),
-          )
+        const done = new Set(stats.blueskyAccounts ?? [])
+        for (const actor of accounts.filter((a) => !done.has(a))) {
+          if (timeLeft() < WINDOW_MIN_MS) break
+          try {
+            const posts = await fetchBlueskyPosts(fetchImpl, actor, { since: run.rangeStart, until: run.rangeEnd, maxPages: BLUESKY_MAX_PAGES, userAgent: USER_AGENT, timeLeft })
+            for (const p of posts) {
+              const item = postToItem(p, { accountDomains })
+              if (item) items.push(item)
+            }
+          } catch (err) {
+            errors.push({ feed: `bluesky:@${actor}`, error: (err as Error).message })
+          }
+          done.add(actor)
         }
+        stats.blueskyAccounts = [...done]
         chunk.found += items.length
         chunk.added += await addCandidates(items, scope)
-        await save({ blueskyDone: true })
+        await save({ blueskyDone: accounts.every((a) => done.has(a)) })
       }
-      while (run.cursor.getTime() > run.rangeStart.getTime() && deadline - now().getTime() >= WINDOW_MIN_MS) {
-        const end = run.cursor
-        const window: SearchWindow = { start: new Date(Math.max(run.rangeStart.getTime(), end.getTime() - DAY_MS)), end }
+      /** One window's articles, from GDELT and Google News (or GDELT alone); true if a GDELT query failed. */
+      const collect = async (window: SearchWindow, gdeltOnly = false): Promise<boolean> => {
         // GDELT may take up to its 90 s, but no longer than this chunk has left.
-        const gdelt = { ...GDELT_POLICY, ...opts.gdelt, budgetMs: Math.min(opts.gdelt?.budgetMs ?? GDELT_POLICY.budgetMs, deadline - now().getTime() - 5_000) }
-        const day = await fetchFeeds(fetchImpl, env, { window, gdelt })
+        const gdelt = { ...GDELT_POLICY, ...opts.gdelt, budgetMs: Math.min(opts.gdelt?.budgetMs ?? GDELT_POLICY.budgetMs, timeLeft() - 5_000) }
+        const day = await fetchFeeds(fetchImpl, env, { window, gdelt, gdeltOnly })
         const items = [...day.items]
         errors.push(...day.errors)
         // A day GDELT filled may hold more: asked again in two halves (GDELT alone; Google News works in whole days).
-        if (day.saturated.length && deadline - now().getTime() >= WINDOW_MIN_MS) {
+        if (day.saturated.length && timeLeft() >= WINDOW_MIN_MS) {
           const mid = new Date((window.start.getTime() + window.end.getTime()) / 2)
           for (const half of [{ start: window.start, end: mid }, { start: mid, end: window.end }]) {
-            const more = await fetchFeeds(fetchImpl, env, { window: half, gdelt: { ...gdelt, budgetMs: Math.min(gdelt.budgetMs, deadline - now().getTime() - 5_000) }, gdeltOnly: true })
+            const more = await fetchFeeds(fetchImpl, env, { window: half, gdelt: { ...gdelt, budgetMs: Math.min(gdelt.budgetMs, timeLeft() - 5_000) }, gdeltOnly: true })
             items.push(...more.items)
             errors.push(...more.errors)
           }
@@ -258,7 +268,21 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
         chunk.windows += 1
         chunk.found += items.length
         chunk.added += await addCandidates(items, scope)
+        return day.errors.some((e) => e.feed.startsWith('gdelt'))
+      }
+      while (run.cursor.getTime() > run.rangeStart.getTime() && timeLeft() >= WINDOW_MIN_MS) {
+        const end = run.cursor
+        const window: SearchWindow = { start: new Date(Math.max(run.rangeStart.getTime(), end.getTime() - DAY_MS)), end }
+        if (await collect(window)) stats.missed = [...(stats.missed ?? []), window.start.toISOString()]
         await save({ cursor: window.start })
+      }
+      // Days whose GDELT queries failed are asked once more, GDELT alone, before reading.
+      while (run.cursor.getTime() <= run.rangeStart.getTime() && stats.missed?.length && timeLeft() >= WINDOW_MIN_MS) {
+        const [start, ...rest] = stats.missed
+        stats.missed = rest
+        stats.retried = (stats.retried ?? 0) + 1
+        await collect({ start: new Date(start!), end: new Date(Math.min(new Date(start!).getTime() + DAY_MS, run.rangeEnd.getTime())) }, true)
+        await save()
       }
       chunk.feedErrors = errors
       if (errors.length) console.warn('[news-backfill] sources failed:', JSON.stringify(errors))
@@ -266,7 +290,7 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
       add(stats, 'windows', chunk.windows)
       add(stats, 'found', chunk.found)
       add(stats, 'added', chunk.added)
-      if (run.cursor.getTime() <= run.rangeStart.getTime()) await save({ phase: 'read' })
+      if (run.blueskyDone && run.cursor.getTime() <= run.rangeStart.getTime() && !stats.missed?.length) await save({ phase: 'read' })
       else await save()
     }
 
@@ -315,7 +339,7 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
       } else await save()
     }
   } finally {
-    await adminDb().update(newsBackfills).set({ leaseUntil: null }).where(eq(newsBackfills.id, run.id))
+    await adminDb().update(newsBackfills).set({ leaseUntil: null }).where(and(eq(newsBackfills.id, run.id), sql`${newsBackfills.leaseUntil} IS NOT NULL`))
   }
 
   const [read, published, waiting] = await Promise.all([articlesRead(run.id), publishedByBackfill(run.id), waitingCount(scope)])
