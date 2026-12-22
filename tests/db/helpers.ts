@@ -68,7 +68,7 @@ export function completeDraft(over: Partial<IncidentDraftInput> = {}): IncidentD
         claimAttribution: null,
       },
     ],
-    legalEvents: [{ id: randomUUID(), date: '2026-05-01', eventType: 'reported', description: 'Reported.', sourceId: s1, caseId: null }],
+    legalEvents: [{ id: randomUUID(), date: '2026-05-01', eventType: 'reported', description: 'Reported.', sourceId: s1, caseId: null, agency: null }],
     ...over,
   }
 }

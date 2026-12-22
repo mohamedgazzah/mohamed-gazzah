@@ -67,6 +67,13 @@ export const legalEventInput = z.object({
   description: z.string().trim().max(1000),
   sourceId: z.uuid('Choose the source that reports this event.'),
   caseId: z.string().nullable(),
+  /** The agency that took the step or made the statement, as the source names it (DECISIONS.md, item 97). */
+  agency: z
+    .string()
+    .trim()
+    .max(200)
+    .nullable()
+    .transform((v) => (v ? v.replace(/\s+/g, ' ') : null)),
 })
 
 export const statementInput = z

@@ -52,5 +52,6 @@ export const KEY_FIELDS: readonly string[] = [
   'single_editor_review',
   'legal_status',
   'hate_crime_charged',
+  'official_finding',
   'source_count',
 ].filter((c) => COLUMN_SET.has(c))

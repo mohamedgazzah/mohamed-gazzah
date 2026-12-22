@@ -55,7 +55,7 @@ import { audit } from '@/server/admin/audit'
 import { incidentValues, syncChildren } from '@/server/admin/incidents'
 import { revalidateRecord } from '@/server/shared/revalidate'
 import { DEFAULT_CALL_LIMITS, DEFAULT_SCAN_MODEL, addUsage, assessArticle, type CallLimits, type ScanClient } from './assess'
-import { attachGate, autopublishGate, buildAutoRecord, newSource } from './autopublish'
+import { attachGate, autopublishGate, buildAutoRecord, findingUpdate, newSource } from './autopublish'
 import { attachToRecord, judgeSameIncident, loadMatchTargets } from './coverage'
 import { GDELT_POLICY, fetchFeeds, readArticleText, type ArticleRead, type FeedItem, type GdeltPolicy } from './feeds'
 import { GOOGLE_NEWS_PREFIX, headlineKey, isBlueskyPostUrl, keywordMatch, normalizeUrl } from './parse'
@@ -772,6 +772,8 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
     const details = patch.assessment.article
     const fullText = read.fromPage || isBlueskyPostUrl(c.url)
     const source = newSource({ url: c.url, headline: c.headline, outlet: bestOutlet(c, details), publishedAt: bestDate(c, details), wire: details?.wire ?? null, leadSource: c.leadSource, today })
+    // An official finding it reports is added with it only when that is all that is new (DECISIONS.md, item 97).
+    const findings = target!.scanOwned ? findingUpdate(patch.assessment, target!, { today, sourceType: source.sourceType }) : null
     const gate = target!.scanOwned
       ? attachGate({
           assessment: patch.assessment,
@@ -779,6 +781,7 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
           article: { url: c.url, headline: c.headline, outlet: source.outlet, title: source.title, leadSource: c.leadSource, fullText },
           match: { confidence: m.confidence, sameRecord: true },
           sourceCount: target!.sourceCount,
+          findings,
         })
       : { ok: false, reasons: ['a person has reviewed or edited the record, so an editor adds it'] }
     let reasons = gate.reasons
@@ -793,9 +796,9 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
       reasons = [out.reason]
     }
     // A headline the scan could not read in full, or a report of a record that has its fill of sources,
-    // adds nothing an editor could use (unless it reports something new): closed as a duplicate of that record, which names it.
+    // adds nothing an editor could use (unless it reports something new, an official finding among it): closed as a duplicate of that record, which names it.
     const nothingToAdd = (r: string) => r.startsWith('only the feed snippet') || r.startsWith('no article address') || r.includes('sources already')
-    if (target!.scanOwned && gate.reasons.length && gate.reasons.every(nothingToAdd) && m.confidence === 'high' && !match.new_information && patch.assessment.relevance === 'new_incident') {
+    if (target!.scanOwned && gate.reasons.length && gate.reasons.every(nothingToAdd) && m.confidence === 'high' && !match.new_information && !findings && patch.assessment.relevance === 'new_incident') {
       if (taken) untake(c)
       if (c.leadId) result.reread += 1
       result.closed += 1

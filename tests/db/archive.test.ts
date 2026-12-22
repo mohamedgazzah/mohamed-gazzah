@@ -1,7 +1,7 @@
 /** Acceptance: every new source gets an archived URL (Wayback) shortly after saving. */
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { eq } from 'drizzle-orm'
+import { count, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { adminDb } from '@/db/admin'
 import { publishedIncidents, sources } from '@/db/schema'
@@ -88,7 +88,9 @@ describe('source archiving', () => {
   it('the scheduled job picks up pending sources without being told which', async () => {
     const t = await team()
     const { newSourceIds } = await wf.saveIncident(t.author, completeDraft(), 'x')
-    await archivePending({ limit: 100 })
+    // It takes the oldest first, so as many as wait: other files leave sources pending in the shared database.
+    const [waiting] = await adminDb().select({ n: count() }).from(sources).where(eq(sources.archiveStatus, 'pending'))
+    await archivePending({ limit: waiting!.n })
     const [src] = await adminDb().select().from(sources).where(eq(sources.id, newSourceIds[0]!))
     expect(src?.archiveStatus).toBe('archived')
   })

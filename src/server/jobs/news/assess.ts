@@ -17,6 +17,7 @@ import { z } from 'zod'
 import {
   BIAS_INDICATORS,
   BIAS_INDICATOR_META,
+  FINDING_AUTHORITIES,
   INCIDENT_TYPES,
   INCIDENT_TYPE_META,
   LEGAL_EVENT_META,
@@ -24,6 +25,8 @@ import {
   LEGAL_STATUSES,
   LEGAL_STATUS_META,
   METHODOLOGY_VERSION,
+  OFFICIAL_FINDING_META,
+  OFFICIAL_FINDINGS,
   PERPETRATOR_TYPES,
   PERPETRATOR_TYPE_META,
   SEVERITIES,
@@ -34,7 +37,7 @@ import {
   TARGET_TYPE_META,
 } from '@/db/enums'
 import { INCLUSION_CRITERIA, INCLUSION_EXCLUSIONS, INCLUSION_POLICY_NOTE, INCLUSION_UNIT } from '@/lib/inclusion'
-import { CONFIDENCES, NewsAssessmentSchema, OFFICIAL_FINDINGS, OFFICIAL_FINDING_LABELS, type NewsAssessment, type NewsUsage } from '@/lib/news-assessment'
+import { CONFIDENCES, NewsAssessmentSchema, type NewsAssessment, type NewsUsage } from '@/lib/news-assessment'
 
 /** The model used unless NEWS_SCAN_MODEL names another. */
 export const DEFAULT_SCAN_MODEL = 'claude-opus-5-5'
@@ -88,7 +91,7 @@ Perpetrator type codes:
 ${list(PERPETRATOR_TYPES, PERPETRATOR_TYPE_META)}
 
 Official finding codes (what authorities say about a bias motive):
-${OFFICIAL_FINDINGS.map((c) => `- ${c}: ${OFFICIAL_FINDING_LABELS[c]}.`).join('\n')}
+${list(OFFICIAL_FINDINGS, OFFICIAL_FINDING_META)}
 
 How to judge:
 - relevance is new_incident when the article reports an incident meeting all three criteria; case_update when it reports an arrest, charge, plea, verdict, sentence or other legal step in such an incident; otherwise not_relevant (for example: outside the United States, before 2020, opinion, policy disputes, general online speech, or an incident with no anti-Muslim element stated).
@@ -100,6 +103,8 @@ How to judge:
 - person_names lists every person the headline, the address or the article names, so the public text can be checked against it. It is never published.
 - severity is the most serious harm the article reports, by the codes above; null if it does not say.
 - legal_status_date is the date of the step in legal_status. Work out a weekday or "yesterday" from the article's publication date; if the article leaves the date unclear, use null.
+- official_finding is what authorities say about an anti-Muslim or bias motive, as the article reports it: ${FINDING_AUTHORITIES}. It is never your own judgment, and what victims, advocacy groups or others say is not a finding. Only saying that it was a hate crime or bias-motivated, or charging a hate crime (a hate-crime charge or enhancement), is hate_crime. Investigating it "as a hate crime", "as a possible hate crime" or "as bias-motivated", or looking into whether it was one, is under_review: authorities investigating a possibility have not found it. Saying it was not a hate crime, or that they found no evidence of a bias motive, is not_hate_crime. List each such statement the article dates in legal_steps, as finding_hate_crime, finding_not_hate_crime or finding_under_review, dated when it was made; list a hate-crime charge as hate_crime_charge_filed, with no separate finding step.
+- In legal_steps, agency is the agency that took the step or made the statement, as the article names it (for example "Plano Police Department" or "FBI"); "" if the article does not say. Name agencies only, never a person.
 - confidence is high when the article clearly settles relevance, medium when it mostly does, low when it is unclear (for example, a headline with no detail). An article you judge not_relevant is closed without an editor reading it, whatever the confidence, so use not_relevant only when the article does not report a qualifying incident or development; when it may but leaves that unclear, judge it new_incident or case_update with low confidence, and editors will read it. A high-confidence new incident may be published before an editor reads it, so rate high only when the article's own text, not just its headline, settles every criterion.
 - outside_us is true only when the article says the incident took place outside the United States and its territories; leave it false for a US incident whose state the article does not name.
 - roundup is true for a newsletter, digest, weekly recap or list of headlines covering several separate stories. The incidents it lists are read from their own articles.

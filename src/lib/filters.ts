@@ -18,6 +18,8 @@ import {
   INCIDENT_TYPE_META,
   LEGAL_STATUSES,
   LEGAL_STATUS_META,
+  OFFICIAL_FINDINGS,
+  OFFICIAL_FINDING_META,
   PERPETRATOR_TYPES,
   PERPETRATOR_TYPE_META,
   PUBLIC_VERIFICATION_LEVELS,
@@ -31,6 +33,7 @@ import {
   YES_NO_UNKNOWN,
   type IncidentType,
   type LegalStatus,
+  type OfficialFinding,
   type PerpetratorType,
   type PublicVerificationLevel,
   type Severity,
@@ -78,6 +81,8 @@ export type Filters = {
   perp: PerpetratorType[]
   source: SourceType[]
   hc: YesNoUnknown[]
+  /** The official bias finding (DECISIONS.md, item 97). */
+  finding: OfficialFinding[]
 }
 
 export type ViewState = {
@@ -105,6 +110,7 @@ export const EMPTY_FILTERS: Filters = {
   perp: [],
   source: [],
   hc: [],
+  finding: [],
 }
 
 export const DEFAULT_VIEW_STATE: ViewState = { sort: 'newest', page: 1, view: 'table', fields: null, by: DEFAULT_GROUP, by2: null }
@@ -175,6 +181,7 @@ export function parseFilters(params: RawParams): Filters {
     perp: pick(getAll(params, 'perp'), PERPETRATOR_TYPES),
     source: pick(getAll(params, 'src'), SOURCE_TYPES),
     hc: pick(getAll(params, 'hc'), YES_NO_UNKNOWN),
+    finding: pick(getAll(params, 'finding'), OFFICIAL_FINDINGS),
   }
 }
 
@@ -208,6 +215,7 @@ export function serializeFilters(f: Filters, view: Partial<ViewState> = {}): str
   if (f.perp.length) out.push(['perp', f.perp.join(',')])
   if (f.source.length) out.push(['src', f.source.join(',')])
   if (f.hc.length) out.push(['hc', f.hc.join(',')])
+  if (f.finding.length) out.push(['finding', f.finding.join(',')])
   if (view.sort && view.sort !== 'newest') out.push(['sort', view.sort])
   if (view.view && view.view !== 'table') out.push(['view', view.view])
   // Grouping belongs to the summary and chart; pages to the lists. Columns go with every view's downloads.
@@ -284,6 +292,8 @@ export function chips(f: Filters, view: Partial<ViewState> = {}, today?: string)
     list.push({ key: `src-${s}`, label: `Source: ${SOURCE_TYPE_META[s].label}`, removeHref: without({ source: f.source.filter((x) => x !== s) }) })
   for (const h of f.hc)
     list.push({ key: `hc-${h}`, label: `Hate-crime charge: ${h}`, removeHref: without({ hc: f.hc.filter((x) => x !== h) }) })
+  for (const x of f.finding)
+    list.push({ key: `finding-${x}`, label: `Official finding: ${OFFICIAL_FINDING_META[x].label}`, removeHref: without({ finding: f.finding.filter((y) => y !== x) }) })
   return list
 }
 

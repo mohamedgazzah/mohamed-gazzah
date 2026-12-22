@@ -16,6 +16,7 @@ import {
   LEGAL_STATUS_META,
   LOCATION_PRECISIONS,
   LOCATION_PRECISION_META,
+  OFFICIAL_FINDING_META,
   PERPETRATOR_TYPES,
   PERPETRATOR_TYPE_META,
   SEVERITIES,
@@ -32,10 +33,12 @@ import {
   VERIFICATION_META,
   YES_NO_UNKNOWN,
   YES_NO_UNKNOWN_META,
+  isFindingEvent,
 } from '@/db/enums'
 import { IncidentView } from '@/components/IncidentView'
 import { draftToView, type CaseOption } from '@/lib/draft-view'
-import { todayIso } from '@/lib/format'
+import { formatDate, todayIso } from '@/lib/format'
+import { investigatingAgencies, officialFinding } from '@/lib/official-finding'
 import { US_STATES, stateByFips } from '@/lib/states'
 import { lintSummary } from '@/lib/summary'
 import { incidentDraftInput, issuesByPath, wordCount, type IncidentDraftInput } from '@/lib/validation'
@@ -163,6 +166,10 @@ export function RecordEditor({ initial, cases, isNew }: { initial: Draft; cases:
 
   const set = useCallback(<K extends keyof Draft>(key: K, value: Draft[K]) => setD((prev) => ({ ...prev, [key]: value })), [])
   const view = useMemo(() => draftToView(d, cases), [d, cases])
+  // Read from the legal events, as the public page reads them (src/lib/official-finding.ts).
+  const finding = officialFinding(view.legalEvents, d)
+  const agencies = investigatingAgencies(d.agenciesInvolved, view.legalEvents)
+  const agencyListId = useId()
   const summaryIssues = useMemo(() => lintSummary(d.summary, d.sources.length), [d.summary, d.sources.length])
   const sourceLabel = (sid: string) => {
     const i = d.sources.findIndex((s) => s.id === sid)
@@ -399,9 +406,6 @@ export function RecordEditor({ initial, cases, isNew }: { initial: Draft; cases:
           <Field label="Names (comma-separated)" path="perpetratorNames" errors={errors} hint="Only people charged and named by authorities or in court records.">
             {(p) => <input {...p} className="control" defaultValue={d.perpetratorNames.join(', ')} onBlur={(e) => set('perpetratorNames', list(e.target.value))} />}
           </Field>
-          <Field label="Agencies involved (comma-separated)" path="agenciesInvolved" errors={errors}>
-            {(p) => <input {...p} className="control" defaultValue={d.agenciesInvolved.join(', ')} onBlur={(e) => set('agenciesInvolved', list(e.target.value))} />}
-          </Field>
         </Section>
 
         <Section id="sec-status" title="Verification and legal status">
@@ -443,6 +447,26 @@ export function RecordEditor({ initial, cases, isNew }: { initial: Draft; cases:
                 </select>
               )}
             </Field>
+          </div>
+          <Field
+            label="Investigating agency (comma-separated)"
+            path="agenciesInvolved"
+            errors={errors}
+            hint="Police, prosecutors, the FBI or a state civil-rights agency investigating or prosecuting it, as sources name them. The news scan fills this in; correct it if it is wrong. An agency named on a legal event below is added on the public page."
+          >
+            {(p) => <input {...p} className="control" defaultValue={d.agenciesInvolved.join(', ')} onBlur={(e) => set('agenciesInvolved', list(e.target.value))} />}
+          </Field>
+          <div>
+            <p className="label">Official bias finding</p>
+            <p className="text-base" data-testid="official-finding">
+              {OFFICIAL_FINDING_META[finding.finding].label}
+              {finding.date ? `, ${formatDate(finding.date)}` : finding.finding !== 'no_statement' ? ', date not recorded' : ''}
+              {finding.agency ? ` (${finding.agency})` : ''}
+            </p>
+            <p className="hint">
+              Read from the legal events below: the latest official finding, as a source reports authorities stating it. The news scan adds these; to correct one, change or remove its
+              event.{agencies.length ? ` On the public page the investigating agency reads: ${agencies.map((a) => a.name).join('; ')}.` : ''}
+            </p>
           </div>
         </Section>
 
@@ -537,7 +561,10 @@ export function RecordEditor({ initial, cases, isNew }: { initial: Draft; cases:
         </Section>
 
         <Section id="sec-legal" title={`Legal events (${d.legalEvents.length})`}>
-          <p className="hint">Every status change is a dated event with a source: reported, arrest, charges, arraignment, plea, trial, verdict, sentence, dismissal, civil suit.</p>
+          <p className="hint">
+            Every status change is a dated event with a source: reported, arrest, charges, arraignment, plea, trial, verdict, sentence, dismissal, civil suit. So is every official finding on a bias
+            motive, in the words the source reports, with the agency that stated it.
+          </p>
           {d.legalEvents.map((e, i) => (
             <div key={e.id} className="space-y-3 border border-rule p-3">
               <div className="grid gap-3 sm:grid-cols-3">
@@ -547,11 +574,20 @@ export function RecordEditor({ initial, cases, isNew }: { initial: Draft; cases:
                 <Field label="Event" path={`legalEvents.${i}.eventType`} errors={errors}>
                   {(p) => (
                     <select {...p} className="control" value={e.eventType} onChange={(ev) => updateItem('legalEvents', i, { eventType: ev.target.value as typeof e.eventType })}>
-                      {LEGAL_EVENT_TYPES.map((x) => (
-                        <option key={x} value={x}>
-                          {LEGAL_EVENT_META[x].label}
-                        </option>
-                      ))}
+                      <optgroup label="Legal steps">
+                        {LEGAL_EVENT_TYPES.filter((x) => !isFindingEvent(x)).map((x) => (
+                          <option key={x} value={x}>
+                            {LEGAL_EVENT_META[x].label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Official findings">
+                        {LEGAL_EVENT_TYPES.filter(isFindingEvent).map((x) => (
+                          <option key={x} value={x}>
+                            {LEGAL_EVENT_META[x].label}
+                          </option>
+                        ))}
+                      </optgroup>
                     </select>
                   )}
                 </Field>
@@ -572,6 +608,17 @@ export function RecordEditor({ initial, cases, isNew }: { initial: Draft; cases:
                 {(p) => <input {...p} className="control" value={e.description} onChange={(ev) => updateItem('legalEvents', i, { description: ev.target.value })} />}
               </Field>
               <div className="flex flex-wrap items-end justify-between gap-3">
+                <Field label="Agency (optional)" path={`legalEvents.${i}.agency`} errors={errors}>
+                  {(p) => (
+                    <input
+                      {...p}
+                      className="control"
+                      list={agencyListId}
+                      value={e.agency ?? ''}
+                      onChange={(ev) => updateItem('legalEvents', i, { agency: ev.target.value || null })}
+                    />
+                  )}
+                </Field>
                 <Field label="Court case (optional)" path={`legalEvents.${i}.caseId`} errors={errors}>
                   {(p) => (
                     <select {...p} className="control" value={e.caseId ?? ''} onChange={(ev) => updateItem('legalEvents', i, { caseId: ev.target.value || null })}>
@@ -593,10 +640,15 @@ export function RecordEditor({ initial, cases, isNew }: { initial: Draft; cases:
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => set('legalEvents', [...d.legalEvents, { id: uuid(), date: d.dateStart, eventType: 'reported', description: '', sourceId: d.sources[0]?.id ?? '', caseId: null }])}
+            onClick={() => set('legalEvents', [...d.legalEvents, { id: uuid(), date: d.dateStart, eventType: 'reported', description: '', sourceId: d.sources[0]?.id ?? '', caseId: null, agency: null }])}
           >
             Add a legal event
           </button>
+          <datalist id={agencyListId}>
+            {d.agenciesInvolved.map((a) => (
+              <option key={a} value={a} />
+            ))}
+          </datalist>
         </Section>
 
         <Section id="sec-statements" title={`Statements (${d.statements.length})`}>

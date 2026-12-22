@@ -185,7 +185,15 @@ describe('the record built from a reading', () => {
       },
     ])
     expect(d.legalEvents).toEqual([
-      { id: '00000000-0000-4000-8000-000000000002', date: '2026-10-26', eventType: 'under_investigation', description: 'An agency opened an investigation.', sourceId: d.sources[0]!.id, caseId: null },
+      {
+        id: '00000000-0000-4000-8000-000000000002',
+        date: '2026-10-26',
+        eventType: 'under_investigation',
+        description: 'An agency opened an investigation.',
+        sourceId: d.sources[0]!.id,
+        caseId: null,
+        agency: null,
+      },
     ])
     expect(build({ legal_status: 'in_court', legal_status_date: '2026-10-26' }).legalEvents[0]?.eventType).toBe('in_court')
   })

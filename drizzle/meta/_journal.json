@@ -71,6 +71,20 @@
       "when": 1797967187328,
       "tag": "0009_news_coverage_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797974221237,
+      "tag": "0010_agency_finding",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797974226863,
+      "tag": "0011_agency_finding_rules",
+      "breakpoints": true
     }
   ]
 }
