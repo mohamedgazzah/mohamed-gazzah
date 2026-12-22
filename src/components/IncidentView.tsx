@@ -365,46 +365,48 @@ export function IncidentView({
         </div>
 
         <div className="col record-side">
-          <h2 id={`${idPrefix}-facts`} className="sr-only">
-            Key facts
-          </h2>
-          <dl className="facts">
-            <Fact term="Date">
-              {formatDateRange(data.dateStart, data.dateEnd, data.datePrecision)}
-              {data.datePrecision !== 'day' ? ` (only the ${data.datePrecision} is known)` : ''}
-            </Fact>
-            <Fact term="Place">{place}</Fact>
-            <Fact term="Mapped at">{LOCATION_PRECISION_META[data.locationPrecision].label}</Fact>
-            <Fact term="Type">{data.incidentTypes.map((t) => INCIDENT_TYPE_META[t].label).join(', ') || 'Not set'}</Fact>
-            <Fact term="Target">
-              {TARGET_TYPE_META[data.targetType].label}
-              {data.targetAttributes.length ? `: ${data.targetAttributes.map((a) => TARGET_ATTRIBUTE_META[a].label).join(', ')}` : ''}
-            </Fact>
-            <Fact term="Severity">
-              {data.severity} of 5, {SEVERITY_META[data.severity].label.toLowerCase()}
-            </Fact>
-            <Fact term="Legal status">{data.legalStatus ? legalLabel(data.legalStatus, data.hateCrimeCharged) : 'Not set'}</Fact>
-            <Fact term="Hate-crime charge">
-              {data.hateCrimeCharged === 'unknown' && data.legalStatus && PRE_CHARGE.includes(data.legalStatus) ? 'No charges known' : yesNo(data.hateCrimeCharged)}
-            </Fact>
-            <Fact term="Perpetrator">
-              {/* "Unknown" reads as a finding; the sources simply do not say. */}
-              {data.perpetratorType === 'unknown' ? 'Not identified in sources' : PERPETRATOR_TYPE_META[data.perpetratorType].label}
-              {data.perpetratorCount ? `, ${plural(data.perpetratorCount, 'person', 'people')}` : ''}
-              {data.perpetratorNames.length ? `. ${convicted ? 'Convicted' : 'Charged, not convicted'}: ${data.perpetratorNames.join(', ')}` : ''}
-            </Fact>
-            <Fact term="Injuries and deaths">{casualties(data.deaths, data.injuries)}</Fact>
-            <Fact term="Property damage">{yesNo(data.propertyDamage)}</Fact>
-            <Fact term="Agencies">{data.agenciesInvolved.length ? data.agenciesInvolved.join('; ') : 'None named in sources'}</Fact>
-            <Fact term="Bias indicators">{data.biasIndicators.length ? phrase(data.biasIndicators.map((b) => BIAS_INDICATOR_META[b].label)) : 'None recorded'}</Fact>
-            {publicLevel ? (
-              <Fact term="Verification">
-                {VERIFICATION_META[publicLevel].description}{' '}
-                <Link href={`/methodology#verification-${publicLevel.toLowerCase()}`}>How we verify</Link>
+          <div className="boxed box-side facts-box">
+            <h2 id={`${idPrefix}-facts`} className="sr-only">
+              Key facts
+            </h2>
+            <dl className="facts">
+              <Fact term="Date">
+                {formatDateRange(data.dateStart, data.dateEnd, data.datePrecision)}
+                {data.datePrecision !== 'day' ? ` (only the ${data.datePrecision} is known)` : ''}
               </Fact>
-            ) : null}
-            <Fact term="Record">{data.id || 'New draft'}</Fact>
-          </dl>
+              <Fact term="Place">{place}</Fact>
+              <Fact term="Mapped at">{LOCATION_PRECISION_META[data.locationPrecision].label}</Fact>
+              <Fact term="Type">{data.incidentTypes.map((t) => INCIDENT_TYPE_META[t].label).join(', ') || 'Not set'}</Fact>
+              <Fact term="Target">
+                {TARGET_TYPE_META[data.targetType].label}
+                {data.targetAttributes.length ? `: ${data.targetAttributes.map((a) => TARGET_ATTRIBUTE_META[a].label).join(', ')}` : ''}
+              </Fact>
+              <Fact term="Severity">
+                {data.severity} of 5, {SEVERITY_META[data.severity].label.toLowerCase()}
+              </Fact>
+              <Fact term="Legal status">{data.legalStatus ? legalLabel(data.legalStatus, data.hateCrimeCharged) : 'Not set'}</Fact>
+              <Fact term="Hate-crime charge">
+                {data.hateCrimeCharged === 'unknown' && data.legalStatus && PRE_CHARGE.includes(data.legalStatus) ? 'No charges known' : yesNo(data.hateCrimeCharged)}
+              </Fact>
+              <Fact term="Perpetrator">
+                {/* "Unknown" reads as a finding; the sources simply do not say. */}
+                {data.perpetratorType === 'unknown' ? 'Not identified in sources' : PERPETRATOR_TYPE_META[data.perpetratorType].label}
+                {data.perpetratorCount ? `, ${plural(data.perpetratorCount, 'person', 'people')}` : ''}
+                {data.perpetratorNames.length ? `. ${convicted ? 'Convicted' : 'Charged, not convicted'}: ${data.perpetratorNames.join(', ')}` : ''}
+              </Fact>
+              <Fact term="Injuries and deaths">{casualties(data.deaths, data.injuries)}</Fact>
+              <Fact term="Property damage">{yesNo(data.propertyDamage)}</Fact>
+              <Fact term="Agencies">{data.agenciesInvolved.length ? data.agenciesInvolved.join('; ') : 'None named in sources'}</Fact>
+              <Fact term="Bias indicators">{data.biasIndicators.length ? phrase(data.biasIndicators.map((b) => BIAS_INDICATOR_META[b].label)) : 'None recorded'}</Fact>
+              {publicLevel ? (
+                <Fact term="Verification">
+                  {VERIFICATION_META[publicLevel].description}{' '}
+                  <Link href={`/methodology#verification-${publicLevel.toLowerCase()}`}>How we verify</Link>
+                </Fact>
+              ) : null}
+              <Fact term="Record">{data.id || 'New draft'}</Fact>
+            </dl>
+          </div>
           {actions ? <div className="record-actions no-print">{actions}</div> : null}
           {side ? <p className="t-small">{side}</p> : null}
         </div>
