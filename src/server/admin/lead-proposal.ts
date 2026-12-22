@@ -1,12 +1,12 @@
 /**
  * What the leads inbox puts to the reviewer for a lead the morning news scan
- * has read (DECISIONS.md, item 91: "everything must be filled in, and the
+ * has read (DECISIONS.md, item 92: "everything must be filled in, and the
  * reviewer's job at most is to read through it and vote on it"). One of:
  *
  *  - a complete record, built from the reading exactly as the scan builds the
  *    records it publishes (buildAutoRecord() in src/server/jobs/news/autopublish.ts),
  *    then given the rest of what the reading holds that an editor's record
- *    carries (item 93: the end date, casualties, damage, who did it, the
+ *    carries (item 94: the end date, casualties, damage, who did it, the
  *    people charged, the agencies, an official finding of bias, every dated
  *    legal step and the statements), after any field the reading lacks is
  *    filled in here: from the reading itself, from the article, or from the
@@ -15,7 +15,7 @@
  *    it to, leads.matched_incident_id, else the closest): another report of a
  *    recorded incident (duplicate), or a new development in a recorded case
  *    (update), with what it adds; independently reported (V2) by the same
- *    count of outlets the scan uses for its own additions (item 92,
+ *    count of outlets the scan uses for its own additions (item 93,
  *    src/lib/news-sources.ts: one per registered domain, a wire story once);
  *  - closing the lead, with the scan's reason.
  *
@@ -442,7 +442,7 @@ type Enriched = { draft: IncidentDraftInput; filled: string[]; left: string[] }
 
 /**
  * The record built from a reading, with the rest of what the reading holds
- * (DECISIONS.md, item 93), each part citing the article: the end date, the
+ * (DECISIONS.md, item 94), each part citing the article: the end date, the
  * attributes of the person targeted, deaths and injuries, property damage,
  * who did it and how many, the people charged (only once charged, as the
  * methodology allows), the agencies, every dated legal step and the

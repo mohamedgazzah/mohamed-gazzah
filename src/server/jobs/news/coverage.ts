@@ -1,5 +1,5 @@
 /**
- * More coverage of incidents already on the site (DECISIONS.md, item 92): "the
+ * More coverage of incidents already on the site (DECISIONS.md, item 93): "the
  * more sources a single event has the better". When the scan reads an article
  * in the same place and week as records already here (the possible-duplicate
  * search in ./scan.ts), the model is asked whether it reports one of them

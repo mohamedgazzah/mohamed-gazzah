@@ -1,7 +1,7 @@
 /**
  * Leads inbox (Section 4, step 1): every public submission and monitor match
  * lands here. A lead the morning news scan has read is put to the editor as a
- * vote (DECISIONS.md, item 91): the complete record built from the reading, or
+ * vote (DECISIONS.md, item 92): the complete record built from the reading, or
  * the article added to the record it reports on (the one the scan's comparison
  * named, leads.matched_incident_id, when it did), or closing it; Approve or
  * Reject. One editor alone (one-editor mode) carries an approved record through

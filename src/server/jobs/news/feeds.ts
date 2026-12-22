@@ -313,12 +313,14 @@ export function dedupe(items: FeedItem[]): FeedItem[] {
   return [...byHeadline.values()]
 }
 
-/** An article page, following up to three redirects, each to a public address only. */
-async function getArticle(fetchImpl: typeof fetch, url: string): Promise<string> {
+/** An article page, following up to three redirects, each to a public address only, within 10 s a request and `until` in all. */
+async function getArticle(fetchImpl: typeof fetch, url: string, until = Number.POSITIVE_INFINITY): Promise<string> {
   let current = url
   for (let hop = 0; hop <= 3; hop++) {
     if (!isPublicWebAddress(current)) throw new Error('Not a public web address')
-    const res = await fetchImpl(current, { headers: { 'user-agent': USER_AGENT, accept: 'text/html,*/*' }, signal: AbortSignal.timeout(10_000), redirect: 'manual' })
+    const left = until - Date.now()
+    if (left <= 0) throw new Error('No time left to read the page')
+    const res = await fetchImpl(current, { headers: { 'user-agent': USER_AGENT, accept: 'text/html,*/*' }, signal: AbortSignal.timeout(Math.min(10_000, left)), redirect: 'manual' })
     const location = res.headers.get('location')
     if (res.status >= 300 && res.status < 400 && location) {
       current = new URL(location, current).toString()
@@ -346,11 +348,11 @@ export type ArticleRead = {
  * be read. `fromPage` says which: a record is never published from a snippet.
  * A Bluesky post is read from its own text, which the feed gave in full.
  */
-export async function readArticleText(fetchImpl: typeof fetch, item: { url: string; snippet: string | null }): Promise<ArticleRead> {
+export async function readArticleText(fetchImpl: typeof fetch, item: { url: string; snippet: string | null }, opts: { timeoutMs?: number } = {}): Promise<ArticleRead> {
   // Google News links are redirects the scan cannot follow. Bing's are decoded when collected (parseBing), and Bing is never asked for a page.
   if (!isGoogleNewsLink(item.url) && !isBingLink(item.url) && !isBlueskyPostUrl(item.url)) {
     try {
-      const html = await getArticle(fetchImpl, item.url)
+      const html = await getArticle(fetchImpl, item.url, opts.timeoutMs === undefined ? undefined : Date.now() + opts.timeoutMs)
       const text = articleText(html)
       if (text.length > 200) {
         const meta = articleMeta(html)

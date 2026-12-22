@@ -415,7 +415,7 @@ and components stand.
       headline and address must name no one either), must say "allegedly" about anyone accused, and
       the record has no names, statements or cases. Every sentence cites the article as source [1].
     - **Labelled and kept apart**: the record is single-source (V1), so it stays out of the verified
-      counts (until two independent outlets report it: item 92), the default Explore view and the
+      counts (until two independent outlets report it: item 93), the default Explore view and the
       "verified" downloads; it says "From news reports; not
       yet reviewed by an editor." on its page, in lists and in the print report, and is flagged in
       the data (`auto_published`); its page is noindex and left out of the sitemap. Its first
@@ -425,7 +425,7 @@ and components stand.
       only for the news scan's own account (inactive, no password, unchangeable, not listed under
       Users) and only a first publication of a draft that account wrote and no person edited. The
       snapshot's approved review may be empty only on such a record, which must be V1 (check
-      constraints; V2 too, with two independent outlets, since item 92); every rule for records
+      constraints; V2 too, with two independent outlets, since item 93); every rule for records
       people publish is unchanged. The lead is created,
       marked as a new incident and linked both ways, and the audit log records the creation and
       the publication under the news scan's account.
@@ -601,7 +601,7 @@ and components stand.
 
 ## Read and vote in the leads inbox (December 22, 2026)
 
-91. **A lead the scan has read is voted on, not filled in.** The owner's rule, December 22, 2026:
+92. **A lead the scan has read is voted on, not filled in.** The owner's rule, December 22, 2026:
     "simply put, everything must be filled in, and the reviewers job at most is to read through it
     and vote on it". Before, such a lead opened on a triage form (decision, record id, state, type,
     reason) whose decision defaulted to "New incident" whatever Claude had judged.
@@ -610,7 +610,7 @@ and components stand.
       the reading, as the public page will show it; what that page does not show (verification,
       location precision, map position, county, editor notes); what was filled in automatically,
       and from where; what was left empty or left out, and why; and, one click away, every field of
-      the scan's reading (item 93) and its comparison with records already here. The record is built
+      the scan's reading (item 94) and its comparison with records already here. The record is built
       by `buildAutoRecord()`, the function the scan publishes its own records with, so both read
       the same.
     - **Gaps are filled, not asked for.** An undated incident takes the article's date, and an
@@ -626,7 +626,7 @@ and components stand.
       filled automatically: the state when the article gives none and the incident type (no record
       can be made), and an anti-Muslim element when the target is not a mosque (it cannot be
       approved); the page says so and suggests Reject.
-    - **Everything the reading holds goes in** (item 93): the end date, the attributes of the person
+    - **Everything the reading holds goes in** (item 94): the end date, the attributes of the person
       targeted, deaths and injuries, property damage, who did it and how many, the agencies, every
       dated legal step (one without a date, or dated before the incident, is left out and said),
       and the statements of officials, of organizations, and of the defense once someone is
@@ -639,7 +639,7 @@ and components stand.
       The article is filed as what it is (a news report, an organization's release, a Bluesky
       post), with its byline, and, for a wire story another outlet carries, the news agency.
     - **Three proposals.** A new record. Or the article added, as a further source, to the record it
-      reports on: the one the scan's comparison named (`leads.matched_incident_id`, item 94), with
+      reports on: the one the scan's comparison named (`leads.matched_incident_id`, item 95), with
       the model's reason and why it was not added by itself, cited on the summary's sentences the
       model found it reports; else another report of a recorded incident (same city and type
       within three days, or nearly the same wording in the same state within a week, unless the
@@ -649,10 +649,10 @@ and components stand.
       hate-crime charge, an official finding of bias, the agencies, the statements and the people
       charged that the record lacks, and the facts it leaves unstated (nothing it states is
       changed); and the record is independently reported (V2) once two independent news outlets
-      report it, counted as the scan counts them for its own additions (item 92: one per registered
+      report it, counted as the scan counts them for its own additions (item 93: one per registered
       domain, a wire story once), so there is one rule. Or closing it, with the scan's reason: a
       reading judged not relevant, a roundup, or an incident outside the United States, as the scan
-      closes them (item 94).
+      closes them (item 95).
     - **Two votes, Approve and Reject.** While the project has one editor (item 86), Approve saves
       the record, submits it, records the review with every checklist item confirmed (the page lists
       them and says the vote confirms them) and publishes it, in one step; it then says "Reviewed
@@ -680,7 +680,7 @@ and components stand.
 
 ## More coverage for each incident (December 22, 2026)
 
-92. **Further reports of an incident are added to it; two independent outlets make it V2; Bluesky;
+93. **Further reports of an incident are added to it; two independent outlets make it V2; Bluesky;
     a backfill of 90 days.** The owner's decisions of December 22, 2026: "the more sources a single
     event has the better", so the scan attaches more coverage of an incident already on the site
     (the widely reported attack on a mosque in Washington, for example); once two or more
@@ -722,7 +722,7 @@ and components stand.
       audit log `incident.source_added` and `incident.auto_updated`. Nothing changes for records
       people publish.
     - **Records a person has reviewed or edited** are never changed by the scan: the article becomes
-      an update lead for the editors with the record named (`leads.matched_incident_id`, item 94).
+      an update lead for the editors with the record named (`leads.matched_incident_id`, item 95).
       So does a report the scan could not add to its own record for a reason an editor can deal
       with (an unsure match, a case update, a name in the headline). One it could not add because
       only its headline could be read (a Google News link, a paywall) or the record already has 20
@@ -768,7 +768,19 @@ and components stand.
       articles read; any left are kept unread in the scan log), and it may publish at most
       `NEWS_BACKFILL_MAX_PUBLISH` records (default 200) in all; its articles, leads and publications
       do not count toward the morning scan's daily limits, and the morning scan never reads them.
-93. **Every field filled in from the article** (the owner, December 22, 2026: "simply put,
+    - **Every call through Cloudflare answers within 100 seconds.** The workflow's calls reach the
+      site through Cloudflare, which gives up on a request it has not answered within 100 s
+      (HTTP 524); the follow-up passes of the morning scan asked for five minutes and failed so.
+      A pass called with `?budget=85` now answers within 85 s with all its work done
+      (`ScanOptions.budgetMs`): an article is started only if it can end in time, its page gets
+      10 s, its reading is cut to leave 20 s for the comparison and the comparison to end by the
+      answer, each without the SDK's own retry (an article that times out goes back to wait and
+      is read by the next pass, three tries in all), and GDELT's queries end 15 s before. The
+      workflow calls it again, up to 30 times, while `remaining` is above 0. Backfill chunks cut
+      their articles' work the same way, and archiving answers by a deadline (50 s alone, the
+      nightly job's 55 s in all), leaving sources it has no time for, untried, to the next run.
+      Vercel's own 10:10 pass, called by its cron, is unchanged (up to five minutes).
+94. **Every field filled in from the article** (the owner, December 22, 2026: "simply put,
     everything must be filled in, and the reviewers job at most is to read through it and vote on
     it"). The reading now asks for every field of a record an article can state, besides those of
     item 57: the end date, the county as named, the attributes of the person targeted, deaths and
@@ -785,7 +797,7 @@ and components stand.
     otherwise stops the pass like a refused key rather than sending every article on unread. Fields no article can
     give are left to editors: coordinates and the county code (the project has no gazetteer of
     places), tags, related records and court cases.
-94. **The scan closes readings it judges not relevant, and names the record an update concerns.**
+95. **The scan closes readings it judges not relevant, and names the record an update concerns.**
     The owner, December 22, 2026, on leads such as a prostitution charge in Beaver Dam or an
     incident in Serbia: "i don't want to waste space and time by having silly things like this! or
     things that are unrelated to the U.S". It overrides items 57 and 58 for these readings.
@@ -805,10 +817,10 @@ and components stand.
       production on December 22 used the same marker, so they are left as they are; leads an editor
       has triaged are never touched. The first pass after this change does the work; later passes
       find nothing.
-    - **What the leads inbox reads** (item 91): a closed lead is `status = 'out_of_scope'`, `triaged_by =
+    - **What the leads inbox reads** (item 92): a closed lead is `status = 'out_of_scope'`, `triaged_by =
       record.news_scan_actor()` and `triage_reason LIKE 'Closed automatically by the news scan:%'`
       (`AUTO_CLOSED_REASON_PREFIX`, `isAutoClosedLead()` in `src/lib/news-assessment.ts`); a
-      report closed as a duplicate of a record (item 92) has `status = 'duplicate'` with
+      report closed as a duplicate of a record (item 93) has `status = 'duplicate'` with
       `incident_id` set, the same actor and the same prefix. An update
       lead names the record it concerns in `leads.matched_incident_id` (a suggestion; `incident_id`
       is set only at triage), and its article's reading holds the comparison in `assessment.match`
@@ -821,11 +833,11 @@ and components stand.
 - Final project name. (The domain is settled: item 83; the tab icon, item 91.)
 - Whether submissions should create drafts directly (item 16).
 - A US Muslim population source for per-capita rates (Phase 2 choropleth).
-- (Settled, item 92: a record the news scan publishes moves to V2 by itself once two or more
+- (Settled, item 93: a record the news scan publishes moves to V2 by itself once two or more
   independent news outlets report it, still labelled until an editor reviews it.)
 - Whether the wording on the home page and the methodology about the "verified" counts should say
   that they include records from news reports that no editor has reviewed yet, once two outlets
-  report them (item 92); the record pages and lists label each one.
+  report them (item 93); the record pages and lists label each one.
 - The reviewer voting system (item 87): who may sign up and how reviewers are vetted; whether
   set-aside records are public; whether votes apply to leads or to drafted records; how editors
   and votes interact.

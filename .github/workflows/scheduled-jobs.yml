@@ -1,6 +1,12 @@
 # Calls the scheduled jobs from GitHub's scheduler. Vercel's free plan only
 # allows daily cron jobs; source archiving should retry every few minutes.
 #
+# SITE_URL is reached through Cloudflare, which cuts a request it has not
+# answered within 100 seconds (HTTP 524), so every call here answers sooner:
+# archive, export, retention and nightly within 60 s (Vercel's limit for them),
+# each news-scan pass within 85 s (?budget=85), repeated while articles wait,
+# and each news-backfill chunk within about 85 s.
+#
 # Off until you opt in: set the repository variable ENABLE_SCHEDULED_JOBS=true
 # and the secrets SITE_URL (e.g. https://example.org) and CRON_SECRET.
 # Cost: free on public repositories. On private ones every run bills at least
@@ -31,7 +37,7 @@ jobs:
   run:
     if: (vars.ENABLE_SCHEDULED_JOBS == 'true' || github.event_name == 'workflow_dispatch') && github.event.inputs.job != 'news-backfill'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - name: Choose the job
         id: pick
@@ -66,18 +72,28 @@ jobs:
           fi
           echo "Running $JOB"
           if [ "$JOB" = "news-scan" ] || [ "$JOB" = "news-scan-rest" ]; then
-            # One pass reads for up to five minutes; repeat (reading only) while articles wait.
-            query=""
-            [ "$JOB" = "news-scan-rest" ] && query="?collect=0"
-            for pass in 1 2 3 4 5 6; do
-              out=$(curl --fail-with-body --silent --show-error --max-time 320 \
-                -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/jobs/news-scan$query")
-              echo "$out"
-              remaining=$(echo "$out" | jq -r '.remaining // 0')
-              stopped=$(echo "$out" | jq -r '.stoppedAt // "done"')
-              if [ "$remaining" = "0" ] || [ "$stopped" = "daily_limit" ]; then break; fi
-              query="?collect=0"
+            # Each pass answers within 85 s, all its work done (budget=85); repeat, reading only, while articles wait.
+            query="budget=85"
+            [ "$JOB" = "news-scan-rest" ] && query="collect=0&budget=85"
+            for pass in $(seq 1 30); do
+              code=$(curl --silent --show-error --max-time 100 -o out.json -w '%{http_code}' \
+                -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/jobs/news-scan?$query") || code=000
+              echo "pass $pass: HTTP $code"
+              cat out.json 2>/dev/null; echo
+              query="collect=0&budget=85"
+              # Cut off on the way (it should not be, within 85 s): the pass may still be running; wait, then carry on.
+              if [ "$code" = "000" ] || [ "$code" = "524" ]; then
+                echo "::warning::News scan pass $pass was cut off (HTTP $code); carrying on."
+                sleep 30
+                continue
+              fi
+              # 502: no source could be reached or the model could not be used; the answer says which.
+              if [ "$code" != "200" ]; then echo "Stopped: HTTP $code"; exit 1; fi
+              remaining=$(jq -r '.remaining // 0' out.json)
+              stopped=$(jq -r '.stoppedAt // "done"' out.json)
+              if [ "$remaining" = "0" ] || [ "$stopped" = "daily_limit" ]; then exit 0; fi
             done
+            echo "Articles still waiting after 30 passes: the next run reads them."
           else
             curl --fail-with-body --silent --show-error --max-time 90 \
               -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/jobs/$JOB"

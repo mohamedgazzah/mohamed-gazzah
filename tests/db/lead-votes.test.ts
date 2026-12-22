@@ -1,5 +1,5 @@
 /**
- * Read and vote in the leads inbox (DECISIONS.md, item 91): for a lead the
+ * Read and vote in the leads inbox (DECISIONS.md, item 92): for a lead the
  * news scan has read, Approve carries out what the page showed (a new record,
  * published at once while the project has one editor; the article added to the
  * record it reports on, and the update published), Reject closes it, and "Edit

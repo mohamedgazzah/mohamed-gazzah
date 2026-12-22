@@ -1,7 +1,7 @@
 /**
  * Bluesky: public posts by the organizations and public figures the project
  * follows (NEWS_SCAN_BLUESKY_ACCOUNTS, comma-separated handles; empty by
- * default, so nothing is asked until it is set). DECISIONS.md, item 92.
+ * default, so nothing is asked until it is set). DECISIONS.md, item 93.
  *
  * Each account's posts come from Bluesky's public AppView, without signing in:
  *   GET https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed

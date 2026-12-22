@@ -18,7 +18,7 @@ export const AUTO_PUBLISHED_CHANGE_NOTE = 'Published automatically from a news r
  * A record published from one article is a single-source report (V1). As the
  * scan adds further reports of the same incident as sources, it becomes V2
  * (independently reported) once two or more independent news outlets are
- * among them (DECISIONS.md, item 92; src/lib/news-sources.ts), still labelled
+ * among them (DECISIONS.md, item 93; src/lib/news-sources.ts), still labelled
  * until an editor reviews it. The database refuses any other level for an
  * auto-published snapshot, and V2 without two independent outlets.
  */

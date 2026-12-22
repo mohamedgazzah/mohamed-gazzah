@@ -328,20 +328,23 @@ export default function MethodologyPage() {
                 and review before it appears.
               </li>
             </ol>
-            <h3 id="news-records">Records from news reports</h3>
-            <p className="t-body">
-              When the project turns it on, the scan can also publish a record itself, before an editor has seen it, but only when the model is highly
-              confident that a news article reports a new incident meeting all three criteria, and the article states the date, the state, the type of
-              incident, what was targeted and an <span className="whitespace-nowrap">anti-Muslim</span> element, with no similar record already here. Such a
-              record first cites only that article, names no one (not victims, witnesses, suspects or officials), says “allegedly” for anyone not convicted,
-              and is a single-source (V1) report, left out of the verified counts. When the model clearly judges that a later news report, or an
-              organization’s public statement, describes the same incident, the scan adds it to the record as a further source; once two or more independent
-              news outlets have reported it (a wire story carried by several outlets counts once), the record is independently reported (V2), as any record
-              would be. Only a few are published a day. Each is labelled “
-              {AUTO_PUBLISHED_LABEL.replace(/\.$/, '')}” until an editor has checked it against the article and it has been approved: by a second editor, or,
-              while the project has only one editor, by that editor, and then the record says “Reviewed and published by one editor.” Editors can correct or
-              remove it at any time, and its change log shows that it was first published automatically.
-            </p>
+            {/* Its own group, boxed as the redesign separates groups of words (item 90), with the anchor on the box so its top line shows. */}
+            <div id="news-records" className="boxed flex scroll-mt-6 flex-col gap-3">
+              <h3 className="mt-0">Records from news reports</h3>
+              <p className="t-body">
+                When the project turns it on, the scan can also publish a record itself, before an editor has seen it, but only when the model is highly
+                confident that a news article reports a new incident meeting all three criteria, and the article states the date, the state, the type of
+                incident, what was targeted and an <span className="whitespace-nowrap">anti-Muslim</span> element, with no similar record already here. Such a
+                record first cites only that article, names no one (not victims, witnesses, suspects or officials), says “allegedly” for anyone not convicted,
+                and is a single-source (V1) report, left out of the verified counts. When the model clearly judges that a later news report, or an
+                organization’s public statement, describes the same incident, the scan adds it to the record as a further source; once two or more independent
+                news outlets have reported it (a wire story carried by several outlets counts once), the record is independently reported (V2), as any record
+                would be. Only a few are published a day. Each is labelled “
+                {AUTO_PUBLISHED_LABEL.replace(/\.$/, '')}” until an editor has checked it against the article and it has been approved: by a second editor, or,
+                while the project has only one editor, by that editor, and then the record says “Reviewed and published by one editor.” Editors can correct or
+                remove it at any time, and its change log shows that it was first published automatically.
+              </p>
+            </div>
           </Section>
 
           <Section id="privacy-standards" title="Privacy">

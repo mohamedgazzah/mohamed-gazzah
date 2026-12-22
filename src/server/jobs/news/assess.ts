@@ -3,12 +3,12 @@
  * published inclusion criteria, and what does it state? The reply is a
  * structured output (src/lib/news-assessment.ts), so it always parses. A
  * relevant reading goes to the editors as a lead, one judged not relevant is
- * closed without them (DECISIONS.md, item 94). Only with NEWS_AUTOPUBLISH=on,
+ * closed without them (DECISIONS.md, item 95). Only with NEWS_AUTOPUBLISH=on,
  * and only when it passes every check in ./autopublish.ts, is a reading
  * published at once, labelled as not yet reviewed by an editor; the editors
  * still see it. compareWithRecords() asks the second question, for an article
  * read near a record already on the site: is it the same incident
- * (./coverage.ts; DECISIONS.md, item 92)?
+ * (./coverage.ts; DECISIONS.md, item 93)?
  */
 import 'server-only'
 import type Anthropic from '@anthropic-ai/sdk'
@@ -170,8 +170,24 @@ export function addUsage(a: NewsUsage | null | undefined, b: NewsUsage | null | 
 const FORMAT_ERROR = /schema|output_config|grammar|compil|json_schema/i
 
 /** How long one model call may take, and how often the SDK tries it again. A backfill chunk shortens it to answer within its time. */
-export type CallLimits = { timeoutMs: number; maxRetries: number }
+export type CallLimits = {
+  timeoutMs: number
+  maxRetries: number
+  /**
+   * Epoch milliseconds by which the call must have answered, for a pass that
+   * must answer a proxy in time (Cloudflare cuts a request at 100 s): the
+   * timeout is shortened to fit, but not below MIN_CALL_MS.
+   */
+  endBy?: number
+}
 export const DEFAULT_CALL_LIMITS: CallLimits = { timeoutMs: 45_000, maxRetries: 1 }
+/** The shortest timeout a call is given when it must answer by `endBy`. */
+export const MIN_CALL_MS = 5_000
+
+/** The timeout of one call under these limits, now. */
+export function callTimeout(limits: CallLimits, now = Date.now()): number {
+  return limits.endBy === undefined ? limits.timeoutMs : Math.max(MIN_CALL_MS, Math.min(limits.timeoutMs, limits.endBy - now))
+}
 
 type ParseRequest<S extends z.ZodType> = { system: { text: string; cache: boolean }; message: string; schema: S; maxTokens: number; limits?: CallLimits }
 
@@ -190,7 +206,7 @@ async function parseWith<S extends z.ZodType>(client: ScanClient, model: string,
         system: [{ type: 'text', text: req.system.text, ...(req.system.cache ? { cache_control: { type: 'ephemeral' as const } } : {}) }],
         messages: [{ role: 'user', content: req.message }],
       },
-      { timeout: limits.timeoutMs, maxRetries: limits.maxRetries },
+      { timeout: callTimeout(limits), maxRetries: limits.maxRetries },
     )
   } catch (err) {
     const status = (err as { status?: number }).status

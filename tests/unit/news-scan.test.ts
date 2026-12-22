@@ -2,7 +2,7 @@ import { APIError } from '@anthropic-ai/sdk'
 import { describe, expect, it } from 'vitest'
 import { INCLUSION_CRITERIA, INCLUSION_EXCLUSIONS } from '@/lib/inclusion'
 import { NewsAssessmentSchema } from '@/lib/news-assessment'
-import { SYSTEM_PROMPT, apiErrorText, articleMessage, assessArticle, type ScanClient } from '@/server/jobs/news/assess'
+import { MIN_CALL_MS, SYSTEM_PROMPT, apiErrorText, articleMessage, assessArticle, callTimeout, type ScanClient } from '@/server/jobs/news/assess'
 import { FEED_TIMEOUT_MS, GDELT_POLICY, SEARCHES, bingEnabled, dedupe, fetchFeeds, readArticle, readArticleText, sources, type FeedItem } from '@/server/jobs/news/feeds'
 import {
   GOOGLE_NEWS_PREFIX,
@@ -608,5 +608,25 @@ describe('assessing an article', () => {
     expect(await assessArticle(fail(429), 'claude-opus-5-5', input)).toMatchObject({ ok: false, retry: true })
     expect(await assessArticle(fail(529), 'claude-opus-5-5', input)).toMatchObject({ ok: false, retry: true })
     expect(await assessArticle(fail(400), 'claude-opus-5-5', input)).toMatchObject({ ok: false, retry: false })
+  })
+})
+
+describe('a pass that must answer in time (Cloudflare cuts a request at 100 s)', () => {
+  it('cuts each model call to answer by the end, but not below the shortest useful timeout', () => {
+    const now = 1_000_000
+    expect(callTimeout({ timeoutMs: 45_000, maxRetries: 1 }, now)).toBe(45_000)
+    expect(callTimeout({ timeoutMs: 45_000, maxRetries: 0, endBy: now + 120_000 }, now)).toBe(45_000)
+    expect(callTimeout({ timeoutMs: 45_000, maxRetries: 0, endBy: now + 30_000 }, now)).toBe(30_000)
+    expect(callTimeout({ timeoutMs: 45_000, maxRetries: 0, endBy: now - 1 }, now)).toBe(MIN_CALL_MS)
+  })
+
+  it('gives an article page its time and no more, then reads the snippet', async () => {
+    // A page that never answers until the request is given up.
+    const hanging = ((_url: string, init?: RequestInit) =>
+      new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))) as unknown as typeof fetch
+    const started = Date.now()
+    const read = await readArticleText(hanging, { url: 'https://slow.example/story', snippet: 'The snippet.' }, { timeoutMs: 200 })
+    expect(Date.now() - started).toBeLessThan(2_000)
+    expect(read).toMatchObject({ fromPage: false, text: 'The snippet.' })
   })
 })

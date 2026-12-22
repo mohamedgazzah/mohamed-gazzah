@@ -13,7 +13,7 @@ import type { NewsAssessment } from '@/lib/news-assessment'
 import * as wf from '@/server/admin/incidents'
 import { MATCH_PROMPT, type SameIncident, type ScanClient } from '@/server/jobs/news/assess'
 import { SEARCHES } from '@/server/jobs/news/feeds'
-import { runNewsScan as runScan, type ScanOptions } from '@/server/jobs/news/scan'
+import { BUDGETED_ARTICLE_MS, runNewsScan as runScan, type ScanOptions } from '@/server/jobs/news/scan'
 import { NOT_STATED } from '../fixtures/news'
 import { completeDraft, team } from './helpers'
 
@@ -425,5 +425,53 @@ describe('morning news scan', () => {
     // Done once: another pass reads none of them again.
     expect(await runNewsScan({ fetchImpl: fakeFetch, client, collect: false, now: later })).toMatchObject({ requeued: 0, read: 0 })
     expect(client.calls).toHaveLength(4)
+  })
+})
+
+describe('a pass with a time budget (?budget=85, for calls through Cloudflare)', () => {
+  /** Articles waiting to be read, as an earlier pass collected them. */
+  async function waiting(n: number) {
+    for (let i = 0; i < n; i++) {
+      await adminDb()
+        .insert(newsCandidates)
+        .values({ url: `https://testvilledaily.example/${run}/story-${i}`, headline: `Mosque in Testville vandalized ${run} ${i}`, feed: 'gdelt-1', leadSource: 'news_monitor' })
+    }
+  }
+
+  /** The stand-in model, keeping the options of every call. */
+  function timedModel() {
+    const inner = model()
+    const options: { timeout?: number; maxRetries?: number }[] = []
+    const parse = inner.beta.messages.parse as unknown as (body: unknown, opts: { timeout?: number; maxRetries?: number }) => Promise<unknown>
+    return {
+      options,
+      beta: { messages: { parse: ((body: unknown, opts: { timeout?: number; maxRetries?: number }) => (options.push(opts), parse(body, opts))) as unknown as ScanClient['beta']['messages']['parse'] } },
+    }
+  }
+
+  it('reads with each call cut to the budget and no SDK retry, and says what still waits', async () => {
+    await waiting(2)
+    const client = timedModel()
+    const started = Date.now()
+    const res = await runNewsScan({ fetchImpl: fakeFetch, client, collect: false, budgetMs: 85_000 })
+    expect(Date.now() - started).toBeLessThan(85_000)
+    expect(res).toMatchObject({ ok: true, read: 2, remaining: 0 })
+    expect(client.options.length).toBeGreaterThanOrEqual(2)
+    for (const o of client.options) {
+      expect(o.maxRetries).toBe(0)
+      expect(o.timeout).toBeLessThanOrEqual(45_000)
+    }
+  })
+
+  it('starts no article that could not end in time, and leaves it for the next pass untried', async () => {
+    await waiting(2)
+    const client = timedModel()
+    const res = await runNewsScan({ fetchImpl: fakeFetch, client, collect: false, budgetMs: BUDGETED_ARTICLE_MS })
+    expect(res).toMatchObject({ read: 0, stoppedAt: 'deadline', remaining: 2 })
+    expect(client.options).toEqual([])
+    expect((await rows()).map((r) => [r.status, r.attempts])).toEqual([
+      ['pending', 0],
+      ['pending', 0],
+    ])
   })
 })

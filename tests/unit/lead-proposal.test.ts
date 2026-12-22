@@ -1,5 +1,5 @@
 /**
- * What the leads inbox puts to the reviewer (DECISIONS.md, item 91): the
+ * What the leads inbox puts to the reviewer (DECISIONS.md, item 92): the
  * complete record built from the scan's reading, with every gap filled; the
  * article added to the record it reports on; or closing the lead. The vote
  * itself, against the database, is in tests/db/lead-votes.test.ts.
@@ -321,10 +321,10 @@ describe('the vote', () => {
 })
 
 // ---------------------------------------------------------------------------
-// One system with the news scan (DECISIONS.md, items 92–94)
+// One system with the news scan (DECISIONS.md, items 93–95)
 // ---------------------------------------------------------------------------
 
-/** A reading with everything an article can state (item 93). */
+/** A reading with everything an article can state (item 94). */
 const rich = (over: Partial<StoredAssessment> = {}): StoredAssessment =>
   reading({
     incident_end_date: '2026-10-26',

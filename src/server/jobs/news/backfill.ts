@@ -1,5 +1,5 @@
 /**
- * A one-time scan of past news (DECISIONS.md, item 92): the last 90 days, so
+ * A one-time scan of past news (DECISIONS.md, item 93): the last 90 days, so
  * incidents reported before the morning scan began are found too. It runs in
  * short chunks, each answering in under about 90 seconds, so a call through
  * Cloudflare (which cuts a proxied request at 100 s) always gets its answer.
@@ -39,7 +39,7 @@ const DAY_MS = 86_400_000
 export const CHUNK_MS = 85_000
 /** A window is collected only with at least this much of the chunk left (GDELT may take up to a minute). */
 const WINDOW_MIN_MS = 40_000
-/** The longest one article may take in a chunk: its page, the reading and a comparison, each capped below. */
+/** The longest one article may take in a chunk: its page (10 s), the reading and a comparison, each capped below and cut to end by the chunk's answer. */
 const BACKFILL_CALL_MS = 60_000
 /** A backfill's model calls answer in time for the chunk, without the SDK's own retry (the article is tried again later). */
 export const BACKFILL_CALL_LIMITS: CallLimits = { timeoutMs: 25_000, maxRetries: 0 }
@@ -343,6 +343,8 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
         concurrency: opts.concurrency ?? 6,
         callMs: BACKFILL_CALL_MS,
         limits: opts.limits ?? BACKFILL_CALL_LIMITS,
+        // Every article's page and calls end by the chunk's answer, so the call through Cloudflare gets it.
+        endBy: deadline,
         auto: { enabled: autoEnabled, cap: { max: run.maxPublish, counted: (db) => publishedByBackfill(run.id, db), reason: 'the backfill’s publishing limit (NEWS_BACKFILL_MAX_PUBLISH) reached' } },
         budget: { leads: Number.POSITIVE_INFINITY, articles: Math.max(0, run.maxArticles - already) },
         result: scan,

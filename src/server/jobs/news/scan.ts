@@ -3,7 +3,7 @@
  *  1. collects new articles from the feeds (src/server/jobs/news/feeds.ts),
  *     skipping any already seen, already a lead, or already a record's source;
  *  2. closes the leads it made earlier whose reading says not relevant, a
- *     roundup or outside the United States (closeAutoClosable; item 94);
+ *     roundup or outside the United States (closeAutoClosable; item 95);
  *  3. reads waiting articles until its time is up, those with their own
  *     address (Bing, GDELT, organization feeds, Bluesky) before Google News
  *     headlines: Claude judges each against the inclusion criteria and
@@ -11,7 +11,7 @@
  *  4. closes, without an editor, the articles judged not relevant (kept with
  *     the reason), adds an article that reports an incident already on the
  *     site to that record, or leaves the editors an update lead naming it
- *     (./coverage.ts; item 92), and turns the rest into leads.
+ *     (./coverage.ts; item 93), and turns the rest into leads.
  * By default nothing here publishes: a lead is a suggestion, records are
  * drafted and reviewed by editors, and publishing takes two people (enforced
  * in the database). The exception is opt-in (NEWS_AUTOPUBLISH=on): a Claude
@@ -57,7 +57,7 @@ import { revalidateRecord } from '@/server/shared/revalidate'
 import { DEFAULT_CALL_LIMITS, DEFAULT_SCAN_MODEL, addUsage, assessArticle, type CallLimits, type ScanClient } from './assess'
 import { attachGate, autopublishGate, buildAutoRecord, newSource } from './autopublish'
 import { attachToRecord, judgeSameIncident, loadMatchTargets } from './coverage'
-import { fetchFeeds, readArticleText, type ArticleRead, type FeedItem, type GdeltPolicy } from './feeds'
+import { GDELT_POLICY, fetchFeeds, readArticleText, type ArticleRead, type FeedItem, type GdeltPolicy } from './feeds'
 import { GOOGLE_NEWS_PREFIX, headlineKey, isBlueskyPostUrl, keywordMatch, normalizeUrl } from './parse'
 
 export { keywordMatch }
@@ -69,11 +69,38 @@ const STALE_CLAIM_MINUTES = 10
 /** Time a model call may take, so a pass stops starting new ones before its deadline. */
 const CALL_MS = 50_000
 
+/*
+ * A pass that must answer in time (`budgetMs`): calls through Cloudflare, which
+ * cuts a request at 100 s, ask for 85 s. Nothing is started that could not end
+ * by then: an article's page gets 10 s at most, its reading answers with time
+ * left for the comparison, the comparison by the end, each without the SDK's
+ * own retry (an article that times out is read again by a later pass), and
+ * GDELT's queries leave time to answer.
+ */
+/** Kept back from the budget for the work after the last article: its lead, the count of what waits, the answer. */
+const BUDGET_MARGIN_MS = 4_000
+/** The longest an article may take in a budgeted pass: its page, its reading and a comparison. */
+export const BUDGETED_ARTICLE_MS = 60_000
+/** An article's page in a budgeted pass, all redirects included. */
+export const BUDGETED_PAGE_MS = 10_000
+/** Left for the comparison with records when the reading of an article is given its time. */
+const COMPARE_RESERVE_MS = 20_000
+/** A budgeted pass's model calls: no SDK retry, and each cut to answer by the pass's end. */
+export const BUDGETED_CALL_LIMITS: CallLimits = { timeoutMs: 45_000, maxRetries: 0 }
+/** Left for reading after GDELT in a budgeted pass that collects (the other feeds take 12 s at most). */
+const COLLECT_RESERVE_MS = 15_000
+
 export type ScanOptions = {
   /** Fetch the feeds first (default). Later passes of the same morning only read. */
   collect?: boolean
   /** Epoch milliseconds after which no new article is started. */
   deadline?: number
+  /**
+   * Answer within this many milliseconds, all work done: for calls through a
+   * proxy that cuts a request (Cloudflare, at 100 s: pass 85_000). Replaces
+   * `deadline`. See BUDGETED_ARTICLE_MS.
+   */
+  budgetMs?: number
   concurrency?: number
   fetchImpl?: typeof fetch
   /** The Anthropic client; null runs the keyword rule. Default: one from ANTHROPIC_API_KEY, if set. */
@@ -340,7 +367,7 @@ const CLOSABLE_READING = sql`(
 )`
 
 /**
- * The cleanup of the inbox (DECISIONS.md, item 94), run by every pass and safe
+ * The cleanup of the inbox (DECISIONS.md, item 95), run by every pass and safe
  * to repeat: each open lead the scan made (untriaged, no record) whose reading
  * says not relevant, a roundup, or an incident outside the United States is
  * closed the way the scan closes them now, as out of scope, triaged by the
@@ -634,6 +661,12 @@ export type ReadContext = {
   /** Time an article may take (one or two model calls): no article is started later than this before the deadline. */
   callMs: number
   limits: CallLimits
+  /**
+   * Epoch milliseconds by which every article's work must be done, for a pass
+   * or chunk that must answer in time: each page is capped at
+   * BUDGETED_PAGE_MS and each model call cut to fit (CallLimits.endBy).
+   */
+  endBy?: number
   auto: { enabled: boolean; cap: PublishCap }
   /** New leads for the editors this pass may still make, and articles it may still read with the model. */
   budget: { leads: number; articles: number }
@@ -709,7 +742,7 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
     }
     if (result.aiError) return holdBack()
     const article = { headline: c.headline, outlet: bestOutlet(c, patch.assessment.article), url: c.url, publishedAt: c.publishedAt?.toISOString() ?? null, text: read.text, today }
-    const res = await judgeSameIncident(client, model, article, patch.assessment, targets, ctx.limits)
+    const res = await judgeSameIncident(client, model, article, patch.assessment, targets, ctx.endBy === undefined ? ctx.limits : { ...ctx.limits, endBy: ctx.endBy })
     if (!res.ok) {
       if (res.setup) {
         setupFailed(res.error)
@@ -843,7 +876,7 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
 
   const process1 = async (c: Candidate) => {
     if (result.aiError) return putBack(c)
-    const read = await readArticleText(fetchImpl, c)
+    const read = await readArticleText(fetchImpl, c, ctx.endBy === undefined ? {} : { timeoutMs: BUDGETED_PAGE_MS })
     if (!client) {
       result.read += 1
       const match = keywordMatch(`${c.headline} ${c.snippet ?? ''} ${read.text.slice(0, 2000)}`)
@@ -869,7 +902,8 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
       client,
       model,
       { headline: c.headline, outlet: read.meta?.siteName ?? c.outlet, url: c.url, publishedAt: c.publishedAt?.toISOString() ?? null, text: read.text, today },
-      ctx.limits,
+      // With a time to answer by, the reading leaves time for a comparison after it.
+      ctx.endBy === undefined ? ctx.limits : { ...ctx.limits, endBy: ctx.endBy - COMPARE_RESERVE_MS },
     )
     if (!res.ok && res.setup) {
       // The key, its permission, the model or the request's format: not this article. Nothing more is read this pass, and nothing is sent on unread.
@@ -946,7 +980,10 @@ export async function waitingCount(scope: ReadScope): Promise<number> {
 
 export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
   const now = opts.now ?? (() => new Date())
-  const deadline = opts.deadline ?? now().getTime() + 270_000
+  const started = now().getTime()
+  // A budgeted pass ends all its work by `endBy`; otherwise only new articles stop at the deadline.
+  const endBy = opts.budgetMs && opts.budgetMs > 0 ? started + opts.budgetMs - BUDGET_MARGIN_MS : undefined
+  const deadline = endBy ?? opts.deadline ?? started + 270_000
   const fetchImpl = opts.fetchImpl ?? fetch
   const client = opts.client === undefined ? scanClientFromEnv() : opts.client
   const model = opts.model ?? process.env.NEWS_SCAN_MODEL ?? DEFAULT_SCAN_MODEL
@@ -958,7 +995,9 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
   const scope: ReadScope = { backfillId: null }
 
   if (opts.collect !== false) {
-    const { items, errors, tried } = await fetchFeeds(fetchImpl, process.env, { now: now(), gdelt: opts.gdelt })
+    // In a budgeted pass GDELT's queries end in time to answer; the articles they find are read by the next passes.
+    const gdelt = endBy === undefined ? opts.gdelt : { ...opts.gdelt, budgetMs: Math.max(0, Math.min(opts.gdelt?.budgetMs ?? GDELT_POLICY.budgetMs, endBy - now().getTime() - COLLECT_RESERVE_MS)) }
+    const { items, errors, tried } = await fetchFeeds(fetchImpl, process.env, { now: now(), gdelt })
     result.collected = items.length
     result.feedErrors = errors
     // Also in the platform's logs, where the scheduled pass's answer is not kept.
@@ -986,8 +1025,9 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
     now,
     deadline,
     concurrency: opts.concurrency ?? 6,
-    callMs: CALL_MS,
-    limits: DEFAULT_CALL_LIMITS,
+    callMs: endBy === undefined ? CALL_MS : BUDGETED_ARTICLE_MS,
+    limits: endBy === undefined ? DEFAULT_CALL_LIMITS : BUDGETED_CALL_LIMITS,
+    endBy,
     auto: { enabled: autoEnabled, cap: { max: opts.maxAutoPublishPerDay ?? settings.maxPerDay, counted: (db) => publishedSince(dayAgo, db) } },
     budget: { leads: Math.max(0, maxLeads - (await leadsCreatedSince(dayAgo))), articles: Number.POSITIVE_INFINITY },
     result,

@@ -208,7 +208,10 @@ after each save.
 1. GitHub → the repository → **Settings → Actions → General**: allow actions.
 2. **Archive retries every 5 minutes.** Settings → **Secrets and variables → Actions**: secrets
    `SITE_URL` (`https://your-domain.org`) and `CRON_SECRET` (same value as in Vercel); variable
-   `ENABLE_SCHEDULED_JOBS` = `true`. This runs `.github/workflows/scheduled-jobs.yml`.
+   `ENABLE_SCHEDULED_JOBS` = `true`. This runs `.github/workflows/scheduled-jobs.yml`. Its calls
+   go through Cloudflare, which gives up on a request not answered within 100 seconds (HTTP 524),
+   so each job answers sooner: archiving, the release and retention within 60 seconds, and the
+   news scan in passes of 85 seconds (`?budget=85`), called again while articles wait.
 3. **Daily encrypted backups** (`.github/workflows/backup.yml`, `scripts/backup.sh`):
    1. On your computer, install [age](https://age-encryption.org) (`brew install age`, or
       `winget install FiloSottile.age`) and run `age-keygen -o record-backup-key.txt`. It prints
@@ -233,8 +236,11 @@ after each save.
       with them): it restores the roles' settings and passwords.
 
 5. **Morning news scan** (`src/server/jobs/news/`). Every morning, about 6 a.m. Eastern,
-   Vercel's cron calls `/api/jobs/news-scan`; with step 8.2 done, this workflow runs a second
-   pass at 10:45 UTC for anything left. The first pass collects new articles from eight Google
+   Vercel's cron calls `/api/jobs/news-scan` (a pass of up to five minutes); with step 8.2
+   done, this workflow reads anything left at 10:45 UTC, in passes that each answer within 85
+   seconds through Cloudflare (`?collect=0&budget=85`: an article's page gets 10 seconds, each
+   Claude call is cut to end in time, and an article that times out is read by the next pass),
+   repeated, up to 30 times, until nothing waits. The first pass collects new articles from eight Google
    News searches, the same eight limited to Reuters and the Associated Press, GDELT's news index
    (one query over US outlets, then one over Reuters and AP), and CAIR's press releases, all
    free with no account or key; each pass reads what is waiting and sends possible incidents to
@@ -317,7 +323,7 @@ after each save.
       has already triaged them.
    6. To run a pass by hand: Actions → Scheduled jobs → Run workflow → `news-scan`, or
       `npm run news:scan` locally against the database in `.env`.
-   7. **More coverage, fewer leads** (DECISIONS.md, items 92–94; needs the Anthropic key). Nothing
+   7. **More coverage, fewer leads** (DECISIONS.md, items 93–95; needs the Anthropic key). Nothing
       to set up:
       - When an article lands in the same state and city as a record within a week, Claude is asked
         a second question: does it report that same incident? Only a clear answer counts. If the
@@ -342,7 +348,7 @@ after each save.
       - Claude now fills in every field of a record the article states. If Vercel's logs say `the
         API would not compile the full reading`, the scan carries on with a shorter reading (no
         statements, legal steps, county, end date or counts); tell the developers.
-   8. **Bluesky** (optional, free; DECISIONS.md, item 92). To follow the public posts of
+   8. **Bluesky** (optional, free; DECISIONS.md, item 93). To follow the public posts of
       organizations and public figures, add `NEWS_SCAN_BLUESKY_ACCOUNTS` with their handles,
       comma-separated (for example `cair.com,cairny.bsky.social`), and redeploy. Each pass reads
       their posts of the last 36 hours from Bluesky's public API (no account or key). A post that
@@ -374,8 +380,9 @@ after each save.
         done
         ```
 
-      Each call answers within about 90 seconds, under Cloudflare's 100-second limit, so it works
-      through the proxied domain. It answers 409 while another call is still working (wait a
+      Each call answers within about 85 seconds, under Cloudflare's 100-second limit, so it works
+      through the proxied domain: articles are read only while one can still end in time, each
+      page gets 10 seconds and each Claude call is cut to end by the answer. It answers 409 while another call is still working (wait a
       minute), 503 without the Anthropic key, and 502 if the key is refused. It is done once: a
       call after that only reports the finished run. `?restart=1` sets the last run aside and
       starts a new one: articles the old run found but had not read are read by the new one, and

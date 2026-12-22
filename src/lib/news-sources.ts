@@ -1,5 +1,5 @@
 /**
- * Counting independent news outlets (DECISIONS.md, item 92). A record the news
+ * Counting independent news outlets (DECISIONS.md, item 93). A record the news
  * scan published moves from V1 (single-source report) to V2 (independently
  * reported) once two or more independent news outlets are among its sources.
  *
