@@ -7,7 +7,7 @@
  * tests/db/agency-finding.test.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { FINDING_AUTHORITIES, LEGAL_EVENT_META, LEGAL_EVENT_TYPES, OFFICIAL_FINDINGS } from '@/db/enums'
+import { FINDING_AUTHORITIES, LEGAL_EVENT_META, LEGAL_EVENT_TYPES, OFFICIAL_FINDINGS, OFFICIAL_FINDING_META } from '@/db/enums'
 import { autoUpdatedChangeNote } from '@/lib/auto-publish'
 import { EMPTY_FILTERS, chips, parseFilters, serializeFilters } from '@/lib/filters'
 import { GROUP_FIELDS, domainFor, narrowFilters, parseGroupKey, valueLabel } from '@/lib/grouping'
@@ -356,6 +356,15 @@ describe('the scan’s instructions and the change log', () => {
   it('tell the model who counts as an authority, and every finding code', () => {
     expect(SYSTEM_PROMPT).toContain(FINDING_AUTHORITIES)
     for (const f of OFFICIAL_FINDINGS) expect(SYSTEM_PROMPT).toContain(f)
+  })
+
+  it('read an investigation "as a hate crime" as under review: only a statement that it was one, or a charge, is a finding of one', () => {
+    expect(SYSTEM_PROMPT).toContain(
+      'Only saying that it was a hate crime or bias-motivated, or charging a hate crime (a hate-crime charge or enhancement), is hate_crime. Investigating it "as a hate crime", "as a possible hate crime" or "as bias-motivated", or looking into whether it was one, is under_review',
+    )
+    // The definitions the methodology page and the data dictionary show say the same.
+    expect(OFFICIAL_FINDING_META.under_review.description).toContain('investigating it as a hate crime, as a possible hate crime or as bias-motivated')
+    expect(OFFICIAL_FINDING_META.hate_crime.description).not.toMatch(/investigat/i)
   })
 
   it('say when an automatic update adds a finding', () => {

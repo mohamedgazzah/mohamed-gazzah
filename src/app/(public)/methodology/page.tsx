@@ -259,6 +259,10 @@ export default function MethodologyPage() {
               An authority is one of the {FINDING_AUTHORITIES}. What a victim, an advocacy group or anyone else says about a motive is not an official finding.
             </p>
             <p className="t-body">
+              Only a statement that it was a hate crime or bias-motivated, or a hate-crime charge, is a finding that it was one. Authorities who say they are
+              investigating it as a hate crime, or as a possible one, have not found it: that is under review.
+            </p>
+            <p className="t-body">
               A finding is reported as stated, not judged: the record gives what the authority said, when, and the source that reports it. A record is included on
               its own bias indicators, so it can stand while authorities say nothing, or say it was not a hate crime.
             </p>

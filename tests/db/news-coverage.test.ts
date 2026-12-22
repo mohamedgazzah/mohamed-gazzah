@@ -357,7 +357,7 @@ describe('an official finding a later report gives (DECISIONS.md, item 97)', () 
     world = [
       {
         key: 'fbi',
-        title: `FBI investigating mosque vandalism as a hate crime ${run}`,
+        title: `FBI says mosque vandalism was a hate crime ${run}`,
         host: 'outlet-b.example',
         reading: findingReport(place, { official_finding: 'hate_crime', agencies_involved: ['FBI'], legal_steps: [step('finding_hate_crime', '2026-09-12', 'FBI')] }),
         page: page({ site: 'Outlet B News' }),
@@ -380,11 +380,31 @@ describe('an official finding a later report gives (DECISIONS.md, item 97)', () 
     expect(inc!.editorNotes).toContain('It reports official finding: hate crime (2026-09-12, FBI), added as a dated legal event.')
 
     // Said again by another report, it adds the report alone.
-    world = [{ key: 'again', title: `Hate crime probe at mosque ${run}`, host: 'outlet-c.example', reading: findingReport(place, { official_finding: 'hate_crime', legal_steps: [step('finding_hate_crime', '2026-09-13', 'FBI')] }) }]
+    world = [{ key: 'again', title: `Police call mosque vandalism a hate crime ${run}`, host: 'outlet-c.example', reading: findingReport(place, { official_finding: 'hate_crime', legal_steps: [step('finding_hate_crime', '2026-09-13', 'FBI')] }) }]
     sameIncident = () => same(id, { supported_sentences: [] })
     expect(await scan()).toMatchObject({ attached: 0, leads: 1 })
     expect((await candidate('again')).note).toContain('new development in the case')
     expect((await getIncident(id))?.legalEvents.filter((e) => e.event_type === 'finding_hate_crime')).toHaveLength(1)
+  })
+
+  it('adds an investigation "as a hate crime" as under review, which leaves the bias indicators as they are', async () => {
+    const place = town()
+    const id = await publishOne(place)
+    // The reading the instructions ask for (src/server/jobs/news/assess.ts): investigating a possibility is not finding it.
+    world = [
+      {
+        key: 'probe',
+        title: `Police investigating mosque vandalism as a hate crime ${run}`,
+        host: 'outlet-b.example',
+        reading: findingReport(place, { official_finding: 'under_review', legal_steps: [step('finding_under_review', '2026-09-11', 'Covertown Police Department')] }),
+      },
+    ]
+    sameIncident = () => same(id, { new_information: true, supported_sentences: [] })
+    expect(await scan()).toMatchObject({ attached: 1, leads: 0 })
+    const pub = (await getIncident(id))!
+    expect(pub).toMatchObject({ officialFinding: 'under_review', officialFindingDate: '2026-09-11', biasIndicators: ['slur'], agenciesInvolved: ['Covertown Police Department'] })
+    expect(pub.legalEvents.at(-1)).toMatchObject({ event_type: 'finding_under_review', description: LEGAL_EVENT_META.finding_under_review.description, source_n: 2 })
+    expect(pub.changeLog.at(-1)?.note).toBe(autoUpdatedChangeNote({ sourceType: 'news', nowV2: true, finding: 'under_review' }))
   })
 
   it('goes to the editors as an update lead when it is undated, comes with another step, or reverses a finding of bias', async () => {

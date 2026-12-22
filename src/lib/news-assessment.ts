@@ -51,7 +51,7 @@ export { OFFICIAL_FINDINGS, type OfficialFinding }
 export const OFFICIAL_FINDING_LABELS: Record<OfficialFinding, string> = {
   hate_crime: 'Authorities say it was a hate crime or bias-motivated',
   not_hate_crime: 'Authorities say it was not a hate crime',
-  under_review: 'Authorities are reviewing whether it was a hate crime',
+  under_review: 'Authorities are reviewing whether it was a hate crime, or investigating it as one',
   no_statement: 'No statement from authorities on a motive',
 }
 

@@ -1035,7 +1035,7 @@ export const PUBLIC_FIELD_DOCS: Record<keyof PublicIncident, FieldDoc> = {
   agenciesInvolved: {
     type: 'string[]',
     description:
-      'The investigating agency: police, prosecutors, the FBI, state civil-rights agencies and other agencies investigating or prosecuting the incident, as sources name them. Those the record lists, then any other agency a legal event names (`legal_events`, key `agency`), each once. An agency a legal event names is dated by that event.',
+      'The investigating agency: police, prosecutors, the FBI, state civil-rights agencies and other agencies investigating or prosecuting the incident, as sources name them. Includes the agencies the legal events name: those the record lists come first, then any other agency a legal event names (`legal_events`, key `agency`), each once, dated by that event.',
     exported: true,
   },
   caseIds: { type: 'string[]', description: 'IDs of court cases tied to this incident.', exported: true },
@@ -1099,7 +1099,7 @@ export const PUBLIC_FIELD_DOCS: Record<keyof PublicIncident, FieldDoc> = {
   officialFinding: {
     type: 'enum',
     description:
-      'The official bias finding: what authorities (police, prosecutors, the FBI and the Justice Department, state civil-rights agencies) say about a bias motive, as a source reports it; the project does not judge it. That of the latest event in `legal_events` that states one: an official finding (`finding_hate_crime`, `finding_not_hate_crime`, `finding_under_review`), or a hate-crime charge (`hate_crime_charge_filed`, which is `hate_crime`); latest by `date`, and on one date in the order of the `event_type` values. With no such event, `hate_crime` if `hate_crime_charged` is `yes` or `bias_indicators` includes `official_finding` (a record published before findings were dated), else `no_statement`. See /methodology#findings.',
+      'The official bias finding: what authorities (police, prosecutors, the FBI and the Justice Department, state civil-rights agencies) say about a bias motive, as a source reports it; the project does not judge it. That of the latest event in `legal_events` that states one: an official finding (`finding_hate_crime`, `finding_not_hate_crime`, `finding_under_review`), or a hate-crime charge (`hate_crime_charge_filed`, which is `hate_crime`); latest by `date`, and on one date in the order of the `event_type` values. With no such event, `hate_crime` if `hate_crime_charged` is `yes` or `bias_indicators` includes `official_finding` (a record published before findings were dated), else `no_statement`. Only a statement that it was a hate crime or bias-motivated, or a hate-crime charge, is `hate_crime`; authorities investigating it as a hate crime, or as a possible one, is `under_review`. See /methodology#findings.',
     allowed: allowed(E.OFFICIAL_FINDINGS),
     exported: true,
   },

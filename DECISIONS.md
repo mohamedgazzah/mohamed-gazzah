@@ -857,15 +857,22 @@ and components stand.
       since prosecutors who charge one say it was. With none it is "no statement", unless the bias
       indicators include "official finding" or the record says a hate-crime charge was filed without
       a dated event (records published before findings were dated): then a hate-crime finding
-      without a date, so the facts never disagree. The investigating agencies are those the record
-      lists (`agencies_involved`, relabelled "Investigating agency"), then each other agency an event
-      names, once. The public view derives `official_finding`, `official_finding_date` (its two new
+      without a date, so the facts never disagree. On one date, the event types' order decides (under
+      review, hate crime, not a hate crime, then a hate-crime charge), as the timeline shows them, so a
+      charge filed the day authorities said it was not a hate crime is the finding. The investigating
+      agencies are those the record lists (`agencies_involved`, relabelled "Investigating agency";
+      the column keeps its name, as download columns stay stable, and the data dictionary says it
+      includes the agencies the legal events name), then each other agency an event names, once.
+      The public view derives `official_finding`, `official_finding_date` (its two new
       last columns) and `agencies_involved` this way, and every event in `legal_events` carries
       `agency`; `src/lib/official-finding.ts` and `record.latest_finding()` read the same, and the
       tests keep the three in step.
     - **What a finding is** (/methodology#findings): hate crime (authorities said it was a hate crime
-      or bias-motivated, or are investigating it as one), not a hate crime (said it was not, or found
-      no evidence it was), under review (looking into whether it was), no statement. An authority is
+      or bias-motivated, or charged a hate crime), not a hate crime (said it was not, or found no
+      evidence it was), under review (looking into whether it was), no statement. Investigating it "as
+      a hate crime", "as a possible hate crime" or "as bias-motivated" is under review, not a finding
+      of a hate crime: authorities investigating a possibility have not found it (decided December 22,
+      2026; the reading's instructions say so). An authority is
       the police and sheriffs, prosecutors (district attorneys, state attorneys general, U.S.
       Attorneys), the FBI and the Justice Department, and state civil-rights agencies
       (`FINDING_AUTHORITIES`); what victims, advocates or anyone else say is not a finding. A finding
@@ -897,6 +904,8 @@ and components stand.
       filters by `finding=`, counts by it (`by=finding`), and the Columns chooser, the key columns and
       every download carry both columns. The record editor shows the finding, read-only, lists the
       finding events among the event types and takes an agency on each event, for corrections.
+    - The methodology version stays 1.0: the site has not launched, and every change so far is part
+      of the launch version.
 
 ## Open questions (**Ask**)
 
@@ -912,10 +921,6 @@ and components stand.
 - The reviewer voting system (item 87): who may sign up and how reviewers are vetted; whether
   set-aside records are public; whether votes apply to leads or to drafted records; how editors
   and votes interact.
-- Whether downloads should name the investigating agencies `investigating_agencies` (item 97): the
-  column keeps its name, `agencies_involved`, as download columns are kept stable.
-- Whether "investigating it as a hate crime" is a finding of a hate crime, as item 97 counts it
-  (police classify the incident so), or "under review".
 - Bing's terms for its news RSS, before `NEWS_SCAN_BING` is turned on (item 88): its feeds have
   carried a copyright notice allowing the results only to be shown in an RSS reader for personal,
   non-commercial use (not checked from the build environment, which cannot reach Bing). The scan

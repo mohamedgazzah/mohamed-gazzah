@@ -467,12 +467,13 @@ export type StatedFinding = Exclude<OfficialFinding, 'no_statement'>
 export const OFFICIAL_FINDING_META: Record<OfficialFinding, Meta> = {
   hate_crime: {
     label: 'Hate crime',
-    description: 'Authorities said it was a hate crime or bias-motivated, or that they are investigating it as a hate crime.',
+    description: 'Authorities said it was a hate crime or bias-motivated, or charged a hate crime.',
   },
   not_hate_crime: { label: 'Not a hate crime', description: 'Authorities said it was not a hate crime or not bias-motivated, or that they found no evidence it was.' },
   under_review: {
     label: 'Under review',
-    description: 'Authorities said they are looking into whether it was a hate crime, for example investigating it as a possible hate crime.',
+    description:
+      'Authorities said they are looking into whether it was a hate crime, including investigating it as a hate crime, as a possible hate crime or as bias-motivated: investigating a possibility is not finding it.',
   },
   no_statement: { label: 'No statement', description: 'No authority has said publicly whether it was a hate crime.' },
 }
