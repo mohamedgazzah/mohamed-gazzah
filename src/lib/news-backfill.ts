@@ -49,8 +49,11 @@ export type BackfillStats = {
   failed?: number
   /** Sources that failed in the last chunk, as the morning scan reports them. */
   lastErrors?: { feed: string; error: string }[]
-  /** Bluesky accounts whose posts over the range are collected. */
+  /** Bluesky accounts whose posts over the range are collected (or given up on after repeated failures). */
   blueskyAccounts?: string[]
+  /** Where an account's paging stopped when a chunk ran out of time, and how often an account has failed. */
+  blueskyCursors?: Record<string, string>
+  blueskyFailures?: Record<string, number>
   /** Days (their start, ISO) whose GDELT queries failed, asked once more before reading; and how many were. */
   missed?: string[]
   retried?: number

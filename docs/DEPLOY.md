@@ -378,8 +378,8 @@ after each save.
       through the proxied domain. It answers 409 while another call is still working (wait a
       minute), 503 without the Anthropic key, and 502 if the key is refused. It is done once: a
       call after that only reports the finished run. `?restart=1` sets the last run aside and
-      starts a new one (articles already found are not read again). Locally:
-      `npm run news:backfill`.
+      starts a new one: articles the old run found but had not read are read by the new one, and
+      articles already read are not read again. Locally: `npm run news:backfill`.
 
 ## 9. Launch
 

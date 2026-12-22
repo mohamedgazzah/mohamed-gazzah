@@ -616,7 +616,8 @@ function articleDetails(c: Candidate, read: ArticleRead): ArticleDetails {
   return {
     outlet: read.meta?.siteName ?? c.outlet ?? null,
     title: read.meta?.title ?? null,
-    published_date: (read.meta?.publishedAt ?? c.publishedAt?.toISOString() ?? null)?.slice(0, 10) ?? null,
+    // The page's own calendar date, as its publisher wrote it, not that moment's date in UTC.
+    published_date: read.meta?.publishedDate ?? (c.publishedAt ? todayIso(c.publishedAt) : null),
     author: read.meta?.author ?? null,
     wire: read.wire ?? null,
   }
@@ -759,9 +760,9 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
       reasons = [out.reason]
     }
     // A headline the scan could not read in full, or a report of a record that has its fill of sources,
-    // adds nothing an editor could use: closed as a duplicate of that record, which names it.
+    // adds nothing an editor could use (unless it reports something new): closed as a duplicate of that record, which names it.
     const nothingToAdd = (r: string) => r.startsWith('only the feed snippet') || r.startsWith('no article address') || r.includes('sources already')
-    if (target!.scanOwned && gate.reasons.length && gate.reasons.every(nothingToAdd) && m.confidence === 'high' && patch.assessment.relevance === 'new_incident') {
+    if (target!.scanOwned && gate.reasons.length && gate.reasons.every(nothingToAdd) && m.confidence === 'high' && !match.new_information && patch.assessment.relevance === 'new_incident') {
       if (taken) untake(c)
       if (c.leadId) result.reread += 1
       result.closed += 1

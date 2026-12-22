@@ -329,10 +329,12 @@ describe('article pages', () => {
       <meta name="author" content="By The Associated Press">
       <meta property="article:published_time" content="2026-10-26T14:00:00-04:00">
       </head><body></body></html>`
-    expect(articleMeta(html)).toEqual({ siteName: 'WTOP News', title: 'Mosque\u2019s door spray-painted'.replace('\u2019', "'"), publishedAt: '2026-10-26T18:00:00.000Z', author: 'By The Associated Press' })
+    expect(articleMeta(html)).toEqual({ siteName: 'WTOP News', title: "Mosque's door spray-painted", publishedAt: '2026-10-26T18:00:00.000Z', publishedDate: '2026-10-26', author: 'By The Associated Press' })
+    // The day as the publisher wrote it, not that moment's day in UTC.
+    expect(articleMeta('<meta property="article:published_time" content="2026-03-03T21:00:00-05:00">')).toMatchObject({ publishedAt: '2026-03-04T02:00:00.000Z', publishedDate: '2026-03-03' })
     const ld = `<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"x"},{"@type":"NewsArticle","headline":"Fire at Islamic center","datePublished":"2026-12-01T09:00:00Z","author":[{"@type":"Person","name":"A. Reporter"}],"publisher":{"@type":"Organization","name":"The Daily"}}]}</script>`
-    expect(articleMeta(ld)).toEqual({ siteName: 'The Daily', title: 'Fire at Islamic center', publishedAt: '2026-12-01T09:00:00.000Z', author: 'A. Reporter' })
-    expect(articleMeta('<html></html>')).toEqual({ siteName: null, title: null, publishedAt: null, author: null })
+    expect(articleMeta(ld)).toEqual({ siteName: 'The Daily', title: 'Fire at Islamic center', publishedAt: '2026-12-01T09:00:00.000Z', publishedDate: '2026-12-01', author: 'A. Reporter' })
+    expect(articleMeta('<html></html>')).toEqual({ siteName: null, title: null, publishedAt: null, publishedDate: null, author: null })
   })
 
   it('gives the page’s details and its agency with the text, and never asks Bluesky for a post', async () => {
@@ -452,9 +454,10 @@ describe('Bluesky', () => {
       if (cursor === 'c1') return Response.json(page('c2', [{ rkey: 'mid', at: '2026-10-20T12:00:00Z' }, { rkey: 'old', at: '2026-09-01T00:00:00Z' }]))
       return Response.json(page(null, [{ rkey: 'never', at: '2026-08-01T00:00:00Z' }]))
     }) as typeof fetch
-    const posts = await fetchBlueskyPosts(fetchImpl, 'cair.com', { since: new Date('2026-10-01T00:00:00Z'), until: new Date('2026-10-26T00:00:00Z'), maxPages: 10, userAgent: 'test' })
-    // Within the window only; the old pin does not stop the paging, the first old post does.
-    expect(posts.map((p) => p.url.split('/').pop())).toEqual(['mid'])
+    const res = await fetchBlueskyPosts(fetchImpl, 'cair.com', { since: new Date('2026-10-01T00:00:00Z'), until: new Date('2026-10-26T00:00:00Z'), maxPages: 10, userAgent: 'test' })
+    // Within the window only; the old pin does not stop the paging, the first old post does, and then it is done.
+    expect(res.posts.map((p) => p.url.split('/').pop())).toEqual(['mid'])
+    expect(res).toMatchObject({ cursor: null, capped: false })
     expect(asked).toHaveLength(2)
     const first = new URL(asked[0]!)
     expect(`${first.origin}${first.pathname}`).toBe(`${BLUESKY_APPVIEW}/xrpc/app.bsky.feed.getAuthorFeed`)
@@ -462,6 +465,15 @@ describe('Bluesky', () => {
     expect(new URL(asked[1]!).searchParams.get('cursor')).toBe('c1')
     const refused = (async () => new Response('Too many', { status: 429 })) as typeof fetch
     await expect(fetchBlueskyPosts(refused, 'cair.com', { since: new Date(0), userAgent: 'test' })).rejects.toThrow('HTTP 429')
+    // Out of time after a page: where it stopped, to carry on from; and from there, the next page.
+    asked.length = 0
+    const short = await fetchBlueskyPosts(fetchImpl, 'cair.com', { since: new Date('2026-10-01T00:00:00Z'), maxPages: 10, userAgent: 'test', timeLeft: () => 1_000 })
+    expect(short).toMatchObject({ cursor: 'c1', capped: false })
+    const resumed = await fetchBlueskyPosts(fetchImpl, 'cair.com', { since: new Date('2026-10-01T00:00:00Z'), maxPages: 10, userAgent: 'test', cursor: short.cursor })
+    expect(resumed.posts.map((p) => p.url.split('/').pop())).toEqual(['mid'])
+    expect(new URL(asked[1]!).searchParams.get('cursor')).toBe('c1')
+    // At its page limit: where it stopped, marked as capped.
+    expect(await fetchBlueskyPosts(fetchImpl, 'cair.com', { since: new Date('2026-01-01T00:00:00Z'), maxPages: 1, userAgent: 'test' })).toMatchObject({ cursor: 'c1', capped: true })
   })
 
   it('collects the followed accounts with the morning sources, reporting a failing one by name', async () => {

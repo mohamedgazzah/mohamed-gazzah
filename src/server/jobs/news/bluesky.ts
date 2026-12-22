@@ -199,17 +199,27 @@ export type BlueskyFetchOptions = {
   timeoutMs?: number
   /** Time left for the caller (a backfill chunk): no further page is asked once too little is left. */
   timeLeft?: () => number
+  /** Carry on from this cursor (a backfill chunk that ran out of time on this account). */
+  cursor?: string | null
   userAgent: string
 }
 
-/** One account's posts between `since` and `until`, newest first, paging back as far as `maxPages` allows. */
-export async function fetchBlueskyPosts(fetchImpl: typeof fetch, actor: string, opts: BlueskyFetchOptions): Promise<BlueskyPost[]> {
+export type BlueskyPage = {
+  posts: BlueskyPost[]
+  /** Where the next page would start, when paging stopped before reaching `since` (time or `maxPages`); null when it got there. */
+  cursor: string | null
+  /** It stopped because `maxPages` were read, not because it reached `since`. */
+  capped: boolean
+}
+
+/** One account's posts between `since` and `until`, newest first, paging back as far as `maxPages` and the time allow. */
+export async function fetchBlueskyPosts(fetchImpl: typeof fetch, actor: string, opts: BlueskyFetchOptions): Promise<BlueskyPage> {
   const out: BlueskyPost[] = []
-  let cursor: string | null = null
+  let cursor: string | null = opts.cursor ?? null
   const pages = Math.max(1, opts.maxPages ?? 1)
   const timeoutMs = opts.timeoutMs ?? 12_000
   for (let page = 0; page < pages; page++) {
-    if (page && opts.timeLeft && opts.timeLeft() < timeoutMs + 5_000) break
+    if (page && opts.timeLeft && opts.timeLeft() < timeoutMs + 5_000) return { posts: out, cursor, capped: false }
     const q = new URLSearchParams({ actor, limit: String(BLUESKY_PAGE_SIZE), filter: 'posts_no_replies' })
     if (cursor) q.set('cursor', cursor)
     const res = await fetchImpl(`${BLUESKY_APPVIEW}/xrpc/app.bsky.feed.getAuthorFeed?${q}`, {
@@ -231,7 +241,7 @@ export async function fetchBlueskyPosts(fetchImpl: typeof fetch, actor: string, 
       out.push(p)
     }
     cursor = parsed.cursor
-    if (older || !cursor || !parsed.posts.length) break
+    if (older || !cursor || !parsed.posts.length) return { posts: out, cursor: null, capped: false }
   }
-  return out
+  return { posts: out, cursor, capped: true }
 }

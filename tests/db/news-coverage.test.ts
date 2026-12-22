@@ -290,6 +290,12 @@ describe('adding further reports to a record the scan published', () => {
       triageReason: `${AUTO_CLOSED_REASON_PREFIX}Reports ${id}, already on the site; only the feed snippet could be read, not the article.`,
     })
     expect((await getIncident(id))?.sourceCount).toBe(1)
+    // One that reports something new (an arrest, say) goes to the editors instead.
+    world = [{ key: 'paywall2', title: `Arrest in mosque defacing ${run}`, host: 'paywalled.example', reading: publishable(place, '2026-09-10'), unreadable: true }]
+    sameIncident = () => same(id, { new_information: true })
+    expect(await scan()).toMatchObject({ closed: 0, leads: 1 })
+    const [open] = await adminDb().select().from(leads).where(eq(leads.id, (await candidate('paywall2')).leadId!))
+    expect(open).toMatchObject({ status: 'new', matchedIncidentId: id })
   })
 
   it('adds a report to the record another article published a moment before, in the same pass', async () => {
@@ -609,6 +615,19 @@ describe('the backfill', () => {
     await adminDb().update(newsBackfills).set({ leaseUntil: sql`now() + interval '1 minute'` }).where(eq(newsBackfills.id, res.backfillId!))
     expect(await chunk()).toMatchObject({ busy: true, backfillId: res.backfillId })
     expect(await runBackfillChunk({ client: null, fetchImpl: fakeFetch })).toMatchObject({ ok: false, error: expect.stringContaining('ANTHROPIC_API_KEY') })
+  })
+
+  it('hands the articles a run set aside had not read to the new run', async () => {
+    clock = NOW.getTime()
+    world = [{ key: 'carried', title: `Mosque sign burned ${run}`, host: 'carry.example', reading: publishable(town(), '2026-12-20'), seen: '20261220' }]
+    const first = await chunk({ days: 1, deadline: clock + 45_000, restart: true })
+    expect(first).toMatchObject({ phase: 'read' })
+    expect((await candidate('carried')).backfillId).toBe(first.backfillId)
+    const second = await chunk({ days: 1, deadline: clock + 45_000, restart: true })
+    expect(second.backfillId).not.toBe(first.backfillId)
+    expect(await candidate('carried')).toMatchObject({ backfillId: second.backfillId, status: 'pending' })
+    const [old] = await adminDb().select().from(newsBackfills).where(eq(newsBackfills.id, first.backfillId!))
+    expect(old!.phase).toBe('done')
   })
 
   it('answers only with the job secret', async () => {

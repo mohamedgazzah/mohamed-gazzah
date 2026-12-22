@@ -172,6 +172,8 @@ export type ArticleMeta = {
   title: string | null
   /** When it was published, as an ISO timestamp (article:published_time, or the JSON-LD datePublished). */
   publishedAt: string | null
+  /** The day it was published as the page writes it (in the publisher's own time zone), YYYY-MM-DD. */
+  publishedDate: string | null
   /** The byline (meta author, or the JSON-LD author), used to recognize a wire story. */
   author: string | null
 }
@@ -236,10 +238,12 @@ export function articleMeta(html: string): ArticleMeta {
   const published =
     metaContent(tags, ['article:published_time', 'og:published_time', 'datepublished', 'pubdate', 'publishdate', 'parsely-pub-date', 'sailthru.date', 'dc.date', 'date']) ??
     (typeof ld?.datePublished === 'string' ? ld.datePublished : null)
+  const publishedAt = toIso(published)
   return {
     siteName: metaContent(tags, ['og:site_name', 'application-name']) ?? nameOf(ld?.publisher),
     title: metaContent(tags, ['og:title', 'twitter:title']) ?? (typeof ld?.headline === 'string' ? squash(decodeEntities(ld.headline)) || null : null),
-    publishedAt: toIso(published),
+    publishedAt,
+    publishedDate: publishedAt ? (/^(\d{4}-\d{2}-\d{2})/.exec(published!.trim())?.[1] ?? publishedAt.slice(0, 10)) : null,
     author: metaContent(tags, ['author', 'byl', 'article:author']) ?? nameOf(ld?.author),
   }
 }

@@ -263,7 +263,7 @@ export async function fetchFeeds(fetchImpl: typeof fetch = fetch, env: NodeJS.Pr
     list.map(async (s) => {
       try {
         if (s.kind === 'bluesky') {
-          const posts = await fetchBlueskyPosts(fetchImpl, s.actor, { since: new Date(oldest), userAgent: USER_AGENT, timeoutMs: FEED_TIMEOUT_MS })
+          const { posts } = await fetchBlueskyPosts(fetchImpl, s.actor, { since: new Date(oldest), userAgent: USER_AGENT, timeoutMs: FEED_TIMEOUT_MS })
           return posts.flatMap((p) => {
             const item = postToItem(p, { accountDomains })
             return item ? [item] : []

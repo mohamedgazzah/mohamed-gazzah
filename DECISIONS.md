@@ -632,11 +632,14 @@ and components stand.
       85 s, since Cloudflare cuts a proxied request at 100 s and the `.vercel.app` address redirects
       through it. The run is kept in `record.news_backfills` with a cursor, so each call carries on
       where the last stopped, and a lease stops two chunks working at once. It collects the Bluesky
-      accounts' posts over the range, then one UTC day at a time from the newest: GDELT with explicit
-      start and end times (250 articles at most; a day that fills it is asked again in two halves)
-      and the Google News searches with `after:`/`before:` dates (whole days, about 100 results a
-      search). Then it reads its own articles with the morning scan's steps, those with their own
-      address first. It needs the model. Its cost cap is `NEWS_BACKFILL_MAX_ARTICLES` (default 1,500
+      accounts' posts over the range (up to ten pages of 100 each, carrying on in the next chunk if
+      time runs out), then one UTC day at a time from the newest: GDELT with explicit start and end
+      times (250 articles at most; a day that fills it is asked again in two halves) and the Google
+      News searches with `after:`/`before:` dates (whole days, about 100 results a search); a day
+      GDELT could not answer is asked once more before reading. Then it reads its own articles with
+      the morning scan's steps, those with their own address first. It runs once: a call after it is
+      done only reports it, and `?restart=1` starts another, which takes over the articles the old
+      one had not read. It needs the model. Its cost cap is `NEWS_BACKFILL_MAX_ARTICLES` (default 1,500
       articles read; any left are kept unread in the scan log), and it may publish at most
       `NEWS_BACKFILL_MAX_PUBLISH` records (default 200) in all; its articles, leads and publications
       do not count toward the morning scan's daily limits, and the morning scan never reads them.

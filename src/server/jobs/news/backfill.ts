@@ -31,7 +31,7 @@ import { autopublishSettings } from '@/lib/auto-publish'
 import { MAX_BACKFILL_DAYS, backfillSettings, type BackfillStats } from '@/lib/news-backfill'
 import { DEFAULT_SCAN_MODEL, type CallLimits, type ScanClient } from './assess'
 import { blueskyAccounts, fetchBlueskyPosts, handleDomain, postToItem } from './bluesky'
-import { GDELT_POLICY, USER_AGENT, fetchFeeds, type FeedItem, type GdeltPolicy, type SearchWindow } from './feeds'
+import { GDELT_POLICY, USER_AGENT, dedupe, fetchFeeds, type FeedItem, type GdeltPolicy, type SearchWindow } from './feeds'
 import { addCandidates, emptyResult, publishedByBackfill, readArticles, scanClientFromEnv, waitingCount, type ReadScope, type ScanResult } from './scan'
 
 const DAY_MS = 86_400_000
@@ -118,21 +118,36 @@ const startOfUtcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUT
  * last `days` days, in whole UTC days up to the end of today.
  */
 async function currentRun(opts: { days: number; restart: boolean; now: Date; maxArticles: number; maxPublish: number }): Promise<Run> {
-  const db = adminDb()
-  if (opts.restart) await db.update(newsBackfills).set({ phase: 'done', finishedAt: new Date(), updatedAt: new Date() }).where(ne(newsBackfills.phase, 'done'))
-  else {
-    const [open] = await db.select().from(newsBackfills).where(ne(newsBackfills.phase, 'done')).orderBy(desc(newsBackfills.createdAt)).limit(1)
-    if (open) return open
-    const [last] = await db.select().from(newsBackfills).orderBy(desc(newsBackfills.createdAt)).limit(1)
-    if (last) return last
-  }
-  const end = new Date(startOfUtcDay(opts.now).getTime() + DAY_MS)
-  const start = new Date(end.getTime() - opts.days * DAY_MS)
-  const [run] = await db
-    .insert(newsBackfills)
-    .values({ rangeStart: start, rangeEnd: end, cursor: end, maxArticles: opts.maxArticles, maxPublish: opts.maxPublish, stats: {} })
-    .returning()
-  return run!
+  // One call at a time decides, so two calls at once never start two runs.
+  return adminDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('record.news_backfill'))`)
+    const [open] = await tx.select().from(newsBackfills).where(ne(newsBackfills.phase, 'done')).orderBy(desc(newsBackfills.createdAt)).limit(1)
+    if (!opts.restart) {
+      if (open) return open
+      const [last] = await tx.select().from(newsBackfills).orderBy(desc(newsBackfills.createdAt)).limit(1)
+      if (last) return last
+    }
+    const end = new Date(startOfUtcDay(opts.now).getTime() + DAY_MS)
+    const start = new Date(end.getTime() - opts.days * DAY_MS)
+    const [run] = await tx
+      .insert(newsBackfills)
+      .values({ rangeStart: start, rangeEnd: end, cursor: end, maxArticles: opts.maxArticles, maxPublish: opts.maxPublish, stats: {} })
+      .returning()
+    if (opts.restart) {
+      // The runs set aside: done, and the articles they found but did not read are read by the new one.
+      const old = await tx
+        .update(newsBackfills)
+        .set({ phase: 'done', finishedAt: new Date(), updatedAt: new Date(), leaseUntil: null })
+        .where(and(ne(newsBackfills.phase, 'done'), ne(newsBackfills.id, run!.id)))
+        .returning({ id: newsBackfills.id })
+      if (old.length)
+        await tx
+          .update(newsCandidates)
+          .set({ backfillId: run!.id, status: 'pending', claimedAt: null })
+          .where(and(inArray(newsCandidates.backfillId, old.map((o) => o.id)), inArray(newsCandidates.status, ['pending', 'working'])))
+    }
+    return run!
+  })
 }
 
 /** Holds the run for this chunk; false when another chunk holds it. */
@@ -231,44 +246,63 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
         const accountDomains = accounts.map(handleDomain).filter((d): d is string => !!d)
         const items: FeedItem[] = []
         const done = new Set(stats.blueskyAccounts ?? [])
+        const cursors = { ...stats.blueskyCursors }
+        const failures = { ...stats.blueskyFailures }
         for (const actor of accounts.filter((a) => !done.has(a))) {
           if (timeLeft() < WINDOW_MIN_MS) break
           try {
-            const posts = await fetchBlueskyPosts(fetchImpl, actor, { since: run.rangeStart, until: run.rangeEnd, maxPages: BLUESKY_MAX_PAGES, userAgent: USER_AGENT, timeLeft })
-            for (const p of posts) {
+            const page = await fetchBlueskyPosts(fetchImpl, actor, { since: run.rangeStart, until: run.rangeEnd, maxPages: BLUESKY_MAX_PAGES, userAgent: USER_AGENT, timeLeft, cursor: cursors[actor] })
+            for (const p of page.posts) {
               const item = postToItem(p, { accountDomains })
               if (item) items.push(item)
             }
+            // Out of time on this account: the next chunk carries on from where it stopped. Otherwise it is done (at most BLUESKY_MAX_PAGES pages).
+            if (page.cursor && !page.capped) cursors[actor] = page.cursor
+            else {
+              delete cursors[actor]
+              done.add(actor)
+            }
           } catch (err) {
             errors.push({ feed: `bluesky:@${actor}`, error: (err as Error).message })
+            // Asked again by the next chunk; given up on after three failures.
+            failures[actor] = (failures[actor] ?? 0) + 1
+            if (failures[actor] >= 3) done.add(actor)
           }
-          done.add(actor)
         }
-        stats.blueskyAccounts = [...done]
-        chunk.found += items.length
-        chunk.added += await addCandidates(items, scope)
+        Object.assign(stats, { blueskyAccounts: [...done], blueskyCursors: cursors, blueskyFailures: failures })
+        // The same normal form of each address as the morning scan's sources (dedupe), so a known article is known.
+        const fresh = dedupe(items)
+        chunk.found += fresh.length
+        chunk.added += await addCandidates(fresh, scope)
         await save({ blueskyDone: accounts.every((a) => done.has(a)) })
       }
-      /** One window's articles, from GDELT and Google News (or GDELT alone); true if a GDELT query failed. */
+      /** One window's articles, from GDELT and Google News (or GDELT alone); true if GDELT could not give all of them. */
       const collect = async (window: SearchWindow, gdeltOnly = false): Promise<boolean> => {
         // GDELT may take up to its 90 s, but no longer than this chunk has left.
         const gdelt = { ...GDELT_POLICY, ...opts.gdelt, budgetMs: Math.min(opts.gdelt?.budgetMs ?? GDELT_POLICY.budgetMs, timeLeft() - 5_000) }
         const day = await fetchFeeds(fetchImpl, env, { window, gdelt, gdeltOnly })
         const items = [...day.items]
         errors.push(...day.errors)
+        let missed = day.errors.some((e) => e.feed.startsWith('gdelt'))
         // A day GDELT filled may hold more: asked again in two halves (GDELT alone; Google News works in whole days).
-        if (day.saturated.length && timeLeft() >= WINDOW_MIN_MS) {
+        if (day.saturated.length) {
           const mid = new Date((window.start.getTime() + window.end.getTime()) / 2)
           for (const half of [{ start: window.start, end: mid }, { start: mid, end: window.end }]) {
+            // No time for this half: the day is asked again later, as a failed one is.
+            if (timeLeft() < WINDOW_MIN_MS) {
+              missed = true
+              break
+            }
             const more = await fetchFeeds(fetchImpl, env, { window: half, gdelt: { ...gdelt, budgetMs: Math.min(gdelt.budgetMs, timeLeft() - 5_000) }, gdeltOnly: true })
             items.push(...more.items)
             errors.push(...more.errors)
+            if (more.errors.length) missed = true
           }
         }
         chunk.windows += 1
         chunk.found += items.length
         chunk.added += await addCandidates(items, scope)
-        return day.errors.some((e) => e.feed.startsWith('gdelt'))
+        return missed
       }
       while (run.cursor.getTime() > run.rangeStart.getTime() && timeLeft() >= WINDOW_MIN_MS) {
         const end = run.cursor
