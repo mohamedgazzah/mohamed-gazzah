@@ -551,6 +551,60 @@ and components stand.
     limit again, which now counts leads by when they were made. A lead an editor has triaged is
     left as it is.
 
+## Read and vote in the leads inbox (December 22, 2026)
+
+90. **A lead the scan has read is voted on, not filled in.** The owner's rule, December 22, 2026:
+    "simply put, everything must be filled in, and the reviewers job at most is to read through it
+    and vote on it". Before, such a lead opened on a triage form (decision, record id, state, type,
+    reason) whose decision defaulted to "New incident" whatever Claude had judged.
+    - **What the page shows** (`src/app/admin/(app)/leads/[id]/page.tsx`,
+      `src/server/admin/lead-proposal.ts`): Claude's suggestion and the complete record built from
+      the reading, as the public page will show it; what that page does not show (verification,
+      location precision, map position, county, editor notes); what was filled in automatically,
+      and from where; and what was left empty. The record is built by `buildAutoRecord()`, the
+      function the scan publishes its own records with, so both read the same.
+    - **Gaps are filled, not asked for.** An undated incident takes the article's date, and an
+      undated legal step the article's date, each said on the page; no severity, the least the
+      incident type involves (homicide 5; mass-casualty attack 4; assault and plot 3; vandalism,
+      arson and desecration 2; the rest 1); no target, Other; a mosque or Islamic center as the
+      target, the "target selection" indicator; no text written for publishing (readings older than
+      item 84), or text naming someone the article names, a title and summary written from the
+      fields, naming no one, each sentence citing the article. The map position and county come
+      from the project's own records of the same city (the commonest position among those placed at
+      the city, and the commonest county); with none, the record is mapped by state. Still not
+      filled automatically: the state when the article gives none and the incident type (no record
+      can be made), and an anti-Muslim element when the target is not a mosque (it cannot be
+      approved); the page says so and suggests Reject.
+    - **Three proposals.** A new record. Or the article added, as a further source, to the record it
+      reports on: another report of a recorded incident (same city and type within three days, or
+      nearly the same wording in the same state within a week; a record that cites the article
+      already is a duplicate and nothing changes), or, for what the scan read as a case update, the
+      best-matching record; with the dated legal step and any hate-crime charge the article reports,
+      and independently reported (V2) once two outlets report it, as the owner decided for the
+      scan's own additions. Or closing it, with the scan's reason.
+    - **Two votes, Approve and Reject.** While the project has one editor (item 86), Approve saves
+      the record, submits it, records the review with every checklist item confirmed (the page lists
+      them and says the vote confirms them) and publishes it, in one step; it then says "Reviewed
+      and published by one editor." With two or more editors it stops at the review queue. An
+      article added to a live record is published as an update, with a change-log note such as
+      "Added a report from …"; one added to a record not yet public goes into its working copy. A
+      refused step stops there, and the record page says where and why. Reject closes the lead as
+      out of scope with the editor's one-line note, or else the scan's reason. A vote applies only
+      to what was read: the page carries a fingerprint of the proposal, and the vote is refused if
+      it has changed since (a record nearby added or edited, the reading changed).
+    - **Corrections**: "Edit before approving" saves the record as a draft, or adds the article to
+      the record's working copy, and opens it in the editor without submitting anything; "Add the
+      article to US-… instead" and "Make it a new record" correct a wrong match. The triage form
+      remains only for leads with no reading (public submissions, the keyword rule, readings that
+      failed), with plain-language help for each decision and the closest record filled in.
+    - **This is the "approve as is" path item 84 left out**, allowed by the owner while one-editor
+      mode lasts: one person confirms machine-built text, having read it whole. The database rules
+      are unchanged: the editor who votes is the record's author, and the two-person rule applies
+      again by itself once a second editor exists.
+    - **Leads the scan closed by itself** (out of scope, triaged by the news scan's account, with a
+      reason starting "Closed automatically by the news scan: ") are listed only under "Closed
+      automatically", with their reason, and not under "Out of scope" or "All".
+
 ## Open questions (**Ask**)
 
 - Organizational home, media lawyer, and the contents of About (team, board, funding).

@@ -3,32 +3,86 @@ import { ActionForm } from '@/components/admin/ActionForm'
 import { INCIDENT_TYPE_META, LEAD_SOURCES, LEAD_SOURCE_META, LEAD_STATUSES, LEAD_STATUS_META, type LeadStatus } from '@/db/enums'
 import { RELEVANCE_LABELS } from '@/lib/news-assessment'
 import { formatDate, formatTimestamp } from '@/lib/format'
+import { isRecordId } from '@/lib/slug'
 import { stateByFips } from '@/lib/states'
-import { listLeads } from '@/server/admin/leads'
+import { AUTO_CLOSED_REASON_PREFIX } from '@/server/admin/lead-proposal'
+import { autoClosedCount, listLeads, type LeadFilter } from '@/server/admin/leads'
 import { requireUser } from '@/server/admin/session'
 import { addLeadAction } from '../../_actions/manage'
 
 export const metadata = { title: 'Leads' }
 
+/** What a vote on a lead did (approveLeadAction, rejectLeadAction). */
+function outcome(done: unknown, record: string | null): { text: string; link: boolean } | null {
+  const r = record ?? 'the record'
+  switch (done) {
+    case 'published':
+      return { text: `Approved and published ${r}.`, link: true }
+    case 'submitted':
+      return { text: `Saved ${r} and sent it to the review queue: a second editor must approve it before it is published.`, link: true }
+    case 'linked':
+      return { text: `Marked a duplicate of ${r}, which already cites the article.`, link: true }
+    case 'drafted':
+      return { text: `Added the article to ${r}, which is not public yet: publish it from the record when it is ready.`, link: true }
+    case 'rejected':
+      return { text: 'Lead closed as out of scope.', link: false }
+    default:
+      return null
+  }
+}
+
 export default async function LeadsPage(props: PageProps<'/admin/leads'>) {
   await requireUser('editor')
   const sp = await props.searchParams
-  const status = typeof sp.status === 'string' && (LEAD_STATUSES as readonly string[]).includes(sp.status) ? (sp.status as LeadStatus) : sp.status === 'all' ? 'all' : 'new'
-  const rows = await listLeads(status)
+  const filter: LeadFilter =
+    typeof sp.status === 'string' && (LEAD_STATUSES as readonly string[]).includes(sp.status) ? (sp.status as LeadStatus) : sp.status === 'all' ? 'all' : sp.status === 'auto_closed' ? 'auto_closed' : 'new'
+  const [rows, autoClosed] = await Promise.all([listLeads(filter), autoClosedCount()])
+  const record = typeof sp.record === 'string' && isRecordId(sp.record) ? sp.record : null
+  const done = outcome(sp.done, record)
+  const tabs: { value: LeadFilter; label: string }[] = [
+    ...(['new', ...LEAD_STATUSES.filter((s) => s !== 'new')] as const).map((s) => ({ value: s, label: LEAD_STATUS_META[s].label })),
+    { value: 'all', label: 'All' },
+    { value: 'auto_closed', label: `Closed automatically (${autoClosed})` },
+  ]
   return (
     <>
       <h1 className="text-2xl">Leads inbox</h1>
-      <p className="mt-2 hint">Public submissions and monitor matches. Nothing here is public. Triage each lead: new incident, update, duplicate, or out of scope.</p>
+      <p className="mt-2 hint">
+        Public submissions and monitor matches. Nothing here is public. For each article the morning scan has read, Claude proposes the record, or the
+        record it adds to; read it and vote Approve or Reject.
+      </p>
+      {done ? (
+        <p role="status" className="mt-3 font-semibold text-confirmed">
+          {done.text}
+          {done.link && record ? (
+            <>
+              {' '}
+              <Link href={`/admin/incidents/${record}`}>Open {record}</Link>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       <p className="mt-2 text-base">
         <Link href="/admin/leads/scan">Morning news scan: every article read, including the ones it skipped</Link>
       </p>
       <nav aria-label="Lead status" className="mt-4 flex flex-wrap gap-2">
-        {(['new', ...LEAD_STATUSES.filter((s) => s !== 'new'), 'all'] as const).map((s) => (
-          <Link key={s} href={`/admin/leads?status=${s}`} aria-current={status === s ? 'page' : undefined} className={status === s ? 'btn' : 'btn btn-secondary'}>
-            {s === 'all' ? 'All' : LEAD_STATUS_META[s].label}
+        {tabs.map((t) => (
+          <Link key={t.value} href={`/admin/leads?status=${t.value}`} aria-current={filter === t.value ? 'page' : undefined} className={filter === t.value ? 'btn' : 'btn btn-secondary'}>
+            {t.label}
           </Link>
         ))}
       </nav>
+      {filter === 'auto_closed' ? (
+        <p className="mt-3 hint">
+          Leads the morning scan closed by itself as out of scope (for example, outside the United States, or no anti-Muslim element), with its reason.
+          They are listed only here.
+        </p>
+      ) : (filter === 'out_of_scope' || filter === 'all') && autoClosed ? (
+        <p className="mt-3 hint">
+          Not listed: {autoClosed} {autoClosed === 1 ? 'lead' : 'leads'} the scan closed by itself.{' '}
+          <Link href="/admin/leads?status=auto_closed">Closed automatically</Link>
+        </p>
+      ) : null}
       <ul className="mt-6 space-y-3">
         {rows.map((l) => (
           <li key={l.id} className="card p-4">
@@ -41,7 +95,9 @@ export default async function LeadsPage(props: PageProps<'/admin/leads'>) {
             <p className="mt-1 font-semibold">
               <Link href={`/admin/leads/${l.id}`}>{l.headline}</Link>
             </p>
-            {l.scan ? (
+            {filter === 'auto_closed' && l.triageReason ? (
+              <p className="mt-1 text-sm">Closed: {l.triageReason.slice(AUTO_CLOSED_REASON_PREFIX.length)}</p>
+            ) : l.scan ? (
               <p className="mt-1 text-sm">
                 Scan: {RELEVANCE_LABELS[l.scan.relevance]} ({l.scan.confidence} confidence)
                 {l.scan.city || l.scan.state_code ? ` · ${[l.scan.city, l.scan.state_code].filter(Boolean).join(', ')}` : ''}
@@ -54,7 +110,7 @@ export default async function LeadsPage(props: PageProps<'/admin/leads'>) {
           </li>
         ))}
       </ul>
-      {rows.length === 0 ? <p className="card mt-6 p-4">No leads with this status.</p> : null}
+      {rows.length === 0 ? <p className="card mt-6 p-4">{filter === 'auto_closed' ? 'The scan has closed no leads by itself.' : 'No leads with this status.'}</p> : null}
       <details className="mt-8 max-w-xl">
         <summary className="cursor-pointer font-semibold">Add a lead by hand</summary>
         <ActionForm action={addLeadAction} submitLabel="Add lead" className="mt-3 space-y-3">

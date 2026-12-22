@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
+import { after } from 'next/server'
 import { z } from 'zod'
 import type { ActionState } from '@/components/admin/ActionForm'
 import { CASE_TYPES, LEAD_SOURCES, USER_ROLES, type IncidentType, type LeadSource, type UserRole } from '@/db/enums'
@@ -9,9 +10,10 @@ import { saveCase } from '@/server/admin/cases'
 import { updateTicket } from '@/server/admin/corrections'
 import { friendlyDbError } from '@/server/admin/errors'
 import { WorkflowError } from '@/server/admin/incidents'
-import { createManualLead, triageLead, type TriageDecision } from '@/server/admin/leads'
+import { approveLead, createManualLead, editLeadFirst, rejectLead, triageLead, type TriageDecision, type VoteResult } from '@/server/admin/leads'
 import { requireUser } from '@/server/admin/session'
 import { createUser, updateUser } from '@/server/admin/users'
+import { archivePending } from '@/server/jobs/archive'
 
 function fail(err: unknown): ActionState {
   if (err instanceof WorkflowError) return { error: err.message }
@@ -39,6 +41,57 @@ export async function triageAction(_prev: ActionState, fd: FormData): Promise<Ac
   revalidatePath('/admin/leads')
   if (decision === 'new_incident' && incidentId) redirect(`/admin/incidents/${incidentId}`)
   return { message: 'Triaged.' }
+}
+
+/** Sources a vote added, archived straight away; the scheduled job retries any that fail. */
+function archiveSoon(ids: string[]) {
+  if (ids.length) after(() => archivePending({ ids }).catch((e) => console.error('[archive]', (e as Error).message)))
+}
+
+/** Approve, on a lead the scan has read: see approveLead(). */
+export async function approveLeadAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const me = await requireUser('editor')
+  const id = str(fd, 'id')
+  let out: VoteResult
+  try {
+    out = await approveLead(me, id, str(fd, 'fingerprint'))
+  } catch (err) {
+    return fail(err)
+  }
+  archiveSoon(out.newSourceIds)
+  revalidatePath('/admin/leads')
+  revalidatePath(`/admin/incidents/${out.id}`)
+  // A refused step is explained on the record, where it can be fixed.
+  if (out.result === 'stopped') redirect(`/admin/incidents/${out.id}?done=lead_stopped&step=${out.step}&why=${encodeURIComponent(out.why ?? '')}`)
+  redirect(`/admin/leads?done=${out.result}&record=${out.id}`)
+}
+
+/** Reject: the lead closed as out of scope, with the editor's note or the scan's reason. */
+export async function rejectLeadAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const me = await requireUser('editor')
+  try {
+    await rejectLead(me, str(fd, 'id'), str(fd, 'note'))
+  } catch (err) {
+    return fail(err)
+  }
+  revalidatePath('/admin/leads')
+  redirect('/admin/leads?done=rejected')
+}
+
+/** "Edit before approving": the record drafted, or the article added to a record, and opened in the editor. */
+export async function editLeadAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const me = await requireUser('editor')
+  const mode = str(fd, 'mode') === 'attach' ? 'attach' : 'record'
+  let out: { id: string; newSourceIds: string[] }
+  try {
+    out = await editLeadFirst(me, str(fd, 'id'), mode, str(fd, 'recordId') || null)
+  } catch (err) {
+    return fail(err)
+  }
+  archiveSoon(out.newSourceIds)
+  revalidatePath('/admin/leads')
+  revalidatePath(`/admin/incidents/${out.id}`)
+  redirect(`/admin/incidents/${out.id}?done=${mode === 'attach' ? 'lead_attached' : 'lead_drafted'}`)
 }
 
 export async function addLeadAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
