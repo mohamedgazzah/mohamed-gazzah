@@ -40,9 +40,9 @@ export async function signOut(page: Page) {
   await expect(page).toHaveURL(/\/admin\/login/)
 }
 
-/** Record ids and titles in the Explore table, in order. */
+/** Record ids in Explore's list (or its table of chosen columns), in order. */
 export async function tableIds(page: Page): Promise<string[]> {
-  return page.locator('table.data-table tbody tr[data-record-id]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-record-id')!))
+  return page.locator('.list-block [data-record-id]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-record-id')!))
 }
 
 /** Press Tab until the target has focus, like a keyboard user would. */

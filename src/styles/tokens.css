@@ -1,131 +1,135 @@
 /*
- * Design tokens (Section 5). This is the only file allowed to contain color
- * literals; tests/unit/design-tokens.test.ts checks every pair below for
- * WCAG AA contrast and fails if a color appears anywhere else.
+ * Design tokens. This is the only file allowed to contain color literals;
+ * tests/unit/design-tokens.test.ts checks the pairs below for WCAG AA
+ * contrast and fails if a color appears anywhere else.
  *
- * Light and dark follow the system setting; the footer toggle sets
+ * The light theme is the design's palette (The Record website redesign):
+ * white paper, one deep green for brand, links and headings, a soft green
+ * for marks, and a pale green for the footer. Two of its colors are a shade
+ * darker than drawn, so they reach the 3:1 that controls and focus rings
+ * need: field borders (#8aa398 drawn, 2.7:1) and the focus ring (#6ba688
+ * drawn, 2.8:1). The dark theme is derived from the same greens.
+ *
+ * Light and dark follow the system setting; the footer's theme switch sets
  * data-theme on <html> to override it.
  */
 .paper,
 :root {
   color-scheme: light;
-  --bg: #fafaf7;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --text: #1a1d21;
-  --text-muted: #5b6169;
-  --rule: #e3e1da;
-  --accent: #1f5c4e;
-  --status-confirmed: #2f6b3a;
-  --status-reported: #8a6d1f;
-  --status-severe: #7a2e2e;
-  /* 5-step single-hue ramp ending at --accent (choropleth). The lightest step stays clearly apart from the empty fill. */
-  --chart-seq-1: #92bfb2;
-  --chart-seq-2: #6ca595;
-  --chart-seq-3: #4d8d7d;
-  --chart-seq-4: #347464;
-  --chart-seq-5: #1f5c4e;
-  /* Ink band: the footer and other closing blocks, dark in both themes. */
-  --band-bg: #1a1d21;
-  --band-text: #f2f1ec;
-  --band-muted: #a3a9b0;
-  --band-accent: #6fb8a4;
-  --band-rule: #3a3f46;
+  /* The footer, the citation box: a pale green panel. */
+  --tint: #f1f6f2;
+  --text: #16261e;
+  --text-muted: #51635a;
+  --rule: #dce6df;
+  /* Brand, links, headings and the primary button. */
+  --accent: #265944;
+  /* Marks only (the logo's diamond, a month still running, steps not reached): never text. */
+  --accent-soft: #6ba688;
+  --on-accent: #ffffff;
+  /* The home page's opening band. */
+  --brand-bg: #265944;
+  --brand-text: #ffffff;
+  --brand-muted: #ddeae2;
+  /* "If someone is in danger, call 911." */
+  --notice-bg: #caddd2;
+  --field-border: #829a90;
+  --focus-ring: #62997d;
+  --focus-ring-brand: #caddd2;
+  --status-confirmed: #265944;
+  --status-reported: #265944;
+  --status-severe: #8b2f2f;
+  /* Map drawn in diamonds, fewer to more, on the page and on the brand band. */
+  --map-0: #e3ece6;
+  --map-1: #b9d3c4;
+  --map-2: #85b49b;
+  --map-3: #4f8c6f;
+  --map-4: #265944;
+  --map-brand-0: #477c64;
+  --map-brand-1: #5d9079;
+  --map-brand-2: #8cbba2;
+  --map-brand-3: #caddd2;
+  --map-brand-4: #ffffff;
+  --map-brand-empty: #6ba688;
+  /* The state map (a state zoomed in, chart downloads): no records, then the classes above. */
+  --map-none: #f1f6f2;
   /* QR codes must stay dark-on-light in both themes to scan. */
   --qr-dark: #000000;
   --qr-light: #ffffff;
-  /* Backdrop wash behind glass (with --accent), and the glass itself. */
-  --ambient-2: #6f86b0;
   --mask: #000000;
-  /* The raised thumb of a segmented control: above its track in both themes. */
-  --segment-thumb: #ffffff;
-  --map-shadow: rgb(26 29 33 / 0.14);
-  --tip-edge: rgb(26 29 33 / 0.12);
-  --map-focus: var(--accent-tint);
-  --glass: rgb(255 255 255 / 0.5);
-  --glass-strong: rgb(255 255 255 / 0.88);
-  --glass-rim: rgb(255 255 255 / 0.95);
-  --glass-edge: rgb(26 29 33 / 0.1);
-  --glass-sheen: rgb(255 255 255 / 0.65);
-  --glass-rim-low: rgb(26 29 33 / 0.1);
-  --shadow-sm: 0 1px 2px rgb(26 29 33 / 0.05), 0 2px 6px rgb(26 29 33 / 0.04);
-  --shadow-md: 0 2px 6px rgb(26 29 33 / 0.05), 0 14px 34px -10px rgb(26 29 33 / 0.16);
-  --shadow-lg: 0 6px 16px rgb(26 29 33 / 0.06), 0 30px 60px -18px rgb(26 29 33 / 0.24);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --bg: #121417;
-    --surface: #1b1e22;
-    --text: #e8e6e1;
-    --text-muted: #a3a9b0;
-    --rule: #2c3036;
-    --accent: #6fb8a4;
-    --status-confirmed: #7cc48a;
-    --status-reported: #d9b95c;
-    --status-severe: #d48a8a;
-    --chart-seq-1: #2f5f53;
-    --chart-seq-2: #3f7a6b;
-    --chart-seq-3: #559a89;
-    --chart-seq-4: #74b9a6;
-    --chart-seq-5: #a8dccd;
-    --band-bg: #0b0c0e;
-    --band-text: #e8e6e1;
-    --band-muted: #a3a9b0;
-    --band-accent: #6fb8a4;
-    --band-rule: #2c3036;
-    --ambient-2: #4b67a0;
-    --segment-thumb: #33373d;
-    --map-shadow: rgb(0 0 0 / 0.55);
-    --tip-edge: rgb(255 255 255 / 0.16);
-    --map-focus: color-mix(in srgb, var(--accent) 16%, var(--surface));
-    --glass: rgb(30 34 39 / 0.56);
-    --glass-strong: rgb(30 34 39 / 0.88);
-    --glass-rim: rgb(255 255 255 / 0.16);
-    --glass-edge: rgb(0 0 0 / 0.5);
-    --glass-sheen: rgb(255 255 255 / 0.08);
-    --glass-rim-low: rgb(255 255 255 / 0.05);
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.5);
-    --shadow-md: 0 2px 8px rgb(0 0 0 / 0.35), 0 18px 40px -12px rgb(0 0 0 / 0.6);
-    --shadow-lg: 0 8px 20px rgb(0 0 0 / 0.4), 0 32px 64px -16px rgb(0 0 0 / 0.7);
+    --bg: #0e1712;
+    --surface: #0e1712;
+    --tint: #15221b;
+    --text: #e4eee8;
+    --text-muted: #9fb3a8;
+    --rule: #26362d;
+    --accent: #8cbba2;
+    --accent-soft: #6ba688;
+    --on-accent: #0e1712;
+    --brand-bg: #183a2b;
+    --brand-text: #ffffff;
+    --brand-muted: #cfe0d6;
+    --notice-bg: #24412f;
+    --field-border: #6f897d;
+    --focus-ring: #8cbba2;
+    --focus-ring-brand: #caddd2;
+    --status-confirmed: #8cbba2;
+    --status-reported: #8cbba2;
+    --status-severe: #e59a9a;
+    --map-0: #1f3128;
+    --map-1: #2e5241;
+    --map-2: #4f8c6f;
+    --map-3: #85b49b;
+    --map-4: #caddd2;
+    --map-brand-0: #2c5442;
+    --map-brand-1: #3f6e57;
+    --map-brand-2: #6ba688;
+    --map-brand-3: #a8cdb8;
+    --map-brand-4: #ffffff;
+    --map-brand-empty: #6ba688;
+    --map-none: #15221b;
   }
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #121417;
-  --surface: #1b1e22;
-  --text: #e8e6e1;
-  --text-muted: #a3a9b0;
-  --rule: #2c3036;
-  --accent: #6fb8a4;
-  --status-confirmed: #7cc48a;
-  --status-reported: #d9b95c;
-  --status-severe: #d48a8a;
-  --chart-seq-1: #2f5f53;
-  --chart-seq-2: #3f7a6b;
-  --chart-seq-3: #559a89;
-  --chart-seq-4: #74b9a6;
-  --chart-seq-5: #a8dccd;
-  --band-bg: #0b0c0e;
-  --band-text: #e8e6e1;
-  --band-muted: #a3a9b0;
-  --band-accent: #6fb8a4;
-  --band-rule: #2c3036;
-  --ambient-2: #4b67a0;
-  --segment-thumb: #33373d;
-  --map-shadow: rgb(0 0 0 / 0.55);
-  --tip-edge: rgb(255 255 255 / 0.16);
-  --map-focus: color-mix(in srgb, var(--accent) 16%, var(--surface));
-  --glass: rgb(30 34 39 / 0.56);
-  --glass-strong: rgb(30 34 39 / 0.88);
-  --glass-rim: rgb(255 255 255 / 0.16);
-  --glass-edge: rgb(0 0 0 / 0.5);
-  --glass-sheen: rgb(255 255 255 / 0.08);
-  --glass-rim-low: rgb(255 255 255 / 0.05);
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.5);
-  --shadow-md: 0 2px 8px rgb(0 0 0 / 0.35), 0 18px 40px -12px rgb(0 0 0 / 0.6);
-  --shadow-lg: 0 8px 20px rgb(0 0 0 / 0.4), 0 32px 64px -16px rgb(0 0 0 / 0.7);
+  --bg: #0e1712;
+  --surface: #0e1712;
+  --tint: #15221b;
+  --text: #e4eee8;
+  --text-muted: #9fb3a8;
+  --rule: #26362d;
+  --accent: #8cbba2;
+  --accent-soft: #6ba688;
+  --on-accent: #0e1712;
+  --brand-bg: #183a2b;
+  --brand-text: #ffffff;
+  --brand-muted: #cfe0d6;
+  --notice-bg: #24412f;
+  --field-border: #6f897d;
+  --focus-ring: #8cbba2;
+  --focus-ring-brand: #caddd2;
+  --status-confirmed: #8cbba2;
+  --status-reported: #8cbba2;
+  --status-severe: #e59a9a;
+  --map-0: #1f3128;
+  --map-1: #2e5241;
+  --map-2: #4f8c6f;
+  --map-3: #85b49b;
+  --map-4: #caddd2;
+  --map-brand-0: #2c5442;
+  --map-brand-1: #3f6e57;
+  --map-brand-2: #6ba688;
+  --map-brand-3: #a8cdb8;
+  --map-brand-4: #ffffff;
+  --map-brand-empty: #6ba688;
+  --map-none: #15221b;
 }
 
 /* Print on paper in the light theme's colors, whatever the screen shows. */
@@ -134,102 +138,117 @@
   :root:not([data-theme='light']),
   :root[data-theme='dark'] {
     color-scheme: light;
-    --bg: #fafaf7;
+    --bg: #ffffff;
     --surface: #ffffff;
-    --text: #1a1d21;
-    --text-muted: #5b6169;
-    --rule: #e3e1da;
-    --accent: #1f5c4e;
-    --status-confirmed: #2f6b3a;
-    --status-reported: #8a6d1f;
-    --status-severe: #7a2e2e;
-    --chart-seq-1: #92bfb2;
-    --chart-seq-2: #6ca595;
-    --chart-seq-3: #4d8d7d;
-    --chart-seq-4: #347464;
-    --chart-seq-5: #1f5c4e;
-    --band-bg: #1a1d21;
-    --band-text: #f2f1ec;
-    --band-muted: #a3a9b0;
-    --band-accent: #6fb8a4;
-    --band-rule: #3a3f46;
+    --tint: #f1f6f2;
+    --text: #16261e;
+    --text-muted: #51635a;
+    --rule: #dce6df;
+    --accent: #265944;
+    --accent-soft: #6ba688;
+    --on-accent: #ffffff;
+    --brand-bg: #265944;
+    --brand-text: #ffffff;
+    --brand-muted: #ddeae2;
+    --notice-bg: #caddd2;
+    --field-border: #829a90;
+    --focus-ring: #62997d;
+    --focus-ring-brand: #caddd2;
+    --status-confirmed: #265944;
+    --status-reported: #265944;
+    --status-severe: #8b2f2f;
+    --map-0: #e3ece6;
+    --map-1: #b9d3c4;
+    --map-2: #85b49b;
+    --map-3: #4f8c6f;
+    --map-4: #265944;
+    --map-brand-0: #477c64;
+    --map-brand-1: #5d9079;
+    --map-brand-2: #8cbba2;
+    --map-brand-3: #caddd2;
+    --map-brand-4: #ffffff;
+    --map-brand-empty: #6ba688;
+    --map-none: #f1f6f2;
     --qr-dark: #000000;
     --qr-light: #ffffff;
-    --ambient-2: #6f86b0;
     --mask: #000000;
-    --segment-thumb: #ffffff;
-    --map-shadow: none;
-    --tip-edge: rgb(26 29 33 / 0.12);
-    --map-focus: var(--accent-tint);
-    --glass: rgb(255 255 255 / 0.5);
-    --glass-strong: rgb(255 255 255 / 0.88);
-    --glass-rim: rgb(255 255 255 / 0.95);
-    --glass-edge: rgb(26 29 33 / 0.1);
-    --glass-sheen: rgb(255 255 255 / 0.65);
-    --glass-rim-low: rgb(26 29 33 / 0.1);
-    --shadow-sm: none;
-    --shadow-md: none;
-    --shadow-lg: none;
   }
 }
 
 /* Derived tokens: computed from the base tokens, so they follow the theme. */
 .paper,
 :root {
-  --row-alt: color-mix(in srgb, var(--text) 3%, var(--surface));
-  --row-hover: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  --row-alt: color-mix(in srgb, var(--accent) 4%, var(--surface));
+  --row-hover: color-mix(in srgb, var(--accent) 6%, var(--surface));
   --accent-tint: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  --on-accent: var(--surface);
   /* Form controls need a 3:1 boundary (WCAG 1.4.11); --rule is decorative only. */
-  --control-border: var(--text-muted);
-  --focus-ring: var(--accent);
-  --death-rule: var(--text);
-  --scrim: color-mix(in srgb, var(--text) 45%, transparent);
-  --mark-bg: color-mix(in srgb, var(--status-reported) 16%, var(--surface));
-
-  /* A slightly firmer hairline than --rule: table heads, section openings. */
-  --rule-strong: color-mix(in srgb, var(--text) 16%, var(--rule));
+  --control-border: var(--field-border);
+  --scrim: color-mix(in srgb, var(--text) 40%, transparent);
+  --mark-bg: color-mix(in srgb, var(--accent-soft) 30%, var(--surface));
+  --rule-strong: color-mix(in srgb, var(--text) 18%, var(--rule));
 
   /*
-   * Type: the specification's steps (14 / 16 / 18 / 22 / 28 / 40 px), 12 and
-   * 13 px for chart axes and captions, and fluid steps for titles, headlines
-   * and figures. Components use these steps only. One family, Instrument Sans,
-   * for everything; reading text is 17.5px / 1.7.
+   * Type: DM Sans, weights 400 and 500, on these sizes only. Headlines are
+   * set tight (-0.038em), reading text at 1.55.
    */
-  --step--2: 12px;
-  --step--1: 13px;
-  --step-0: 14px;
-  --step-1: 16px;
-  --step-2: 18px;
-  --step-3: 22px;
-  --step-4: 28px;
-  --step-5: 40px;
-  --step-6: clamp(36px, 1rem + 4.2vw, 56px);
-  --step-7: clamp(40px, 6vw, 76px);
-  --step-8: clamp(48px, 7.4vw, 96px);
-  /* Page titles and section titles: one size each on every page. */
-  --step-h1: clamp(32px, 1.2rem + 1.9vw, 40px);
-  --step-h2: clamp(26px, 1.1rem + 1.1vw, 32px);
-  --step-figure: clamp(36px, 1.6rem + 1.6vw, 46px);
-  --reading: 17.5px;
-  /* --font-instrument is set by next/font (src/app/fonts.ts); the @fontsource family covers other scripts. */
-  --typeface-sans: var(--font-instrument), 'Instrument Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --typeface-italic: var(--font-instrument-italic), var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --fs-12: 12px;
+  --fs-15: 15px;
+  --fs-16: 16px;
+  --fs-17: 17px;
+  --fs-18: 18px;
+  --fs-19: 19px;
+  --fs-20: 20px;
+  --fs-21: 21px;
+  --fs-22: 22px;
+  --fs-23: 23px;
+  --fs-26: 26px;
+  --fs-28: 28px;
+  --fs-30: 30px;
+  --fs-32: 32px;
+  --fs-40: 40px;
+  --fs-48: 48px;
+  --fs-52: 52px;
+  --fs-58: 58px;
+  --fs-64: 64px;
+  --track-display: -0.038em;
+  --track-title: -0.028em;
+  --track-subhead: -0.015em;
+  --track-item: -0.02em;
+  /* --font-dm-sans is set by next/font (src/app/fonts.ts); the @fontsource family covers other scripts. */
+  --typeface-sans: var(--font-dm-sans), 'DM Sans Variable', Arial, sans-serif;
+  --typeface-italic: var(--font-dm-sans-italic), var(--font-dm-sans), Arial, sans-serif;
   --typeface-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   --typeface-arabic: 'Noto Naskh Arabic', 'Geeza Pro', 'Arabic Typesetting', serif;
 
-  /* The sticky header: 60px bar plus its padding. Scroll offsets and sticky table heads use it. */
-  --header-h: calc(60px + 1.2rem);
-  /* Bars and rails that stick under the header tuck into its fade; Explore's results bar is one line tall. */
-  --sticky-top: calc(var(--header-h) - 0.2rem);
-  --results-bar-h: 3.5rem;
+  /*
+   * Space: a 12-column grid with 32px gutters inside a 1200px frame with
+   * 40px margins (20px on phones). Sections are 112px apart (72px on phones).
+   */
+  --frame: 1200px;
+  --margin: 40px;
+  --gutter: 32px;
+  --section: 112px;
+  --page-top: 72px;
+  --pill-h: 46px;
 
-  /* Shape and motion. */
-  --radius-xs: 8px;
-  --radius-sm: 12px;
-  --radius-md: 18px;
-  --radius-lg: 26px;
-  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
-  --focus-glow: 0 0 0 4px color-mix(in srgb, var(--accent) 24%, transparent);
+  /* Shape. Buttons are pills; fields have small corners; everything else is square. */
+  --radius-xs: 6px;
+  --radius-sm: 6px;
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-pill: 999px;
+
+  /* No sticky header: anchors and sticky rails keep a small gap from the top. */
+  --header-h: 0px;
+  --sticky-top: 24px;
+  --results-bar-h: 0px;
+}
+
+@media (max-width: 47.99rem) {
+  .paper,
+  :root {
+    --margin: 20px;
+    --section: 72px;
+    --page-top: 46px;
+  }
 }

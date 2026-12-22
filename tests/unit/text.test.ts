@@ -28,12 +28,12 @@ describe('summaries and source markers', () => {
 
 describe('formatting', () => {
   it('formats dates by precision without time-zone drift', () => {
-    expect(formatDate('2026-01-01')).toBe('Jan. 1, 2026')
+    expect(formatDate('2026-01-01')).toBe('Jan 1, 2026')
     expect(formatDate('2026-03-15', 'month')).toBe('March 2026')
     expect(formatDate('2026-03-15', 'year')).toBe('2026')
-    expect(formatDateRange('2026-08-01', '2026-08-02')).toBe('Aug. 1–2, 2026')
-    expect(formatDateRange('2026-08-30', '2026-09-02')).toBe('Aug. 30 – Sept. 2, 2026')
-    expect(formatDateRange('2025-12-30', '2026-01-02')).toBe('Dec. 30, 2025 – Jan. 2, 2026')
+    expect(formatDateRange('2026-08-01', '2026-08-02')).toBe('Aug 1–2, 2026')
+    expect(formatDateRange('2026-08-30', '2026-09-02')).toBe('Aug 30 – Sept 2, 2026')
+    expect(formatDateRange('2025-12-30', '2026-01-02')).toBe('Dec 30, 2025 – Jan 2, 2026')
     expect(formatDateRange('2026-06-01', '2026-07-31', 'month')).toBe('June–July 2026')
     expect(formatDateRange('2026-06-01', '2026-06-30', 'month')).toBe('June 2026')
     expect(formatDateRange('2025-01-01', '2026-12-31', 'year')).toBe('2025–2026')
@@ -42,10 +42,10 @@ describe('formatting', () => {
     expect(isoTimestamp('2026-10-26 03:36:38.766+00')).toBe('2026-10-26T03:36:38.766Z')
   })
   it('dates timestamps on the US Eastern calendar, like "today"', () => {
-    // 01:30 UTC on Oct. 27 is still the evening of Oct. 26 in New York.
-    expect(formatTimestamp('2026-10-27 01:30:00+00')).toBe('Oct. 26, 2026')
-    expect(formatTimestamp('2026-10-27T15:00:00Z')).toBe('Oct. 27, 2026')
-    expect(formatTimestamp(new Date('2027-01-01T04:59:00Z'))).toBe('Dec. 31, 2026')
+    // 01:30 UTC on Oct 27 is still the evening of Oct 26 in New York.
+    expect(formatTimestamp('2026-10-27 01:30:00+00')).toBe('Oct 26, 2026')
+    expect(formatTimestamp('2026-10-27T15:00:00Z')).toBe('Oct 27, 2026')
+    expect(formatTimestamp(new Date('2027-01-01T04:59:00Z'))).toBe('Dec 31, 2026')
     expect(formatTimestamp(null)).toBe('')
   })
 })

@@ -1,4 +1,3 @@
-import { ChevronDown, Columns3 } from 'lucide-react'
 import Link from 'next/link'
 import { EXPORT_FIELDS } from '@/lib/dictionary'
 import { KEY_FIELDS } from '@/lib/explore-params'
@@ -51,29 +50,25 @@ export function ColumnsChooser({ filters, view }: { filters: Filters; view: View
   const keyHref = explorePath(filters, { ...view, view: 'table', fields: [...KEY_FIELDS], page: 1 })
   const usualHref = explorePath(filters, { ...view, fields: null, page: 1 })
   return (
-    <details className="no-print results-menu columns-menu relative">
-      <summary className="btn btn-secondary btn-sm list-none">
-        <Columns3 aria-hidden="true" />
-        Columns{view.fields ? ` (${view.fields.length})` : ''}
-        <ChevronDown aria-hidden="true" />
-      </summary>
-      <div className="glass-strong results-menu-sheet columns-sheet">
-        <p className="text-sm">The table’s columns, and every download’s. Column names and values are those of the data dictionary.</p>
-        <p className="mt-2 flex flex-wrap gap-2">
-          <Link href={keyHref} className="btn btn-secondary btn-sm" scroll={false}>
+    <details className="no-print tool-menu columns-menu">
+      <summary className="link link-sm">Columns{view.fields ? ` (${view.fields.length})` : ''}</summary>
+      <div className="menu-panel columns-sheet">
+        <p className="menu-note">The table’s columns, and every download’s. Column names and values are those of the data dictionary.</p>
+        <p className="menu-links">
+          <Link href={keyHref} className="link link-sm" scroll={false}>
             Key columns
           </Link>
-          <Link href={usualHref} className="btn btn-quiet btn-sm" scroll={false}>
-            Usual table, every column
+          <Link href={usualHref} className="link link-sm" scroll={false}>
+            Usual list, every column
           </Link>
         </p>
-        <form method="get" action="/incidents" className="mt-3">
+        <form method="get" action="/incidents">
           {carry.map(([k, v]) => (
             <input key={k} type="hidden" name={k} value={v} />
           ))}
           {grouped().map((g) => (
             <fieldset key={g.label} className="columns-group">
-              <legend className="label">{g.label}</legend>
+              <legend className="menu-group-title">{g.label}</legend>
               {g.columns.map((c) => (
                 <label key={c} className="columns-choice">
                   <input type="checkbox" name="fields" value={c} defaultChecked={chosen.has(c)} />
@@ -82,7 +77,7 @@ export function ColumnsChooser({ filters, view }: { filters: Filters; view: View
               ))}
             </fieldset>
           ))}
-          <button type="submit" className="btn btn-sm mt-3">
+          <button type="submit" className="pill pill-primary columns-apply">
             Show these columns
           </button>
         </form>

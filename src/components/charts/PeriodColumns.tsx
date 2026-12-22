@@ -2,7 +2,17 @@ import Link from 'next/link'
 import { formatNumber, plural } from '@/lib/format'
 import type { Grain } from '@/lib/grouping'
 import { ChartTips } from './ChartTips'
-import { columnTicks } from './MonthColumns'
+
+/** Up to four round ticks from zero that cover the maximum. */
+export function columnTicks(max: number): number[] {
+  if (max <= 0) return [0, 1]
+  const raw = max / 3
+  const mag = 10 ** Math.floor(Math.log10(raw))
+  const step = Math.max(1, [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag)
+  const ticks = [0]
+  while (ticks[ticks.length - 1]! < max) ticks.push(ticks[ticks.length - 1]! + step)
+  return ticks
+}
 
 export type PeriodBar = {
   key: string
@@ -96,11 +106,11 @@ export function PeriodColumns({
             return (
               <li key={b.key}>
                 {b.href ? (
-                  <Link href={b.href} prefetch={false} tabIndex={-1} className="col" {...tip}>
+                  <Link href={b.href} prefetch={false} tabIndex={-1} className="col-link" {...tip}>
                     {bar}
                   </Link>
                 ) : (
-                  <span className="col" {...tip}>
+                  <span className="col-link" {...tip}>
                     {bar}
                   </span>
                 )}

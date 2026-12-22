@@ -2,14 +2,15 @@ import type { DatePrecision } from '@/db/enums'
 import { stateByCode, stateByFips } from './states'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const MONTHS_SHORT = ['Jan.', 'Feb.', 'March', 'April', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.']
+// Newsroom abbreviations, without full stops, as the design sets them: "Dec 18, 2026", "Sept 3".
+const MONTHS_SHORT = ['Jan', 'Feb', 'March', 'April', 'May', 'June', 'July', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec']
 
 function parts(iso: string) {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
   return { y: y!, m: m!, d: d! }
 }
 
-/** "Oct. 26, 2026", "October 2026" or "2026", by precision. Dates are calendar dates: no time zone shift. */
+/** "Oct 26, 2026", "October 2026" or "2026", by precision. Dates are calendar dates: no time zone shift. */
 export function formatDate(iso: string | null | undefined, precision: DatePrecision = 'day', style: 'short' | 'long' = 'short'): string {
   if (!iso) return ''
   const { y, m, d } = parts(iso)
@@ -20,8 +21,8 @@ export function formatDate(iso: string | null | undefined, precision: DatePrecis
 }
 
 /**
- * A date range in newsroom style: "Aug. 1–2, 2026", "Aug. 30 – Sept. 2, 2026",
- * "Dec. 30, 2025 – Jan. 2, 2026", "June–July 2026", "2025–2026".
+ * A date range in newsroom style: "Aug 1–2, 2026", "Aug 30 – Sept 2, 2026",
+ * "Dec 30, 2025 – Jan 2, 2026", "June–July 2026", "2025–2026".
  */
 export function formatDateRange(start: string, end: string | null | undefined, precision: DatePrecision = 'day'): string {
   if (!end || end === start) return formatDate(start, precision)
@@ -45,7 +46,7 @@ export function isoTimestamp(ts: string | Date): string {
   return Number.isNaN(d.getTime()) ? ts : d.toISOString()
 }
 
-/** Timestamp to "Oct. 26, 2026": its US Eastern calendar date, the same calendar as todayIso. */
+/** Timestamp to "Oct 26, 2026": its US Eastern calendar date, the same calendar as todayIso. */
 export function formatTimestamp(ts: string | Date | null | undefined): string {
   if (!ts) return ''
   const iso = isoTimestamp(ts)

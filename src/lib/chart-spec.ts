@@ -31,7 +31,7 @@ export function chartNotes(m: ChartModel, range: Pivot['range']): string[] {
   return notes
 }
 
-/** "Source: The Record: … https://…/incidents?… Accessed Dec. 22, 2026. Data: CC BY 4.0." */
+/** "Source: The Record: … https://…/incidents?… Accessed Dec 22, 2026. Data: CC BY 4.0." */
 export function sourceLine(url: string, today: string): string {
   return `Source: ${SITE.fullName}, ${url}. Accessed ${formatDate(today)}. Data: ${SITE.dataLicense.name}.`
 }

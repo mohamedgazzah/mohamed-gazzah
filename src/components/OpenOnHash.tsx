@@ -3,21 +3,30 @@
 import { useEffect } from 'react'
 
 /**
- * Opens the <details> with this id when a link points at it, or when the
- * page is opened at its address, so "Cite this record" lands on the formats
+ * Opens the <details> with this id when a link points at it, or at anything
+ * inside it whose id starts with `prefix`, or when the page is opened at such
+ * an address, so "Cite this record" or a field's link lands on the open text
  * rather than on a closed box.
  */
-export function OpenOnHash({ id }: { id: string }) {
+export function OpenOnHash({ id, prefix }: { id: string; prefix?: string }) {
   useEffect(() => {
-    const open = () => {
+    const wanted = (hash: string) => hash === `#${id}` || (!!prefix && hash.startsWith(`#${prefix}`))
+    const open = (hash: string) => {
       const el = document.getElementById(id)
-      if (el instanceof HTMLDetailsElement) el.open = true
+      if (!(el instanceof HTMLDetailsElement)) return
+      const target = hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null
+      if (hash === `#${id}` || (target && el.contains(target))) {
+        el.open = true
+        if (target && target !== el) requestAnimationFrame(() => target.scrollIntoView({ block: 'start' }))
+      }
     }
     const onHash = () => {
-      if (location.hash === `#${id}`) open()
+      if (wanted(location.hash)) open(location.hash)
     }
     const onClick = (e: MouseEvent) => {
-      if ((e.target as Element | null)?.closest?.(`a[href="#${id}"]`)) open()
+      const a = (e.target as Element | null)?.closest?.('a[href^="#"]')
+      const hash = a?.getAttribute('href') ?? ''
+      if (wanted(hash)) open(hash)
     }
     onHash()
     window.addEventListener('hashchange', onHash)
@@ -26,6 +35,6 @@ export function OpenOnHash({ id }: { id: string }) {
       window.removeEventListener('hashchange', onHash)
       document.removeEventListener('click', onClick)
     }
-  }, [id])
+  }, [id, prefix])
   return null
 }

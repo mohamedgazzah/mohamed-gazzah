@@ -94,24 +94,25 @@ mobile emulation, production build on localhost):
 
 | Page | Performance | Accessibility | Best practices | SEO |
 | --- | --- | --- | --- | --- |
-| Home `/` (map and charts) | 96 | 100 | 100 | 100 |
-| Explore `/incidents` (map and list) | 96 | 100 | 100 | 100 |
-| Incident `/incidents/DEMO-2026-0002…` | 96 | 100 | 100 | 66* |
+| Home `/` (map in diamonds, latest records) | 96 | 100 | 100 | 100 |
+| Explore `/incidents` (filters and list) | 96 | 100 | 100 | 100 |
+| Incident `/incidents/DEMO-2026-0002…` | 99 | 100 | 100 | 66* |
 
 \* Demo records are deliberately `noindex`; real records are indexable.
 
-Measured on the final build of the third design-critique round (`npm run test:lighthouse`,
-which serves the e2e build on port 3400; nothing else may listen there, or Lighthouse
-measures that server instead). Each page is measured in a fresh browser, as the
-Lighthouse CLI does: when one browser measured all three in turn, a one-second task
+Measured on the build of the owner's redesign, December 22, 2026 (the third
+design-critique round had scored 96, 96 and 96 for performance, with the same other
+scores), with `npm run test:lighthouse` (which serves the e2e build on port 3400;
+nothing else may listen there, or Lighthouse measures that server instead). Each page
+is measured in a fresh browser, as the Lighthouse CLI does: when one browser measured all three in turn, a one-second task
 left over from the previous page sometimes landed in the incident page's trace and cost
 it up to 20 points. Performance still moves by a few points from run to run.
 
-The site is set in one variable family, Instrument Sans (30 KB for the Latin file, weights
-400–700, preloaded with a metric-matched fallback so text does not jump); the italic is
-fetched only by pages that show italics. Icons are lucide-react SVGs drawn on the server,
-so they add no client JavaScript, and arrows are drawn rather than typed, since the Latin
-file lacks ↑ and ↓ (see `src/fonts/README.md`).
+The site is set in one variable family, DM Sans (61 KB for the Latin file, with the
+optical-size axis; the site uses weights 400 and 500), preloaded with a metric-matched
+fallback so text does not jump; the italic is fetched only by pages that show italics.
+The diamonds, the map and the menu mark are inline SVG and the few icons are lucide-react
+SVGs drawn on the server, so none of them adds client JavaScript (see `src/fonts/README.md`).
 
 **7. axe-core reports zero serious accessibility violations. Full keyboard
 navigation works on Explore and the Report form.** **Pass.**
