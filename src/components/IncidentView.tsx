@@ -185,8 +185,8 @@ export function IncidentView({
         </section>
         {data.autoPublished ? (
           <p className="record-flag" role="note">
-            {AUTO_PUBLISHED_LABEL} The news scan published it from the article it cites, which an AI model judged to meet the inclusion criteria. It
-            names no one. <Link href="/methodology#news-records">How these records are made</Link>
+            {AUTO_PUBLISHED_LABEL} The news scan published it from the {data.sources.length > 1 ? 'news reports it cites' : 'article it cites'}, which an AI
+            model judged to meet the inclusion criteria. It names no one. <Link href="/methodology#news-records">How these records are made</Link>
           </p>
         ) : null}
         {data.isDemo ? (

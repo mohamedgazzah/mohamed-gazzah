@@ -19,10 +19,11 @@ import { todayIso } from '@/lib/format'
 import * as wf from '@/server/admin/incidents'
 import { listUsers, updateUser } from '@/server/admin/users'
 import { archivePending } from '@/server/jobs/archive'
-import type { ScanClient } from '@/server/jobs/news/assess'
+import { MATCH_PROMPT, type SameIncident, type ScanClient } from '@/server/jobs/news/assess'
 import { buildAutoRecord } from '@/server/jobs/news/autopublish'
 import { runNewsScan } from '@/server/jobs/news/scan'
 import { getIncident, searchIncidents } from '@/server/public/incidents'
+import { NOT_STATED } from '../fixtures/news'
 import { CHECKLIST_ALL, asApp, asOwner, completeDraft, rejectionCode, team } from './helpers'
 
 let t: Awaited<ReturnType<typeof team>>
@@ -31,9 +32,12 @@ let run = ''
 let world: { key: string; title: string; reading: NewsAssessment }[] = []
 /** Which search lists them: GDELT (the default) or Bing News. */
 let via: 'gdelt' | 'bing' = 'gdelt'
+/** What the stand-in model answers when asked whether an article reports a record already here. */
+let sameIncident: SameIncident = { same_incident_as: 'none', confidence: 'low', reason: 'Different incidents.', supported_sentences: [], new_information: false }
 
 /** A reading that passes every check, for a mosque in a town of its own (Vermont), so no other test's records look like duplicates. */
 const publishable = (town: string, date: string, over: Partial<NewsAssessment> = {}): NewsAssessment => ({
+  ...NOT_STATED,
   relevance: 'new_incident',
   confidence: 'high',
   reason: 'A mosque was spray-painted with an anti-Muslim slur.',
@@ -91,10 +95,12 @@ function model(): ScanClient {
   return {
     beta: {
       messages: {
-        parse: (async (params: { messages: { content: string }[] }) => {
+        parse: (async (params: { system: { text: string }[]; messages: { content: string }[] }) => {
+          const usage = { input_tokens: 100, output_tokens: 80, cache_read_input_tokens: 900, cache_creation_input_tokens: 0 }
+          if (params.system[0]!.text === MATCH_PROMPT) return { stop_reason: 'end_turn', parsed_output: sameIncident, model: 'claude-opus-5-5', usage }
           const headline = /Headline: (.*)/.exec(params.messages[0]!.content)![1]!
           const w = world.find((x) => x.title === headline)!
-          return { stop_reason: 'end_turn', parsed_output: w.reading, model: 'claude-opus-5-5', usage: { input_tokens: 100, output_tokens: 80, cache_read_input_tokens: 900, cache_creation_input_tokens: 0 } }
+          return { stop_reason: 'end_turn', parsed_output: w.reading, model: 'claude-opus-5-5', usage }
         }) as unknown as ScanClient['beta']['messages']['parse'],
       },
     },
@@ -146,6 +152,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   world = []
   via = 'gdelt'
+  sameIncident = { same_incident_as: 'none', confidence: 'low', reason: 'Different incidents.', supported_sentences: [], new_information: false }
   // Each test reads only its own articles.
   await adminDb().update(newsCandidates).set({ status: 'skipped' }).where(inArray(newsCandidates.status, ['pending', 'working']))
 })
@@ -276,10 +283,18 @@ describe('publishing from news reports', () => {
   })
 
   it('stops at the daily cap, counted over the last 24 hours', async () => {
+    // As the scan counts them: its publications in the last 24 hours, leaving out a backfill's (tests/db/news-coverage.test.ts).
     const [done] = await adminDb()
       .select({ n: sql<number>`count(*)::int` })
       .from(publications)
-      .where(and(eq(publications.actorId, NEWS_SCAN_ACTOR_ID), sql`${publications.createdAt} > now() - interval '24 hours'`))
+      .where(
+        and(
+          eq(publications.actorId, NEWS_SCAN_ACTOR_ID),
+          eq(publications.action, 'published'),
+          sql`${publications.createdAt} > now() - interval '24 hours'`,
+          sql`NOT EXISTS (SELECT 1 FROM record.incidents i JOIN record.news_candidates c ON c.lead_id = i.lead_id WHERE i.id = ${publications.incidentId} AND c.backfill_id IS NOT NULL)`,
+        ),
+      )
     run = `auto${randomUUID().slice(0, 8)}`
     world = [
       { key: 'first', title: `Mosque spray-painted with slur ${run}`, reading: publishable(town(), '2026-04-01') },

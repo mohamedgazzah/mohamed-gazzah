@@ -159,7 +159,9 @@ changed. The audit log, reviews, change log and publications are append-only.
   validation, sources with link auto-fill, legal events, statements, cases,
   live preview of the public page, summary checks and a side-by-side
   duplicate finder; review queue with the checklist; publish, unpublish,
-  exclude; leads inbox with triage, pre-filled from the morning scan's reading;
+  exclude; leads inbox where each article the morning scan read is put to the
+  editor as the complete record built from it (or the record it adds to), to
+  approve or reject, with leads the scan closed by itself listed apart;
   the scan log (every article read, including skipped ones, with tokens and
   cost); corrections queue with SLA timers; cases; permanent audit log; user
   management.

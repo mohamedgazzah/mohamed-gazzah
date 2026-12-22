@@ -6,10 +6,30 @@
  * `summary` and `reason` are for editors only. `public_title` and
  * `public_summary` are written to be published as they are, naming no one,
  * for the few readings the scan may publish itself (NEWS_AUTOPUBLISH=on);
- * `person_names` lets it check that they really name no one.
+ * `person_names` lets it check that they really name no one. The rest is
+ * every field of a record the article can state (DECISIONS.md, item 94), so a
+ * reviewer reads and checks rather than types.
+ *
+ * Structured outputs on Claude 5.5 and earlier models allow at most 16
+ * properties with a union type (a nullable field is one) and 24 optional
+ * ones across a request (docs: structured outputs, schema complexity limits).
+ * This schema has no optional properties, and nullable ones only where "not
+ * stated" cannot be said otherwise; tests/unit/news-coverage.test.ts counts them.
  */
 import { z } from 'zod'
-import { BIAS_INDICATORS, DATE_PRECISIONS, INCIDENT_TYPES, LEGAL_STATUSES, SEVERITIES, TARGET_TYPES, YES_NO_UNKNOWN } from '@/db/enums'
+import {
+  BIAS_INDICATORS,
+  DATE_PRECISIONS,
+  INCIDENT_TYPES,
+  LEGAL_EVENT_TYPES,
+  LEGAL_STATUSES,
+  PERPETRATOR_TYPES,
+  SEVERITIES,
+  STATEMENT_TYPES,
+  TARGET_ATTRIBUTES,
+  TARGET_TYPES,
+  YES_NO_UNKNOWN,
+} from '@/db/enums'
 import { US_STATES } from './states'
 
 export const RELEVANCES = ['new_incident', 'case_update', 'not_relevant'] as const
@@ -23,7 +43,33 @@ export const RELEVANCE_LABELS: Record<Relevance, string> = {
 export const CONFIDENCES = ['high', 'medium', 'low'] as const
 export type Confidence = (typeof CONFIDENCES)[number]
 
+/** What authorities say about an anti-Muslim motive, as the article reports it. */
+export const OFFICIAL_FINDINGS = ['hate_crime', 'not_hate_crime', 'under_review', 'no_statement'] as const
+export type OfficialFinding = (typeof OFFICIAL_FINDINGS)[number]
+export const OFFICIAL_FINDING_LABELS: Record<OfficialFinding, string> = {
+  hate_crime: 'Authorities say it was a hate crime or bias-motivated',
+  not_hate_crime: 'Authorities say it was not a hate crime',
+  under_review: 'Authorities are reviewing whether it was a hate crime',
+  no_statement: 'No statement from authorities on a motive',
+}
+
 const stateCodes = US_STATES.map((s) => s.code) as [string, ...string[]]
+
+const LegalStepSchema = z.object({
+  event_type: z.enum(LEGAL_EVENT_TYPES),
+  date: z.string().describe('YYYY-MM-DD, as the article states it or as it follows from the article’s own date.'),
+  description: z.string().describe('One neutral sentence: what happened at this step, naming no one.'),
+})
+
+const StatementSchema = z.object({
+  speaker: z.string().describe('Who said it, as the article names them (a person or an organization).'),
+  speaker_role: z.string().describe('Their role, for example "police chief" or "spokesperson"; "" if not stated.'),
+  organization: z.string().describe('The organization they speak for; "" if none.'),
+  statement_type: z.enum(STATEMENT_TYPES).describe('official: police, prosecutors or public officials; defense: the accused or their lawyer; community: community members or organizations.'),
+  date: z.string().describe('YYYY-MM-DD when it was said, if the article says or it follows from its date; "" otherwise.'),
+  quote: z.string().describe('Their exact words from the article, 25 words at most; "" if the article only paraphrases.'),
+  paraphrase: z.string().describe('What they said, in a neutral sentence; "" if the quote says it all.'),
+})
 
 export const NewsAssessmentSchema = z.object({
   relevance: z
@@ -31,23 +77,42 @@ export const NewsAssessmentSchema = z.object({
     .describe('new_incident: reports an incident that meets the criteria. case_update: a new development (arrest, charge, plea, verdict, sentence) in one. not_relevant: anything else.'),
   confidence: z.enum(CONFIDENCES).describe('How sure you are of the relevance, from what the article states.'),
   reason: z.string().describe('One or two plain sentences for the editors: which criterion is met or missed, citing the article.'),
+  outside_us: z.boolean().describe('True only when the article says the incident took place outside the United States and its territories.'),
+  roundup: z
+    .boolean()
+    .describe('True when the article is a roundup, digest, newsletter or list of headlines covering several separate stories, rather than a report of one incident or case.'),
   incident_date: z.string().nullable().describe('When the incident happened (not when the article was published), as YYYY-MM-DD; null if the article does not say.'),
+  incident_end_date: z.string().nullable().describe('For an incident over several days, the last day, as YYYY-MM-DD; null for one day or if not stated.'),
   date_precision: z.enum(DATE_PRECISIONS).nullable().describe('day, month (use the 1st) or year (use January 1); null with no date.'),
   city: z.string().nullable().describe('City or town where it happened, as written; null if not stated.'),
+  county: z.string().nullable().describe('County or parish where it happened, as the article names it; null if not stated.'),
   state_code: z.enum(stateCodes).nullable().describe('Two-letter USPS code of the state or territory; null if not stated or outside the US.'),
   incident_types: z.array(z.enum(INCIDENT_TYPES)).describe('Every incident type the article describes, by code; empty if not relevant.'),
   target_type: z.enum(TARGET_TYPES).nullable(),
+  target_attributes: z.array(z.enum(TARGET_ATTRIBUTES)).describe('Attributes of the person targeted that the article states, by code; empty if none.'),
   bias_indicators: z.array(z.enum(BIAS_INDICATORS)).describe('Anti-Muslim elements the article itself reports.'),
   severity: z
     .literal([...SEVERITIES])
     .nullable()
     .describe('The most serious harm the article reports, by severity code; null if not relevant or not stated.'),
+  deaths: z.number().int().nullable().describe('People killed, if the article gives a number; null if it does not say.'),
+  injuries: z.number().int().nullable().describe('People injured, if the article gives a number; null if it does not say.'),
+  property_damage: z.enum(YES_NO_UNKNOWN).describe('yes if the article reports damage to property, no if it says there was none, else unknown.'),
+  perpetrator_type: z.enum(PERPETRATOR_TYPES).describe('Who the article says did it, by code; unknown if it does not say.'),
+  perpetrator_count: z.number().int().nullable().describe('How many people the article says took part; null if it does not say.'),
+  charged_names: z
+    .array(z.string())
+    .describe('People the article says were charged, or convicted, as written; empty if no one has been charged. Never published unless an editor adds them after review.'),
+  agencies_involved: z.array(z.string()).describe('Agencies investigating or prosecuting, as the article names them (for example "Plano Police Department", "FBI"); empty if none.'),
+  official_finding: z.enum(OFFICIAL_FINDINGS).describe('What authorities say about an anti-Muslim or bias motive, as the article reports it.'),
   legal_status: z.enum(LEGAL_STATUSES).nullable().describe('The furthest legal step the article reports; null if none.'),
   legal_status_date: z
     .string()
     .nullable()
     .describe('When that legal step happened, as YYYY-MM-DD, if the article states it or it follows from the article’s own date (for example "arrested Tuesday"); null otherwise or with no legal step.'),
+  legal_steps: z.array(LegalStepSchema).describe('Every legal step the article reports with a date, oldest first: report to police, investigation, arrest, charge, court dates, outcome.'),
   hate_crime_charged: z.enum(YES_NO_UNKNOWN),
+  statements: z.array(StatementSchema).describe('Up to three statements the article reports from officials, the accused or their lawyers, or community members or organizations.'),
   summary: z
     .string()
     .describe('For the editors: a neutral one- or two-sentence summary. Say "alleged" for anyone not convicted. Do not name victims, witnesses or uncharged people.'),
@@ -64,14 +129,67 @@ export const NewsAssessmentSchema = z.object({
 
 export type NewsAssessment = z.infer<typeof NewsAssessmentSchema>
 
-/** Fields added for publishing from news reports; readings stored before then lack them. */
-type LaterFields = 'severity' | 'legal_status_date' | 'person_names' | 'public_title' | 'public_summary'
+/** Fields added after the first readings were stored; readings stored before then lack them. */
+type LaterFields =
+  | 'severity'
+  | 'legal_status_date'
+  | 'person_names'
+  | 'public_title'
+  | 'public_summary'
+  | 'outside_us'
+  | 'roundup'
+  | 'incident_end_date'
+  | 'county'
+  | 'target_attributes'
+  | 'deaths'
+  | 'injuries'
+  | 'property_damage'
+  | 'perpetrator_type'
+  | 'perpetrator_count'
+  | 'charged_names'
+  | 'agencies_involved'
+  | 'official_finding'
+  | 'legal_steps'
+  | 'statements'
+
+/**
+ * The scan's comparison of an article with records already on the site
+ * (src/server/jobs/news/coverage.ts): which record it reports, if any, and
+ * what came of it.
+ */
+export type StoredMatch = {
+  /** The records compared: the possible duplicates in the same place and week. */
+  candidates: string[]
+  /** The record the model judged the article to report; null for none. */
+  incident_id: string | null
+  confidence: Confidence
+  reason: string
+  /** Sentences of that record's summary (1 = first) the article also reports. */
+  supported_sentences: number[]
+  /** The article reports something the record does not (a later legal step, an official finding). */
+  new_information: boolean
+  /** attached: added as a source; update: an update lead for the editors; none: no clear match. */
+  outcome: 'attached' | 'update' | 'none'
+  /** Why it was not added to the record by itself, when it was not. */
+  why?: string
+}
+
+/** The article as its page gives it, for a complete source: outlet, headline, date, byline, and the news agency for a wire story. */
+export type ArticleDetails = {
+  outlet: string | null
+  title: string | null
+  published_date: string | null
+  author: string | null
+  wire: string | null
+}
 
 /** What is stored with an article once read. */
 export type StoredAssessment = Omit<NewsAssessment, LaterFields> &
   Partial<Pick<NewsAssessment, LaterFields>> & {
     /** Records in the same place within a week of the reported date: possible duplicates. */
     possible_duplicates: string[]
+    match?: StoredMatch | null
+    article?: ArticleDetails | null
   }
 
 export type NewsUsage = {
@@ -79,4 +197,55 @@ export type NewsUsage = {
   output_tokens: number
   cache_read_input_tokens: number
   cache_creation_input_tokens: number
+}
+
+// ---------------------------------------------------------------------------
+// Closing readings without an editor (DECISIONS.md, item 95)
+// ---------------------------------------------------------------------------
+
+/**
+ * How a lead the scan closed by itself begins its triage reason. Leads closed
+ * by hand in production on December 22, 2026 used the same words, so the
+ * inbox recognizes both: status out_of_scope, triaged by the news scan's
+ * account, and a reason starting with this.
+ */
+export const AUTO_CLOSED_REASON_PREFIX = 'Closed automatically by the news scan: '
+
+export type AutoCloseReason = 'not_relevant' | 'outside_us' | 'roundup'
+
+const OUTSIDE_US = /\boutside (?:of )?the (?:United States|U\.S\.?|US)(?![a-z])/i
+
+/**
+ * Why a reading is closed without reaching the editors, or null when it goes
+ * to them: judged not relevant (at any confidence), a roundup of headlines,
+ * or an incident outside the United States (no state, and the model says it
+ * happened abroad, so a US article that names no state is not closed).
+ * Readings stored before the scan asked about the last two are read by their
+ * reason (`legacy`, for the one-time cleanup of the inbox).
+ */
+export function autoCloseReason(a: Pick<StoredAssessment, 'relevance' | 'state_code' | 'reason' | 'outside_us' | 'roundup'>, opts: { legacy?: boolean } = {}): AutoCloseReason | null {
+  if (a.roundup === true) return 'roundup'
+  if (!a.state_code && (a.outside_us === true || (opts.legacy && a.outside_us === undefined && OUTSIDE_US.test(a.reason ?? '')))) return 'outside_us'
+  if (a.relevance === 'not_relevant') return 'not_relevant'
+  return null
+}
+
+const CLOSE_WHY: Record<AutoCloseReason, string> = {
+  not_relevant: '',
+  outside_us: 'The incident took place outside the United States. ',
+  roundup: 'A roundup of several stories, not a report of one incident; each is read on its own. ',
+}
+
+/** The triage reason of a lead closed automatically: the prefix, why, and the model's own reason. */
+export function autoClosedTriageReason(why: AutoCloseReason, modelReason: string | null | undefined): string {
+  const reason = modelReason?.trim() || 'Judged outside the inclusion criteria.'
+  return `${AUTO_CLOSED_REASON_PREFIX}${CLOSE_WHY[why]}${reason}`.slice(0, 2000)
+}
+
+/**
+ * A lead the scan closed by itself (or that was closed by hand the same way):
+ * out of scope, or a duplicate of a record already here that it could add nothing to.
+ */
+export function isAutoClosedLead(lead: { status: string; triagedBy: string | null; triageReason: string | null }, newsScanActorId: string): boolean {
+  return (lead.status === 'out_of_scope' || lead.status === 'duplicate') && lead.triagedBy === newsScanActorId && !!lead.triageReason?.startsWith(AUTO_CLOSED_REASON_PREFIX)
 }

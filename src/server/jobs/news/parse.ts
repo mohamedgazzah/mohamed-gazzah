@@ -1,8 +1,9 @@
 /**
  * Parsing for the news scan: feed formats (RSS 2.0, Atom, Bing News RSS,
- * GDELT's article list), article pages, and the normal forms used to
- * recognize an article seen before. No dependencies and no network, so it is
- * all unit-tested.
+ * GDELT's article list), article pages and their details (outlet, headline,
+ * date, byline), and the normal forms used to recognize an article seen
+ * before. No dependencies and no network, so it is all unit-tested. Bluesky's
+ * author feeds are parsed in ./bluesky.ts.
  */
 
 export type RawItem = { url: string; headline: string; outlet: string | null; publishedAt: string | null; snippet: string | null }
@@ -162,6 +163,107 @@ export function articleText(html: string, max = 8_000): string {
     text = meta ? squash(decodeEntities(meta[1]!)) : ''
   }
   return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+export type ArticleMeta = {
+  /** The publication's name (og:site_name, or the JSON-LD publisher). */
+  siteName: string | null
+  /** The headline as the page gives it (og:title, or the JSON-LD headline). */
+  title: string | null
+  /** When it was published, as an ISO timestamp (article:published_time, or the JSON-LD datePublished). */
+  publishedAt: string | null
+  /** The day it was published as the page writes it (in the publisher's own time zone), YYYY-MM-DD. */
+  publishedDate: string | null
+  /** The byline (meta author, or the JSON-LD author), used to recognize a wire story. */
+  author: string | null
+}
+
+/** Every <meta> tag's attributes, names in lower case, values decoded. */
+function metaTags(html: string): Record<string, string>[] {
+  const tags: Record<string, string>[] = []
+  for (const m of html.matchAll(/<meta\b([^>]*)>/gi)) {
+    const attrs: Record<string, string> = {}
+    for (const a of m[1]!.matchAll(/([a-zA-Z_:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) attrs[a[1]!.toLowerCase()] = decodeEntities(a[2] ?? a[3] ?? a[4] ?? '')
+    tags.push(attrs)
+  }
+  return tags
+}
+
+/** The content of the first meta tag whose property, name or itemprop is one of `names` (lower case). */
+function metaContent(tags: Record<string, string>[], names: readonly string[]): string | null {
+  for (const name of names) {
+    const tag = tags.find((t) => [t.property, t.name, t.itemprop].some((k) => k?.toLowerCase() === name))
+    const v = tag?.content ? squash(tag.content) : ''
+    if (v) return v
+  }
+  return null
+}
+
+type JsonLd = Record<string, unknown>
+
+/** The JSON-LD objects of a page that describe an article, flattened out of @graph and arrays. */
+function jsonLdArticles(html: string): JsonLd[] {
+  const out: JsonLd[] = []
+  const visit = (v: unknown) => {
+    if (Array.isArray(v)) return v.forEach(visit)
+    if (!v || typeof v !== 'object') return
+    const o = v as JsonLd
+    if (Array.isArray(o['@graph'])) (o['@graph'] as unknown[]).forEach(visit)
+    const type = o['@type']
+    const types = (Array.isArray(type) ? type : [type]).filter((t): t is string => typeof t === 'string')
+    if (types.some((t) => /Article|Posting|Report/i.test(t))) out.push(o)
+  }
+  for (const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      visit(JSON.parse(m[1]!.trim()))
+    } catch {
+      // Malformed JSON-LD is common; the meta tags still count.
+    }
+  }
+  return out
+}
+
+const nameOf = (v: unknown): string | null => {
+  if (typeof v === 'string') return squash(decodeEntities(v)) || null
+  if (Array.isArray(v)) return v.map(nameOf).filter(Boolean).join(', ') || null
+  if (v && typeof v === 'object' && typeof (v as JsonLd).name === 'string') return squash(decodeEntities((v as JsonLd).name as string)) || null
+  return null
+}
+
+/** The details of an article page that a source needs, from its meta tags and JSON-LD. */
+export function articleMeta(html: string): ArticleMeta {
+  const head = html.slice(0, 300_000)
+  const tags = metaTags(head)
+  const ld = jsonLdArticles(head)[0]
+  const published =
+    metaContent(tags, ['article:published_time', 'og:published_time', 'datepublished', 'pubdate', 'publishdate', 'parsely-pub-date', 'sailthru.date', 'dc.date', 'date']) ??
+    (typeof ld?.datePublished === 'string' ? ld.datePublished : null)
+  const publishedAt = toIso(published)
+  return {
+    siteName: metaContent(tags, ['og:site_name', 'application-name']) ?? nameOf(ld?.publisher),
+    title: metaContent(tags, ['og:title', 'twitter:title']) ?? (typeof ld?.headline === 'string' ? squash(decodeEntities(ld.headline)) || null : null),
+    publishedAt,
+    publishedDate: publishedAt ? (/^(\d{4}-\d{2}-\d{2})/.exec(published!.trim())?.[1] ?? publishedAt.slice(0, 10)) : null,
+    author: metaContent(tags, ['author', 'byl', 'article:author']) ?? nameOf(ld?.author),
+  }
+}
+
+/** A post on Bluesky's own site (bsky.app), which the scan never asks for: its text comes from Bluesky's API. */
+export function isBlueskyPostUrl(url: string): boolean {
+  try {
+    return new URL(url).hostname === 'bsky.app'
+  } catch {
+    return false
+  }
+}
+
+// Without a model: a lead only when the headline or snippet names both a
+// Muslim target and an incident. Coarse on purpose; editors triage the rest.
+// Also the filter for Bluesky posts before any is read (./bluesky.ts).
+const MUSLIM_TERMS = /\b(muslims?|islam\w*|mosques?|masjids?|hijabs?|qurans?|korans?|cair)\b/i
+const INCIDENT_TERMS = /\b(attack\w*|assault\w*|threat\w*|vandal\w*|arson\w*|fires?|hate crimes?|harass\w*|slurs?|graffiti|desecrat\w*|arrest\w*|charged|indicted|convicted|sentenced)\b/i
+export function keywordMatch(text: string): boolean {
+  return MUSLIM_TERMS.test(text) && INCIDENT_TERMS.test(text)
 }
 
 /** Google News links redirect through Google with scripts, so their pages cannot be read directly. */

@@ -74,6 +74,17 @@ describe('source archiving', () => {
     expect(src?.archiveAttempts).toBe(6)
   })
 
+  it('answers by its deadline: sources it has no time for wait for the next run, their tries not counted', async () => {
+    const t = await team()
+    const { newSourceIds } = await wf.saveIncident(t.author, completeDraft(), 'x')
+    calls = []
+    const result = await archivePending({ ids: newSourceIds, deadline: Date.now() + 1_000 })
+    expect(result).toMatchObject({ checked: 1, archived: 0, deferred: 1 })
+    expect(calls).toEqual([])
+    const [src] = await adminDb().select().from(sources).where(eq(sources.id, newSourceIds[0]!))
+    expect(src).toMatchObject({ archiveStatus: 'pending', archiveAttempts: 0 })
+  })
+
   it('the scheduled job picks up pending sources without being told which', async () => {
     const t = await team()
     const { newSourceIds } = await wf.saveIncident(t.author, completeDraft(), 'x')
