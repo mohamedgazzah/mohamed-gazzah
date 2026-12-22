@@ -212,8 +212,8 @@ export default async function DataPage() {
               Download
             </h2>
             <ul className="download-list">
-              {/* Drawn as "Matches the counts on this site": Explore's counts also include single-source reports. */}
-              <Row name="Verified records" desc="Matches the counts on the home page.">
+              {/* V2 and V3 only; the home page and Explore count all three levels, each labelled. */}
+              <Row name="Verified records" desc="Independently reported or confirmed by authorities (V2 and V3).">
                 <a href="/incidents/download?v=2,3" className="pill pill-primary" download aria-label="Download CSV of the verified records">
                   Download CSV
                 </a>

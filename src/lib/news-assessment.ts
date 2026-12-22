@@ -23,12 +23,14 @@ import {
   INCIDENT_TYPES,
   LEGAL_EVENT_TYPES,
   LEGAL_STATUSES,
+  OFFICIAL_FINDINGS,
   PERPETRATOR_TYPES,
   SEVERITIES,
   STATEMENT_TYPES,
   TARGET_ATTRIBUTES,
   TARGET_TYPES,
   YES_NO_UNKNOWN,
+  type OfficialFinding,
 } from '@/db/enums'
 import { US_STATES } from './states'
 
@@ -43,13 +45,13 @@ export const RELEVANCE_LABELS: Record<Relevance, string> = {
 export const CONFIDENCES = ['high', 'medium', 'low'] as const
 export type Confidence = (typeof CONFIDENCES)[number]
 
-/** What authorities say about an anti-Muslim motive, as the article reports it. */
-export const OFFICIAL_FINDINGS = ['hate_crime', 'not_hate_crime', 'under_review', 'no_statement'] as const
-export type OfficialFinding = (typeof OFFICIAL_FINDINGS)[number]
+/** What authorities say about an anti-Muslim motive, as the article reports it: the record's official bias finding (src/db/enums.ts). */
+export { OFFICIAL_FINDINGS, type OfficialFinding }
+/** The finding as the editors read it on a lead. */
 export const OFFICIAL_FINDING_LABELS: Record<OfficialFinding, string> = {
   hate_crime: 'Authorities say it was a hate crime or bias-motivated',
   not_hate_crime: 'Authorities say it was not a hate crime',
-  under_review: 'Authorities are reviewing whether it was a hate crime',
+  under_review: 'Authorities are reviewing whether it was a hate crime, or investigating it as one',
   no_statement: 'No statement from authorities on a motive',
 }
 
@@ -59,6 +61,7 @@ const LegalStepSchema = z.object({
   event_type: z.enum(LEGAL_EVENT_TYPES),
   date: z.string().describe('YYYY-MM-DD, as the article states it or as it follows from the article’s own date.'),
   description: z.string().describe('One neutral sentence: what happened at this step, naming no one.'),
+  agency: z.string().describe('The agency that took this step or made this statement, as the article names it (for example "Plano Police Department"); "" if it does not say. An agency, never a person.'),
 })
 
 const StatementSchema = z.object({
@@ -103,14 +106,20 @@ export const NewsAssessmentSchema = z.object({
   charged_names: z
     .array(z.string())
     .describe('People the article says were charged, or convicted, as written; empty if no one has been charged. Never published unless an editor adds them after review.'),
-  agencies_involved: z.array(z.string()).describe('Agencies investigating or prosecuting, as the article names them (for example "Plano Police Department", "FBI"); empty if none.'),
-  official_finding: z.enum(OFFICIAL_FINDINGS).describe('What authorities say about an anti-Muslim or bias motive, as the article reports it.'),
+  agencies_involved: z
+    .array(z.string())
+    .describe('Every agency investigating or prosecuting, as the article names them (for example "Plano Police Department", "FBI"); empty if none. Agencies, never people.'),
+  official_finding: z
+    .enum(OFFICIAL_FINDINGS)
+    .describe('What authorities say about an anti-Muslim or bias motive, as the article reports it; the latest statement if there are several. Also list each dated statement in legal_steps.'),
   legal_status: z.enum(LEGAL_STATUSES).nullable().describe('The furthest legal step the article reports; null if none.'),
   legal_status_date: z
     .string()
     .nullable()
     .describe('When that legal step happened, as YYYY-MM-DD, if the article states it or it follows from the article’s own date (for example "arrested Tuesday"); null otherwise or with no legal step.'),
-  legal_steps: z.array(LegalStepSchema).describe('Every legal step the article reports with a date, oldest first: report to police, investigation, arrest, charge, court dates, outcome.'),
+  legal_steps: z
+    .array(LegalStepSchema)
+    .describe('Every legal step the article reports with a date, oldest first: report to police, investigation, an official finding on motive, arrest, charge, court dates, outcome.'),
   hate_crime_charged: z.enum(YES_NO_UNKNOWN),
   statements: z.array(StatementSchema).describe('Up to three statements the article reports from officials, the accused or their lawyers, or community members or organizations.'),
   summary: z
@@ -197,9 +206,13 @@ export type ArticleDetails = {
   found_via?: string | null
 }
 
+type LegalStep = NewsAssessment['legal_steps'][number]
+
 /** What is stored with an article once read. */
 export type StoredAssessment = Omit<NewsAssessment, LaterFields> &
-  Partial<Pick<NewsAssessment, LaterFields>> & {
+  Partial<Pick<NewsAssessment, Exclude<LaterFields, 'legal_steps'>>> & {
+    /** Steps read before each step's agency was asked for have none (DECISIONS.md, item 97). */
+    legal_steps?: (Omit<LegalStep, 'agency'> & { agency?: string })[]
     /** Records in the same place within a week of the reported date: possible duplicates. */
     possible_duplicates: string[]
     /** Open incident groups (their leads) in the same place within a week: possible duplicates not yet records. */

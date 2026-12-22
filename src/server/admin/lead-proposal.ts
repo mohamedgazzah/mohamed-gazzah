@@ -7,8 +7,9 @@
  *    records it publishes (buildAutoRecord() in src/server/jobs/news/autopublish.ts),
  *    then given the rest of what the reading holds that an editor's record
  *    carries (item 94: the end date, casualties, damage, who did it, the
- *    people charged, the agencies, an official finding of bias, every dated
- *    legal step and the statements), after any field the reading lacks is
+ *    people charged, the investigating agencies, the official findings of
+ *    bias as dated events (item 97), every dated legal step and the
+ *    statements), after any field the reading lacks is
  *    filled in here: from the reading itself, from the article, or from the
  *    project's own records of the same city;
  *  - the article added to the record it reports on (the one the scan matched
@@ -24,18 +25,20 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import {
-  BIAS_INDICATORS,
   CHARGED_OR_LATER,
+  EVENT_FINDING,
+  FINDING_EVENTS,
   INCIDENT_TYPE_META,
   INCLUSION_START_DATE,
   LEGAL_EVENT_META,
   LEGAL_STATUS_EVIDENCE,
   LEGAL_STATUS_META,
+  OFFICIAL_FINDING_META,
   PERPETRATOR_TYPE_META,
   SEVERITY_META,
   TARGET_ATTRIBUTES,
   TARGET_ATTRIBUTE_META,
-  type BiasIndicator,
+  isFindingEvent,
   type DatePrecision,
   type IncidentType,
   type LeadSource,
@@ -47,8 +50,9 @@ import {
   type WorkflowStatus,
 } from '@/db/enums'
 import { formatDate, plural, todayIso } from '@/lib/format'
-import { AUTO_CLOSED_REASON_PREFIX, OFFICIAL_FINDING_LABELS, autoCloseReason, autoClosedTriageReason, type StoredAssessment } from '@/lib/news-assessment'
+import { AUTO_CLOSED_REASON_PREFIX, autoCloseReason, autoClosedTriageReason, type StoredAssessment } from '@/lib/news-assessment'
 import { independentOutlets } from '@/lib/news-sources'
+import { latestFinding, officialFinding, withOfficialFinding } from '@/lib/official-finding'
 import { stateByCode, stateByFips } from '@/lib/states'
 import {
   incidentDraftInput,
@@ -61,7 +65,19 @@ import {
   type StatementInput,
 } from '@/lib/validation'
 import { splitSentences } from '@/lib/summary'
-import { buildAutoRecord, citeSentences, eventFor, namesIn, newSource, publicSentences } from '@/server/jobs/news/autopublish'
+import {
+  agencyList,
+  agencyName,
+  buildAutoRecord,
+  chargeSteps,
+  citeSentences,
+  eventFor,
+  namesIn,
+  namesPerson,
+  newSource,
+  publicSentences,
+  readingFindings,
+} from '@/server/jobs/news/autopublish'
 import { normalizeUrl } from '@/server/jobs/news/parse'
 
 /** The article behind a lead, as the scan found it and its page gives it. */
@@ -206,13 +222,6 @@ export type Completion = {
   missing: string[]
 }
 
-/** The bias indicators, with "official finding" exactly when the article says authorities found a bias motive. */
-function withOfficialFinding(bias: readonly BiasIndicator[], finding: StoredAssessment['official_finding']): BiasIndicator[] {
-  if (finding === 'hate_crime') return BIAS_INDICATORS.filter((b) => b === 'official_finding' || bias.includes(b))
-  if (finding) return bias.filter((b) => b !== 'official_finding')
-  return [...bias]
-}
-
 /**
  * The reading, with every field a record needs. A field the reading lacks is
  * filled from the reading itself (severity from the incident type, the
@@ -281,6 +290,17 @@ export function completeReading(a: StoredAssessment, ctx: { article: LeadArticle
     }
   }
 
+  // The official finding is a dated event: its dated step, else the article's date.
+  let legalSteps = a.legal_steps ?? []
+  const finding = a.official_finding && a.official_finding !== 'no_statement' ? a.official_finding : null
+  if (finding && latestFinding([...readingFindings(a, { from: date, today: ctx.today }), ...chargeSteps(a, { from: date, today: ctx.today })]).finding !== finding) {
+    const on = articleDate && articleDate >= date && articleDate <= ctx.today ? articleDate : date
+    legalSteps = [...legalSteps, { event_type: FINDING_EVENTS[finding], date: on, description: '', agency: '' }]
+    filled.push(
+      `Date of the official finding (${OFFICIAL_FINDING_META[finding].label.toLowerCase()}): ${formatDate(on)}, ${on === articleDate ? 'the day the article was published' : 'the date of the incident'}; the article does not say when authorities said it.`,
+    )
+  }
+
   // The public text: the reading's, written to be published and naming no one; otherwise written from the fields.
   let title = a.public_title?.trim() ?? ''
   let sentences = publicSentences(a.public_summary)
@@ -313,6 +333,7 @@ export function completeReading(a: StoredAssessment, ctx: { article: LeadArticle
       severity,
       legal_status: status,
       legal_status_date: stepDate,
+      legal_steps: legalSteps,
       person_names: a.person_names ?? [],
       public_title: title,
       public_summary: sentences,
@@ -339,20 +360,27 @@ const count = (n: number | null | undefined) => (typeof n === 'number' && Number
 
 const chargedOrLater = (s: LegalStatus | null | undefined) => !!s && CHARGED_OR_LATER.includes(s)
 
-type Step = { event_type: LegalEventType; date: string; description: string }
+type Step = { event_type: LegalEventType; date: string; description: string; agency?: string }
+
+/** A step's own words, unless they name someone: then its standard wording. */
+function stepDescription(s: Step, names: readonly string[]): string {
+  const own = squash(s.description ?? '')
+  return own && !namesIn([own], names).length ? own.slice(0, 1000) : LEGAL_EVENT_META[s.event_type].description
+}
 
 /**
  * The article's dated legal steps as legal events citing it: one per type the
  * record does not have yet, dated no earlier than `from` and no later than
- * today. Each step left out is said. A description that names someone
- * gives way to the step's standard wording.
+ * today, each with the agency that took it. Each step left out is said. A
+ * description that names someone gives way to the step's standard wording.
+ * Official findings are added by findingEvents(), as changes.
  */
 function legalSteps(steps: readonly Step[], ctx: { sourceId: string; from: string; fromWhat: string; today: string; have: readonly LegalEventType[]; names: readonly string[]; newId: () => string }) {
   const events: LegalEventInput[] = []
   const left: string[] = []
   const seen = new Set<LegalEventType>(ctx.have)
   for (const s of steps) {
-    if (seen.has(s.event_type)) continue
+    if (seen.has(s.event_type) || isFindingEvent(s.event_type)) continue
     const meta = LEGAL_EVENT_META[s.event_type]
     const step = `The article’s legal step, “${meta.label}”, is not added`
     const date = validIso(s.date)
@@ -364,9 +392,15 @@ function legalSteps(steps: readonly Step[], ctx: { sourceId: string; from: strin
       left.push(`${step}: it is dated ${formatDate(date)}, before ${ctx.fromWhat}.`)
       continue
     }
-    const own = squash(s.description ?? '')
-    const description = own && !namesIn([own], ctx.names).length ? own.slice(0, 1000) : meta.description
-    const ev = legalEventInput.safeParse({ id: ctx.newId(), date, eventType: s.event_type, description, sourceId: ctx.sourceId, caseId: null })
+    const ev = legalEventInput.safeParse({
+      id: ctx.newId(),
+      date,
+      eventType: s.event_type,
+      description: stepDescription(s, ctx.names),
+      sourceId: ctx.sourceId,
+      caseId: null,
+      agency: agencyName(s.agency, ctx.names),
+    })
     if (!ev.success) {
       left.push(`${step}: ${ev.error.issues[0]?.message ?? 'it is not valid'}.`)
       continue
@@ -430,10 +464,36 @@ function statementsFrom(a: StoredAssessment, ctx: { sourceId: string; today: str
   return { statements, left }
 }
 
-/** Notes for editors on what the record has no field for: what authorities say about a motive, and the county as the article names it. */
+/**
+ * The article's official findings as legal events citing it, each a change
+ * in what the record says (readingFindings()), dated between the incident
+ * and today, with the agency that stated it. When the article gives a finding
+ * it does not date, and it changes what the record says, it is dated the day
+ * the article was published (`dateIfUndated`), and that is said.
+ */
+function findingEvents(a: StoredAssessment, ctx: { sourceId: string; from: string; today: string; have: readonly { date: string; event_type: LegalEventType }[]; dateIfUndated: string | null; newId: () => string }) {
+  const names = a.person_names ?? []
+  const steps: { event_type: LegalEventType; date: string; agency: string | null; description: string; undated?: true }[] = readingFindings(a, ctx).map((f) => ({
+    ...f,
+    description: stepDescription((a.legal_steps ?? []).find((s) => s.event_type === f.event_type && s.date === f.date) ?? { event_type: f.event_type, date: f.date, description: '' }, names),
+  }))
+  const stated = a.official_finding && a.official_finding !== 'no_statement' ? a.official_finding : null
+  const on = ctx.dateIfUndated
+  if (stated && on && latestFinding([...ctx.have, ...steps]).finding !== stated) {
+    const extra = { event_type: FINDING_EVENTS[stated], date: on, agency: null, description: LEGAL_EVENT_META[FINDING_EVENTS[stated]].description, undated: true as const }
+    if (latestFinding([...ctx.have, ...steps, extra]).finding === stated) steps.push(extra)
+  }
+  const events: (LegalEventInput & { undated?: true })[] = []
+  for (const s of steps) {
+    const ev = legalEventInput.safeParse({ id: ctx.newId(), date: s.date, eventType: s.event_type, description: s.description, sourceId: ctx.sourceId, caseId: null, agency: s.agency })
+    if (ev.success) events.push(s.undated ? { ...ev.data, undated: true } : ev.data)
+  }
+  return events
+}
+
+/** Notes for editors on what the record has no field for: the county as the article names it. */
 function readingNotes(a: StoredAssessment, countyCoded: boolean): string[] {
   const notes: string[] = []
-  if (a.official_finding && a.official_finding !== 'no_statement' && a.official_finding !== 'hate_crime') notes.push(`What authorities say about a motive, as the article reports: ${OFFICIAL_FINDING_LABELS[a.official_finding]}.`)
   if (a.county?.trim() && !countyCoded) notes.push(`County, as the article names it: ${squash(a.county)}.`)
   return notes
 }
@@ -445,8 +505,10 @@ type Enriched = { draft: IncidentDraftInput; filled: string[]; left: string[] }
  * (DECISIONS.md, item 94), each part citing the article: the end date, the
  * attributes of the person targeted, deaths and injuries, property damage,
  * who did it and how many, the people charged (only once charged, as the
- * methodology allows), the agencies, every dated legal step and the
- * statements. Nothing an editor's record could not hold; what is left out is said.
+ * methodology allows), every dated legal step with the agency that took it,
+ * and the statements. The investigating agencies and the official findings
+ * come with the record (buildAutoRecord()). Nothing an editor's record could
+ * not hold; what is left out is said.
  */
 function withRestOfReading(base: IncidentDraftInput, a: StoredAssessment, ctx: { today: string; newId: () => string }): Enriched {
   const d = structuredClone(base)
@@ -463,9 +525,10 @@ function withRestOfReading(base: IncidentDraftInput, a: StoredAssessment, ctx: {
   d.propertyDamage = a.property_damage ?? d.propertyDamage
   d.perpetratorType = a.perpetrator_type ?? d.perpetratorType
   d.perpetratorCount = count(a.perpetrator_count) || null
-  d.agenciesInvolved = uniqueText(a.agencies_involved, 200).slice(0, 20)
 
   const names = a.person_names ?? []
+  // The investigating agencies are the record's already (buildAutoRecord()); one that names a person is not.
+  if ((a.agencies_involved ?? []).some((x) => namesPerson(x, names))) left.push('An agency the reading lists is left out: its name names a person.')
   const steps = legalSteps(a.legal_steps ?? [], { sourceId, from: d.dateStart, fromWhat: 'the incident', today: ctx.today, have: d.legalEvents.map((e) => e.eventType), names, newId: ctx.newId })
   d.legalEvents = [...d.legalEvents, ...steps.events].sort((x, y) => x.date.localeCompare(y.date))
   left.push(...steps.left)
@@ -611,6 +674,9 @@ export type Attachment = {
   statusChanged: boolean
 }
 
+/** A draft's legal events as the timeline rules read them (src/lib/official-finding.ts). */
+const timelineOf = (events: readonly LegalEventInput[]) => events.map((e) => ({ date: e.date, event_type: e.eventType, agency: e.agency }))
+
 const SOURCE_WORDS: Record<SourceInput['sourceType'], string> = {
   news: 'a report from',
   police: 'a statement from',
@@ -628,8 +694,10 @@ const SOURCE_WORDS: Record<SourceInput['sourceType'], string> = {
  * already, when nothing changes: it was written from it), cited on the
  * summary's sentences the scan found it reports (`supportedSentences`); with
  * the dated legal steps the article reports that the record lacks, no
- * earlier than its latest; a hate-crime charge, an official finding of bias,
- * the agencies, the people charged, the statements, and the facts the record
+ * earlier than its latest; a hate-crime charge; each official finding that
+ * changes what the record says, dated (the day the article was published
+ * when it does not say), with the "official finding" bias indicator kept in
+ * step; the investigating agencies, the people charged, the statements, and the facts the record
  * leaves unstated, as the article reports them; and independently reported
  * (V2) once two independent news outlets report it, counted as the scan
  * counts them (src/lib/news-sources.ts), as the owner decided for the scan's
@@ -687,7 +755,8 @@ export function attachToRecord(
   const status = a.legal_status && a.legal_status !== 'unknown' ? a.legal_status : null
   const steps: Step[] = [...(a.legal_steps ?? [])]
   if (status && !steps.some((s) => LEGAL_STATUS_EVIDENCE[status].includes(s.event_type))) steps.push({ event_type: eventFor(status), date: a.legal_status_date ?? '', description: '' })
-  const latest = current.legalEvents.reduce<string | null>((m, e) => (!m || e.date > m ? e.date : m), null)
+  // Official findings are dated statements, not steps in the case: they do not move the window for new steps.
+  const latest = current.legalEvents.filter((e) => !isFindingEvent(e.eventType)).reduce<string | null>((m, e) => (!m || e.date > m ? e.date : m), null)
   // The record's own status needs nothing new from the article: its step is there already.
   const added = legalSteps(status && status === current.legalStatus ? steps.filter((s) => !LEGAL_STATUS_EVIDENCE[status].includes(s.event_type)) : steps, {
     sourceId: source.id,
@@ -719,19 +788,46 @@ export function attachToRecord(
     changes.push('Hate-crime charge: yes, as the article reports.')
     said.push('recorded the hate-crime charge')
   }
-  if (a.official_finding === 'hate_crime' && !draft.biasIndicators.includes('official_finding')) {
-    draft.biasIndicators = withOfficialFinding(draft.biasIndicators, 'hate_crime')
-    changes.push('Bias indicator: official finding, as the article reports that authorities say it was a hate crime.')
-    said.push('recorded the official finding of bias')
-  } else if (a.official_finding && a.official_finding !== 'no_statement' && a.official_finding !== 'hate_crime') {
-    skipped.push(`The article reports: ${OFFICIAL_FINDING_LABELS[a.official_finding]}. The record has no field for this; it is added to the editor notes.`)
+  // Official findings: each change in what authorities say, dated, with the agency that said it, citing the article.
+  const before = officialFinding(timelineOf(current.legalEvents), current)
+  const articleDate = input.article.publishedAt ? todayIso(input.article.publishedAt) : null
+  const published = !!articleDate && articleDate >= current.dateStart && articleDate <= input.today
+  const findings = findingEvents(a, {
+    sourceId: source.id,
+    from: current.dateStart,
+    today: input.today,
+    have: timelineOf(draft.legalEvents),
+    dateIfUndated: published ? articleDate : input.today,
+    newId,
+  })
+  for (const { undated, ...e } of findings) {
+    draft.legalEvents = [...draft.legalEvents, e]
+    const when = undated ? ` (${published ? 'the day the article was published' : 'the day it was read'}; it does not say when authorities said it)` : ''
+    const what = isFindingEvent(e.eventType) ? OFFICIAL_FINDING_META[EVENT_FINDING[e.eventType]].label.toLowerCase() : e.eventType
+    changes.push(`Adds the official finding (${what}), ${formatDate(e.date)}${when}${e.agency ? `, ${e.agency}` : ''}, citing the article.`)
+  }
+  const after = officialFinding(timelineOf(draft.legalEvents), draft)
+  if (after.finding !== before.finding) {
+    changes.push(`Official bias finding: ${OFFICIAL_FINDING_META[before.finding].label} → ${OFFICIAL_FINDING_META[after.finding].label}.`)
+    if (findings.length) said.push(`recorded the official finding (${OFFICIAL_FINDING_META[after.finding].label.toLowerCase()})`)
+  }
+  // The "official finding" bias indicator follows a finding the article adds: added for a hate crime, removed once authorities say otherwise.
+  const bias = findings.length ? withOfficialFinding(draft.biasIndicators, after.finding) : draft.biasIndicators
+  if (!bias.length) skipped.push('The bias indicator “official finding” stays, as it is the record’s only one, though authorities now say otherwise; an editor decides.')
+  else if (bias.join() !== draft.biasIndicators.join()) {
+    changes.push(
+      bias.includes('official_finding')
+        ? 'Bias indicator: adds official finding, as authorities say it was a hate crime.'
+        : 'Bias indicator: removes official finding, as authorities no longer say it was a hate crime.',
+    )
+    draft.biasIndicators = bias
   }
 
-  const agencies = uniqueText(a.agencies_involved, 200).filter((x) => !draft.agenciesInvolved.some((h) => fold(h) === fold(x)))
+  const agencies = agencyList(a.agencies_involved, a.person_names ?? []).filter((x) => !draft.agenciesInvolved.some((h) => fold(h) === fold(x)))
   if (agencies.length && draft.agenciesInvolved.length < 20) {
     const add = agencies.slice(0, 20 - draft.agenciesInvolved.length)
     draft.agenciesInvolved = [...draft.agenciesInvolved, ...add]
-    changes.push(`Agencies: adds ${listOf(add)}.`)
+    changes.push(`Investigating agency: adds ${listOf(add)}.`)
   }
 
   const charged = uniqueText(a.charged_names, 120).slice(0, 20)

@@ -527,7 +527,7 @@ function ScanReadingList({ a, model }: { a: StoredAssessment; model: string | nu
         </dd>
         <dt className="font-semibold">Anti-Muslim element</dt>
         <dd>{a.bias_indicators.length ? a.bias_indicators.map((b) => BIAS_INDICATOR_META[b].label).join(', ') : 'None stated'}</dd>
-        <dt className="font-semibold">Authorities on a motive</dt>
+        <dt className="font-semibold">Official bias finding</dt>
         <dd>{asked(a.official_finding, (f) => OFFICIAL_FINDING_LABELS[f])}</dd>
         <dt className="font-semibold">Severity</dt>
         <dd>{asked(a.severity, (v) => (v ? `${v} of 5, ${SEVERITY_META[v].label.toLowerCase()}` : 'Not stated'))}</dd>
@@ -546,7 +546,7 @@ function ScanReadingList({ a, model }: { a: StoredAssessment; model: string | nu
         </dd>
         <dt className="font-semibold">Charged, as named</dt>
         <dd>{asked(a.charged_names, (n) => (n.length ? n.join(', ') : 'No one named as charged'))}</dd>
-        <dt className="font-semibold">Agencies</dt>
+        <dt className="font-semibold">Investigating agency</dt>
         <dd>{asked(a.agencies_involved, (n) => (n.length ? n.join('; ') : 'None named'))}</dd>
         <dt className="font-semibold">Legal status</dt>
         <dd>
@@ -561,6 +561,7 @@ function ScanReadingList({ a, model }: { a: StoredAssessment; model: string | nu
                 {steps.map((st, i) => (
                   <li key={i}>
                     {LEGAL_EVENT_META[st.event_type].label}, {/^\d{4}-\d{2}-\d{2}$/.test(st.date) ? formatDate(st.date) : 'undated'}
+                    {st.agency ? `, ${st.agency}` : ''}
                     {st.description ? `: ${st.description}` : ''}
                   </li>
                 ))}

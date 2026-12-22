@@ -158,7 +158,7 @@ export async function syncChildren(tx: AdminTx, incidentId: string, d: IncidentD
     (await tx.select({ id: legalEvents.id }).from(legalEvents).where(eq(legalEvents.incidentId, incidentId))).map((r) => r.id),
   )
   for (const e of d.legalEvents) {
-    const values = { date: e.date, eventType: e.eventType, description: e.description, sourceId: e.sourceId, caseId: e.caseId }
+    const values = { date: e.date, eventType: e.eventType, description: e.description, sourceId: e.sourceId, caseId: e.caseId, agency: e.agency }
     if (existingEvents.has(e.id)) await tx.update(legalEvents).set(values).where(eq(legalEvents.id, e.id))
     else await tx.insert(legalEvents).values({ id: e.id, incidentId, ...values })
   }
@@ -399,7 +399,7 @@ export async function loadDraft(id: string): Promise<{ incident: Incident; draft
       sourceType: s.sourceType,
       claimAttribution: s.claimAttribution,
     })),
-    legalEvents: events.map((e) => ({ id: e.id, date: e.date, eventType: e.eventType, description: e.description, sourceId: e.sourceId, caseId: e.caseId })),
+    legalEvents: events.map((e) => ({ id: e.id, date: e.date, eventType: e.eventType, description: e.description, sourceId: e.sourceId, caseId: e.caseId, agency: e.agency })),
     statements: stmts.map((s) => ({
       id: s.id,
       speaker: s.speaker,

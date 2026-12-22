@@ -113,6 +113,7 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
     perpetrator: filters.perp.length,
     'source type': filters.source.length,
     'hate-crime charge': filters.hc.length,
+    'official bias finding': filters.finding.length,
   })
     .filter(([, on]) => on)
     .map(([word]) => word)

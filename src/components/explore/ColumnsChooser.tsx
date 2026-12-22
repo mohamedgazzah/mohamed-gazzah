@@ -18,6 +18,8 @@ const GROUPS: { label: string; columns: string[] }[] = [
       'single_editor_review',
       'legal_status',
       'hate_crime_charged',
+      'official_finding',
+      'official_finding_date',
       'agencies_involved',
       'case_ids',
       'legal_events',

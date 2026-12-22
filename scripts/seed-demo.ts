@@ -107,7 +107,7 @@ async function main() {
       draft({
         title: 'DEMO: Graffiti reported on a fictional Islamic center in Springfield',
         summary:
-          'This is a fictional demonstration record: staff at a made-up Islamic center reported graffiti on an outside wall.[1] Police said they had opened an investigation and were reviewing camera footage.[2] No arrest has been reported.[2]',
+          'This is a fictional demonstration record: staff at a made-up Islamic center reported graffiti on an outside wall.[1] Police said they had opened an investigation, were reviewing camera footage and were looking into whether it was a hate crime.[2] No arrest has been reported.[2]',
         dateStart: '2026-09-14',
         stateFips: '17',
         city: 'Springfield',
@@ -124,8 +124,17 @@ async function main() {
         editorNotes: `Demo note: called PIO, no update. ${EDITOR_NOTE_CANARY}`,
         sources: [s1, s2],
         legalEvents: [
-          { id: randomUUID(), date: '2026-09-14', eventType: 'reported', description: 'Reported to police by center staff.', sourceId: s1.id, caseId: null },
-          { id: randomUUID(), date: '2026-09-16', eventType: 'under_investigation', description: 'Police opened an investigation.', sourceId: s2.id, caseId: null },
+          { id: randomUUID(), date: '2026-09-14', eventType: 'reported', description: 'Reported to police by center staff.', sourceId: s1.id, caseId: null, agency: 'Demo Police Department' },
+          { id: randomUUID(), date: '2026-09-16', eventType: 'under_investigation', description: 'Police opened an investigation.', sourceId: s2.id, caseId: null, agency: 'Demo Police Department' },
+          {
+            id: randomUUID(),
+            date: '2026-09-16',
+            eventType: 'finding_under_review',
+            description: 'Police said they were reviewing whether it was a hate crime.',
+            sourceId: s2.id,
+            caseId: null,
+            agency: 'Demo Police Department',
+          },
         ],
       }),
     )
@@ -161,11 +170,27 @@ async function main() {
         editorNotes: `Demo note: watch docket. ${EDITOR_NOTE_CANARY}`,
         sources: [s1, s2, s3],
         legalEvents: [
-          { id: randomUUID(), date: '2026-08-02', eventType: 'reported', description: 'The mosque reported the calls to police.', sourceId: s1.id, caseId: null },
-          { id: randomUUID(), date: '2026-08-04', eventType: 'arrested', description: 'A suspect was arrested.', sourceId: s1.id, caseId: null },
-          { id: randomUUID(), date: '2026-08-06', eventType: 'charged', description: 'Criminal threats charge filed.', sourceId: s2.id, caseId: 'DEMO-CASE-2026-0001' },
-          { id: randomUUID(), date: '2026-08-06', eventType: 'hate_crime_charge_filed', description: 'Hate-crime enhancement filed.', sourceId: s2.id, caseId: 'DEMO-CASE-2026-0001' },
-          { id: randomUUID(), date: '2026-08-20', eventType: 'arraignment', description: 'Pleaded not guilty.', sourceId: s3.id, caseId: 'DEMO-CASE-2026-0001' },
+          { id: randomUUID(), date: '2026-08-02', eventType: 'reported', description: 'The mosque reported the calls to police.', sourceId: s1.id, caseId: null, agency: 'Demo Police Department' },
+          { id: randomUUID(), date: '2026-08-04', eventType: 'arrested', description: 'A suspect was arrested.', sourceId: s1.id, caseId: null, agency: 'Demo Police Department' },
+          {
+            id: randomUUID(),
+            date: '2026-08-06',
+            eventType: 'charged',
+            description: 'Criminal threats charge filed.',
+            sourceId: s2.id,
+            caseId: 'DEMO-CASE-2026-0001',
+            agency: 'Demo County District Attorney',
+          },
+          {
+            id: randomUUID(),
+            date: '2026-08-06',
+            eventType: 'hate_crime_charge_filed',
+            description: 'Hate-crime enhancement filed.',
+            sourceId: s2.id,
+            caseId: 'DEMO-CASE-2026-0001',
+            agency: 'Demo County District Attorney',
+          },
+          { id: randomUUID(), date: '2026-08-20', eventType: 'arraignment', description: 'Pleaded not guilty.', sourceId: s3.id, caseId: 'DEMO-CASE-2026-0001', agency: null },
         ],
         statements: [
           {
@@ -218,8 +243,8 @@ async function main() {
         agenciesInvolved: ['Demo Police Department'],
         sources: [s1, s2],
         legalEvents: [
-          { id: randomUUID(), date: '2026-06-21', eventType: 'reported', description: 'Reported to police.', sourceId: s1.id, caseId: null },
-          { id: randomUUID(), date: '2026-06-24', eventType: 'under_investigation', description: 'Police confirmed an investigation.', sourceId: s2.id, caseId: null },
+          { id: randomUUID(), date: '2026-06-21', eventType: 'reported', description: 'Reported to police.', sourceId: s1.id, caseId: null, agency: 'Demo Police Department' },
+          { id: randomUUID(), date: '2026-06-24', eventType: 'under_investigation', description: 'Police confirmed an investigation.', sourceId: s2.id, caseId: null, agency: 'Demo Police Department' },
         ],
       }),
     )
@@ -246,7 +271,7 @@ async function main() {
         legalStatus: 'reported',
         tags: ['campus'],
         sources: [s1],
-        legalEvents: [{ id: randomUUID(), date: '2026-03-09', eventType: 'reported', description: 'Reported to campus police, per the group.', sourceId: s1.id, caseId: null }],
+        legalEvents: [{ id: randomUUID(), date: '2026-03-09', eventType: 'reported', description: 'Reported to campus police, per the group.', sourceId: s1.id, caseId: null, agency: null }],
       }),
     )
   }
