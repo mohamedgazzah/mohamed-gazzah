@@ -37,6 +37,8 @@ test.describe('Explore URLs', () => {
       expect(await tableIds(p2)).toEqual(first)
       await other.close()
       // The CSV download has exactly the listed records.
+      // The downloads are in the Export menu.
+      await page.locator('summary', { hasText: 'Export' }).click()
       const href = await page.getByRole('link', { name: 'CSV file of these incidents' }).getAttribute('href')
       const csv = await (await request.get(href!)).text()
       const rows = csv.trim().split('\r\n').slice(1)
@@ -118,6 +120,7 @@ test.describe('Explore URLs', () => {
   test('the printable version and the state totals cover every matching record', async ({ page, request }) => {
     await page.goto('/incidents?v=1,2,3')
     const ids = await tableIds(page)
+    await page.locator('summary', { hasText: 'Export' }).click()
     await page.getByRole('link', { name: 'Print or save as PDF' }).click()
     await expect(page).toHaveURL(/\/incidents\/print\?v=1,2,3$/)
     await expect(page.getByRole('button', { name: 'Print or save as PDF' })).toBeVisible()

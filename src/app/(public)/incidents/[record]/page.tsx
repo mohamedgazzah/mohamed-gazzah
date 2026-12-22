@@ -73,7 +73,7 @@ export default async function IncidentPage(props: PageProps<'/incidents/[record]
   if (parsed.slug !== inc.slug) permanentRedirect(incidentPath(inc.id, inc.slug))
 
   const related = await getRelated(inc)
-  const cite = citations({ id: inc.id, slug: inc.slug, title: inc.title, updatedAt: isoTimestamp(inc.updatedAt) }, todayIso())
+  const cite = citations({ id: inc.id, slug: inc.slug, title: inc.title, updatedAt: isoTimestamp(inc.updatedAt), autoPublished: inc.autoPublished }, todayIso())
   const hasRelated = related.sameCity.length + related.samePerpetrator.length + related.sameCase.length > 0
 
   const idPrefix = `rec-${inc.id}`

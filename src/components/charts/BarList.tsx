@@ -14,6 +14,7 @@ export function BarList({
   noun = 'incidents',
   scroll = true,
   current,
+  scaleMax,
 }: {
   rows: BarRow[]
   label: string
@@ -21,8 +22,10 @@ export function BarList({
   scroll?: boolean
   /** The row for the place being shown (a selected city), marked as current. */
   current?: string | null
+  /** The value a full bar stands for, when several lists share one scale (a split chart). */
+  scaleMax?: number
 }) {
-  const max = Math.max(1, ...rows.map((r) => r.value))
+  const max = Math.max(1, scaleMax ?? 0, ...rows.map((r) => r.value))
   const one = noun.endsWith('s') ? noun.slice(0, -1) : noun
   return (
     <ol className="bar-list" aria-label={label}>

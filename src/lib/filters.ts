@@ -40,6 +40,8 @@ import {
 } from '@/db/enums'
 import { US_STATES, stateByCode } from './states'
 import { addDays, formatDate, formatDateRange } from './format'
+import { parseFields, parseGrouping } from './explore-params'
+import { DEFAULT_GROUP, type GroupKey } from './grouping'
 
 export const SORTS = ['newest', 'oldest', 'severity'] as const
 export type Sort = (typeof SORTS)[number]
@@ -49,10 +51,12 @@ export const SORT_LABELS: Record<Sort, string> = {
   severity: 'Most severe first',
 }
 
-// The list under the map. (A former "map" view is now always shown; old
-// view=map links redirect to the canonical URL without it.)
-export const VIEWS = ['table', 'cards'] as const
+// The list under the map, or counts: a summary table or a chart (src/lib/explore-params.ts).
+// (A former "map" view is now always shown; old view=map links redirect to the canonical URL without it.)
+export const VIEWS = ['table', 'cards', 'summary', 'chart'] as const
 export type View = (typeof VIEWS)[number]
+/** Views that count records by `by` (and `by2`) instead of listing them. */
+export const isCountView = (view: View | undefined): view is 'summary' | 'chart' => view === 'summary' || view === 'chart'
 
 export const PAGE_SIZE = 50
 const MAX_QUERY_LENGTH = 200
@@ -73,7 +77,16 @@ export type Filters = {
   hc: YesNoUnknown[]
 }
 
-export type ViewState = { sort: Sort; page: number; view: View }
+export type ViewState = {
+  sort: Sort
+  page: number
+  view: View
+  /** Chosen columns (table view and downloads), or null for the usual table and every column. */
+  fields: string[] | null
+  /** What the summary and chart count by, and an optional second field. */
+  by: GroupKey
+  by2: GroupKey | null
+}
 
 export const EMPTY_FILTERS: Filters = {
   q: null,
@@ -91,7 +104,7 @@ export const EMPTY_FILTERS: Filters = {
   hc: [],
 }
 
-export const DEFAULT_VIEW_STATE: ViewState = { sort: 'newest', page: 1, view: 'table' }
+export const DEFAULT_VIEW_STATE: ViewState = { sort: 'newest', page: 1, view: 'table', fields: null, by: DEFAULT_GROUP, by2: null }
 
 type RawParams = Record<string, string | string[] | undefined> | URLSearchParams
 
@@ -167,7 +180,9 @@ export function parseViewState(params: RawParams): ViewState {
   const view = (pick(getAll(params, 'view'), VIEWS)[0] ?? 'table') as View
   const pageRaw = Number.parseInt(getOne(params, 'page') ?? '1', 10)
   const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.min(pageRaw, 100000) : 1
-  return { sort, page, view }
+  const fields = parseFields(getAll(params, 'fields'))
+  const { by, by2 } = parseGrouping(getOne(params, 'by'), getOne(params, 'by2'), DEFAULT_GROUP)
+  return { sort, page, view, fields, by, by2 }
 }
 
 function isDefaultV(v: readonly string[]): boolean {
@@ -192,7 +207,14 @@ export function serializeFilters(f: Filters, view: Partial<ViewState> = {}): str
   if (f.hc.length) out.push(['hc', f.hc.join(',')])
   if (view.sort && view.sort !== 'newest') out.push(['sort', view.sort])
   if (view.view && view.view !== 'table') out.push(['view', view.view])
-  if (view.page && view.page > 1) out.push(['page', String(view.page)])
+  // Grouping belongs to the summary and chart; pages to the lists. Columns go with every view's downloads.
+  if (isCountView(view.view)) {
+    const by = view.by ?? DEFAULT_GROUP
+    if (by !== DEFAULT_GROUP) out.push(['by', by])
+    if (view.by2 && view.by2 !== by) out.push(['by2', view.by2])
+  }
+  if (view.fields?.length) out.push(['fields', view.fields.join(',')])
+  if (view.page && view.page > 1 && !isCountView(view.view)) out.push(['page', String(view.page)])
   // Commas stay readable in canonical URLs; everything else is encoded.
   return out.map(([k, v]) => `${k}=${encodeURIComponent(v).replace(/%2C/g, ',')}`).join('&')
 }
