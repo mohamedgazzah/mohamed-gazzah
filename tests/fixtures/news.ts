@@ -17,4 +17,5 @@ export const NOT_STATED = {
   official_finding: 'no_statement',
   legal_steps: [],
   statements: [],
+  known_incident: '',
 } satisfies Partial<NewsAssessment>

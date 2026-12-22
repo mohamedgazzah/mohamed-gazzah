@@ -1,0 +1,226 @@
+/**
+ * The record for a lead with several reports of its incident (DECISIONS.md,
+ * item 98: one lead per incident; the more sources an incident has, the
+ * better). The news scan links every article that reports one incident to one
+ * lead (src/server/jobs/news/groups.ts). The record put to the editor is built
+ * from the best-informed of them (buildLeadRecord), and each other report is
+ * then added to it as a further source with what it adds (attachToRecord, the
+ * step that adds an article to a record already here): legal steps,
+ * statements, agencies, the facts the first leaves unstated.
+ *
+ * A report the scan read only from its headline is cited by its outlet,
+ * headline, address and date, and the editor notes say it was not read in
+ * full. It does not count toward independent reporting: the record is V2 only
+ * when two independent news outlets read in full report it (counted as
+ * src/lib/news-sources.ts counts them). Pure: the lead page and the vote build
+ * the same record.
+ */
+import 'server-only'
+import type { VerificationLevel } from '@/db/enums'
+import type { StoredAssessment } from '@/lib/news-assessment'
+import { independentOutlets } from '@/lib/news-sources'
+import type { IncidentDraftInput, SourceInput } from '@/lib/validation'
+import { incidentSentences, summarySentences } from '@/server/jobs/news/coverage'
+import { attachToRecord, buildLeadRecord, type Attachment, type BuiltRecord, type LeadArticle, type Place } from './lead-proposal'
+
+/** One report of the lead's incident: an article the scan read and linked to the lead. */
+export type LeadReport = {
+  /** Its row in the scan log (news_candidates.id). */
+  id: string
+  reading: StoredAssessment
+  model: string | null
+  article: LeadArticle
+  /** Read in full (its page, or a post's own text), not only from its headline. */
+  readInFull: boolean
+  /** The Google News link it was found through, when the scan found the publisher's own address in GDELT. */
+  foundVia: string | null
+}
+
+/** What one report adds: the source it is in the record ([n]), or null when it is not added. */
+export type ReportAdded = { id: string; source: number | null; readInFull: boolean; changes: string[] }
+
+export type GroupRecord = BuiltRecord & { reports: ReportAdded[] }
+
+const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+const inWords = (n: number) => NUMBER_WORDS[n] ?? String(n)
+
+/** The editor note for a report read only from its headline. */
+function headlineOnlyNote(n: number, s: SourceInput, r: LeadReport): string {
+  return `Source [${n}] (${s.outlet}, “${s.title}”${s.publishedDate ? `, ${s.publishedDate}` : ''}) was not read in full: the scan had only its headline${r.foundVia ? ', and the publisher’s own page could not be read' : ''}.`
+}
+
+function addNotes(draft: IncidentDraftInput, lines: readonly string[]) {
+  for (const line of lines) if (draft.editorNotes.length + line.length < 19_000) draft.editorNotes = draft.editorNotes ? `${draft.editorNotes}\n${line}` : line
+}
+
+/**
+ * Independently reported (V2) when two independent news outlets read in full
+ * report it (`counted`: the sources the record had and those added from
+ * reports read in full). Returns the line saying what was decided, or null.
+ */
+function levelFromReports(draft: IncidentDraftInput, was: VerificationLevel, counted: readonly SourceInput[], headlines: number): { line: string; raised: boolean } | null {
+  if (was !== 'V0' && was !== 'V1') return null
+  const outlets = independentOutlets(counted)
+  if (outlets >= 2) {
+    draft.verificationLevel = 'V2'
+    return { line: `Verification: ${was} → V2 (independently reported), as ${inWords(outlets)} independent news outlets read in full report it.`, raised: true }
+  }
+  if (headlines && independentOutlets(draft.sources) >= 2) {
+    return { line: `Verification stays ${was}: a report the scan had only the headline of does not count as independent reporting.`, raised: false }
+  }
+  return null
+}
+
+/** The summary sentences the scan found a report supports, when it compared it with this lead's incident as `base` described it then. */
+function supportedHere(r: LeadReport, leadId: string, base: LeadReport, aligned: boolean): number[] | undefined {
+  const m = r.reading.match
+  return aligned && m?.lead_id === leadId && m.against === base.id && m.supported_sentences.length ? m.supported_sentences : undefined
+}
+
+/**
+ * The record for the lead's incident from all its reports, the best-informed
+ * first (as the scan ranks them). With one report it is buildLeadRecord()'s.
+ * With more, the first that makes a record is its base, and every other is
+ * added to it as a further source.
+ */
+export function buildGroupRecord(input: { reports: readonly LeadReport[]; leadId: string; today: string; place?: Place | null; newId?: () => string }): GroupRecord {
+  const { reports, leadId, today } = input
+  const build = (r: LeadReport) => buildLeadRecord({ reading: r.reading, model: r.model, article: r.article, leadId, today, place: input.place, newId: input.newId })
+  const first = reports[0]
+  if (!first) return { draft: null, filled: [], missing: ['The lead has no reading.'], empty: [], reports: [] }
+  let base = first
+  let built = build(first)
+  for (const r of reports.slice(1)) {
+    if (built.draft) break
+    const b = build(r)
+    if (b.draft) {
+      base = r
+      built = b
+    }
+  }
+  if (!built.draft || reports.length === 1) return { ...built, reports: [{ id: base.id, source: built.draft ? 1 : null, readInFull: base.readInFull, changes: [] }] }
+
+  let draft = built.draft
+  const was = draft.verificationLevel
+  const counted: SourceInput[] = base.readInFull ? [...draft.sources] : []
+  const notes: string[] = base.readInFull ? [] : [headlineOnlyNote(1, draft.sources[0]!, base)]
+  const added: ReportAdded[] = [{ id: base.id, source: 1, readInFull: base.readInFull, changes: [] }]
+  const skipped: string[] = []
+  // The base's summary as the scan compared the other reports with it, so the sentence numbers they were given hold.
+  const aligned = JSON.stringify(summarySentences(draft.summary)) === JSON.stringify(incidentSentences(base.reading))
+  for (const r of reports) {
+    if (r === base) continue
+    const att = attachToRecord(draft, {
+      reading: r.reading,
+      model: r.model,
+      article: r.article,
+      leadId,
+      today,
+      newId: input.newId,
+      supportedSentences: supportedHere(r, leadId, base, aligned),
+      keepLevel: true,
+    })
+    if (att.draft.sources.length === draft.sources.length) {
+      added.push({ id: r.id, source: null, readInFull: r.readInFull, changes: att.citesArticle ? ['The record cites it already.'] : att.skipped })
+      continue
+    }
+    draft = att.draft
+    const n = draft.sources.length
+    const source = draft.sources[n - 1]!
+    if (r.readInFull) counted.push(source)
+    else notes.push(headlineOnlyNote(n, source, r))
+    added.push({ id: r.id, source: n, readInFull: r.readInFull, changes: att.changes })
+    skipped.push(...att.skipped)
+  }
+  draft = structuredClone(draft)
+  const headlines = added.filter((a) => a.source && !a.readInFull).length
+  const level = levelFromReports(draft, was, counted, headlines)
+  if (level) notes.push(level.line)
+  addNotes(draft, notes)
+  const others = added.filter((a) => a.source && a.source > 1)
+  const filled = [
+    ...built.filled,
+    ...(others.length
+      ? [
+          `Sources: ${others.length === 1 ? 'one other report' : `${inWords(others.length)} other reports`} of this incident, each added with what it reports (${others
+            .map((a) => `[${a.source}]${a.readInFull ? '' : ', from its headline only'}`)
+            .join('; ')}).`,
+        ]
+      : []),
+    ...(level?.raised ? [level.line] : []),
+  ]
+  const empty = [...built.empty, ...(level && !level.raised ? [level.line] : []), ...skipped]
+  return { draft, filled, missing: built.missing, empty, reports: added }
+}
+
+/**
+ * Every report of the lead's incident added to the record it reports, the
+ * best-informed first, each cited on the summary sentences the scan found it
+ * reports when it compared it with that record. With one report it is
+ * attachToRecord()'s.
+ */
+export function attachGroup(
+  current: IncidentDraftInput,
+  input: { reports: readonly LeadReport[]; recordId: string; leadId: string; today: string; newId?: () => string },
+): Attachment & { reports: ReportAdded[] } {
+  const { reports, recordId, leadId, today } = input
+  const attach = (draft: IncidentDraftInput, r: LeadReport, keepLevel: boolean) =>
+    attachToRecord(draft, {
+      reading: r.reading,
+      model: r.model,
+      article: r.article,
+      leadId,
+      today,
+      newId: input.newId,
+      supportedSentences: r.reading.match?.incident_id === recordId ? r.reading.match.supported_sentences : undefined,
+      keepLevel,
+    })
+  if (reports.length <= 1) {
+    const only = reports[0]
+    if (!only) return { draft: structuredClone(current), changes: [], skipped: [], publicNote: '', citesArticle: false, statusChanged: false, reports: [] }
+    const att = attach(current, only, false)
+    const grew = att.draft.sources.length > current.sources.length
+    return { ...att, reports: [{ id: only.id, source: grew ? att.draft.sources.length : null, readInFull: only.readInFull, changes: att.changes }] }
+  }
+  let draft = current
+  const added: ReportAdded[] = []
+  const changes: string[] = []
+  const skipped: string[] = []
+  const said: string[] = []
+  const counted: SourceInput[] = [...current.sources]
+  const notes: string[] = []
+  let cites = true
+  for (const r of reports) {
+    const att = attach(draft, r, true)
+    cites &&= att.citesArticle
+    const grew = att.draft.sources.length > draft.sources.length
+    if (grew) {
+      const n = att.draft.sources.length
+      const source = att.draft.sources[n - 1]!
+      if (r.readInFull) counted.push(source)
+      else notes.push(headlineOnlyNote(n, source, r))
+    }
+    added.push({ id: r.id, source: grew ? att.draft.sources.length : null, readInFull: r.readInFull, changes: att.changes })
+    changes.push(...att.changes)
+    skipped.push(...att.skipped)
+    if (att.publicNote) said.push(att.publicNote.replace(/\.$/, ''))
+    draft = att.draft
+  }
+  draft = structuredClone(draft)
+  const level = levelFromReports(draft, current.verificationLevel, counted, added.filter((a) => a.source && !a.readInFull).length)
+  if (level?.raised) {
+    changes.push(level.line)
+    said.push('Marked it independently reported (V2)')
+  } else if (level) skipped.push(level.line)
+  if (level) notes.push(level.line)
+  addNotes(draft, notes)
+  return {
+    draft,
+    changes,
+    skipped,
+    publicNote: said.length ? `${said.join('. ')}.`.slice(0, 300) : '',
+    citesArticle: cites,
+    statusChanged: draft.legalStatus !== current.legalStatus,
+    reports: added,
+  }
+}

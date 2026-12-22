@@ -246,22 +246,27 @@ after each save.
    free with no account or key; each pass reads what is waiting and sends possible incidents to
    **Admin → Leads**. GDELT and CAIR link to the article itself, so Claude reads the whole
    article (unless the site refuses automated reading, as Reuters may), and those articles are
-   read first. Google News links are redirects the scan cannot follow, so for those Claude sees
-   only the headline and a snippet: they can become leads but are never published (step 8.5.4),
-   and on a busy morning they wait for a later pass. Bing News searches are built but **off**,
+   read first. Google News links are redirects the scan cannot follow (it never calls Google to
+   decode them), so it looks each headline up in GDELT first, and reads the publisher's own
+   article when GDELT has it (step 8.5.10); otherwise Claude sees only the headline and a snippet:
+   such an item can become a lead, or join one, but is never published (step 8.5.4), and on a busy
+   morning these wait for a later pass. Bing News searches are built but **off**,
    pending a legal review of Bing's terms for its feeds (step 8.5.3). Readings judged not
    relevant, roundups and incidents outside the United States are closed without reaching the
    inbox (step 8.5.7), and an article about an incident already on the site is added to that
-   record or becomes an update lead naming it (step 8.5.7). Unless you turn on publishing from
-   news reports (step 8.5.4), it never drafts, edits or publishes a record.
+   record or becomes an update lead naming it (step 8.5.7). Articles that report the same incident
+   share one lead, which cites them all (step 8.5.10). Unless you turn on publishing from news
+   reports (step 8.5.4), it never drafts, edits or publishes a record.
    1. With no setup it uses a keyword rule (a Muslim target and an incident word in the
       headline). To have Claude read each article against the inclusion criteria instead,
       create an API key at [console.anthropic.com](https://console.anthropic.com) and set a
       monthly spend limit there. In Vercel → Settings → Environment Variables (Production), add
       `ANTHROPIC_API_KEY` and redeploy.
    2. Cost (**paid**, billed by Anthropic per use): about $0.02 an article with the default model,
-      Claude Opus 5.5 at low effort with its instructions cached. At 30 new articles a day that is
-      roughly $15–20 a month. `NEWS_SCAN_MODEL=claude-haiku-5-5` costs about a twentieth as
+      Claude Opus 5.5 at low effort with its instructions cached, and up to about $0.03 for an
+      article that is also compared with a record or an open lead, or a Google News item read in
+      full at its publisher (step 8.5.10 itemizes it). At 30 new articles a day that is roughly
+      $15–25 a month. `NEWS_SCAN_MODEL=claude-haiku-5-5` costs about a twentieth as
       much, with less careful judgments; editors still read everything it passes on. The scan
       log shows the tokens used and their cost over the last 7 days.
    3. Options: `NEWS_SCAN_MAX_LEADS_PER_DAY` (default 40), `NEWS_SCAN_EXTRA_FEEDS`
@@ -387,6 +392,54 @@ after each save.
       call after that only reports the finished run. `?restart=1` sets the last run aside and
       starts a new one: articles the old run found but had not read are read by the new one, and
       articles already read are not read again. Locally: `npm run news:backfill`.
+   10. **One incident, one lead** (DECISIONS.md, item 98; needs the Anthropic key). Nothing to set
+       up. Several outlets reporting one attack used to make several unconnected leads, and a
+       follow-up that does not repeat the place (a vigil, an honor for the victims) could not be
+       made into a record at all ("the article does not say where in the United States it
+       happened"). Now:
+       - **Google News headlines are looked up in GDELT.** Before a Google News item is read, its
+         headline (without the outlet Google News adds) is asked of GDELT's news index as an exact
+         phrase, a few days either side of its date: one free query, sent in turn with every other
+         GDELT request (one every 6 seconds). A result is taken only when its title matches the
+         headline closely and it is from the outlet Google News named (its domain, or the page's
+         own site name); that page is then read in full like a GDELT article, and the lead and the
+         record cite the publisher's own address. Otherwise it is read from its headline as before,
+         and its note in the scan log says why ("Read from its Google News headline: GDELT has no
+         article with this headline."). The job's answer counts these as `resolved`. In an
+         85-second pass only the first few lookups fit (about three); a Google News item
+         whose turn would come too late waits for the next pass without losing a try.
+       - **Each reading is given the incidents already known**: up to eight records on the site
+         and open leads, chosen by date, place and wording (plus the two most serious recent ones),
+         and the reading names the one the article reports, follow-ups included.
+       - **Reports of one incident share one lead.** An article that reports an open lead's
+         incident (asked as the second question of step 8.5.7, with that lead among the incidents
+         compared) joins that lead instead of making its own: the scan log notes "Another report of
+         the incident of lead LEAD-…", the job's answer counts it as `grouped`, and the inbox lists
+         the lead once, with "N news reports of this incident". The lead page lists every report
+         (outlet, headline and link, date, read in full or headline only, found through Google
+         News), and the record put to the vote cites all of them: it is built from the
+         best-informed report, and every other is added as a further source with what it adds
+         (statements, legal steps, the facts the first leaves out). A report read from its headline
+         alone is cited by outlet, headline, link and date, and the editor notes say it was not read
+         in full; it does not count toward V2, which takes two independent outlets read in full. A
+         lead with several reports goes to the editors and is never published by itself. Reports of
+         a record already on the site are added to it as in step 8.5.7.
+       - **Regrouping at the start of each pass**: open leads the scan made, and leads it closed for
+         want of a place in the United States, are compared once with the known incidents they may
+         report (in their state, or, with no state, by wording); a clear match joins the two leads
+         (the better-informed keeps the articles, and the other is closed as a duplicate, "Closed
+         automatically by the news scan: Another report of the incident of lead …"), or names the
+         record it reports for the vote. A lead is compared again only when an incident it was not
+         compared with appears. Leads an editor has triaged are never touched. At most 8 comparisons
+         in the morning's first pass and 2 in each 85-second pass, so the first mornings after this
+         change work through the leads already in the inbox. The job's answer counts them as
+         `regrouped`.
+       - **Cost**: GDELT is free. The list of known incidents adds about 500 tokens to each reading,
+         about $0.002 an article. A comparison costs about $0.01, now also when the article is near
+         an open lead or names a known incident. A Google News item read in full at its publisher
+         costs about $0.005–0.01 more for the page's text than its headline did. In all about $0.02
+         an article, up to about $0.03; regrouping adds at most 8 comparisons a morning (about
+         $0.08) plus 2 for each further pass, and none once every lead has been compared.
 
 ## 9. Launch
 

@@ -5,7 +5,9 @@
  * and, only with NEWS_SCAN_BING=on, the same searches on Bing News.
  * GDELT and Bing give each article's own address, so the scan reads the
  * article itself; Google News gives only a redirect through Google that the
- * scan cannot follow, so for those it has the headline and a snippet. Editors
+ * scan cannot follow, so before reading one it looks for the publisher's own
+ * address in GDELT (./resolve.ts), and has only the headline and a snippet
+ * when GDELT does not have it. Editors
  * can add RSS or Atom feeds with NEWS_SCAN_EXTRA_FEEDS (comma-separated URLs).
  *
  * A backfill (./backfill.ts) asks the sources that can search a past window
@@ -147,10 +149,35 @@ function worthAskingAgain(err: unknown): boolean {
   return (err as Error)?.name === 'TimeoutError' || (err as Error)?.message === 'HTTP 429'
 }
 
+/** When this process last sent GDELT a request: a lookup of a Google News item's own address (askGdeltInTurn) keeps its distance from it. */
+let gdeltLastAt = 0
+/** Lookups wait for one another: each is sent once the one before it has ended. */
+let gdeltTurns: Promise<unknown> = Promise.resolve()
+
+/**
+ * One GDELT request outside the feed stage (./resolve.ts), in turn: once every
+ * lookup before it has ended, and `gapMs` after the last request this process
+ * sent GDELT began (GDELT allows one request every 5 seconds per address).
+ * Not sent, and null, when its turn would come after `startBy`. Not asked
+ * again after a timeout or a 429: the article is then read from its headline.
+ */
+export function askGdeltInTurn(fetchImpl: typeof fetch, url: string, opts: { gapMs: number; timeoutMs: number; startBy: number }): Promise<string | null> {
+  const turn = gdeltTurns.then(async () => {
+    const at = Math.max(Date.now(), gdeltLastAt + opts.gapMs)
+    if (at > opts.startBy) return null
+    if (at > Date.now()) await sleep(at - Date.now())
+    gdeltLastAt = Date.now()
+    return get(fetchImpl, url, opts.timeoutMs)
+  })
+  gdeltTurns = turn.catch(() => undefined)
+  return turn
+}
+
 /** One GDELT query, asked again after a timeout or a 429 while a whole try still ends by `until`. */
 async function getGdelt(fetchImpl: typeof fetch, url: string, policy: GdeltPolicy, until: number): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
+      gdeltLastAt = Date.now()
       return await get(fetchImpl, url, policy.timeoutMs)
     } catch (err) {
       const wait = policy.waits[attempt]

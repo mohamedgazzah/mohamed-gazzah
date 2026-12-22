@@ -648,6 +648,8 @@ export function attachToRecord(
     supportedSentences?: readonly number[]
     /** Only the source and what follows from it: the rest of the reading did not make a valid record. */
     bare?: boolean
+    /** The verification level is left to the caller, which counts only the reports read in full (./lead-group.ts). */
+    keepLevel?: boolean
   },
 ): Attachment {
   const newId = input.newId ?? randomUUID
@@ -788,11 +790,11 @@ export function attachToRecord(
   }
 
   const outlets = independentOutlets(draft.sources)
-  if ((current.verificationLevel === 'V0' || current.verificationLevel === 'V1') && outlets >= 2) {
+  if (!input.keepLevel && (current.verificationLevel === 'V0' || current.verificationLevel === 'V1') && outlets >= 2) {
     draft.verificationLevel = 'V2'
     changes.push(`Verification: ${current.verificationLevel} → V2 (independently reported), as ${inWords(outlets)} independent news outlets now report it.`)
     said.push('marked it independently reported (V2)')
-  } else if (current.verificationLevel === 'V1' && source.sourceType === 'news' && outlets === independentOutlets(current.sources)) {
+  } else if (!input.keepLevel && current.verificationLevel === 'V1' && source.sourceType === 'news' && outlets === independentOutlets(current.sources)) {
     skipped.push('Verification stays V1: the article is from an outlet the record cites already (a wire story carried by several outlets counts once).')
   }
 

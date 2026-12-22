@@ -7,10 +7,17 @@ import { and, count, desc, eq, gte, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/admin'
 import { newsCandidates } from '@/db/schema'
 import type { NewsCandidateStatus } from '@/db/enums'
+import { rankMembers } from '@/server/jobs/news/groups'
 
+/**
+ * The scan's reading behind a lead: of its best-informed report, when the scan
+ * linked several reports of the incident to it (src/server/jobs/news/groups.ts).
+ */
 export async function scanReadingForLead(leadId: string) {
-  const [row] = await adminDb().select().from(newsCandidates).where(eq(newsCandidates.leadId, leadId)).limit(1)
-  return row ?? null
+  const rows = await adminDb().select().from(newsCandidates).where(eq(newsCandidates.leadId, leadId))
+  const read = rows.filter((r) => r.assessment)
+  const reports = read.filter((r) => r.status === 'lead')
+  return rankMembers(reports.length ? reports : read)[0] ?? rows[0] ?? null
 }
 
 export async function listScanCandidates(opts: { status?: NewsCandidateStatus | 'all'; days?: number }) {

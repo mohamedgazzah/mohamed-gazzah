@@ -269,7 +269,10 @@ describe('morning news scan', () => {
     // The articles with their own address went first, oldest first, though the Google News ones were found before GDELT's.
     expect(client.calls.slice(0, 2).map((h) => h.replace(` ${run}`, ''))).toEqual(['CAIR condemns threats to Islamic center', 'Unclear report near a mosque'])
     const found = await rows()
-    expect(found.find((r) => r.url.endsWith('-vandal'))?.status).toBe('lead')
+    // The Google News headline was looked up in GDELT, which has the publisher's own address: read there (its page is too short to count as read in full), and the lead links to it.
+    const vandal = found.find((r) => r.url === `https://testvilledaily.example/${run}/vandal`)!
+    expect(vandal.status).toBe('lead')
+    expect(vandal.assessment?.article).toMatchObject({ from_page: false, found_via: `https://news.google.com/rss/articles/${run}-vandal` })
     // The dinner, found with the vandalism story at the same moment, was read before it (skipped) or waits, unread.
     const dinner = found.find((r) => r.url.endsWith('-dinner'))!
     expect(dinner.status === 'skipped' || (dinner.status === 'pending' && dinner.attempts === 0)).toBe(true)
