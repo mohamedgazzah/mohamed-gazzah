@@ -22,6 +22,10 @@
  *    editors, with the record named on the lead (matched_incident_id).
  *  - No clear match: the article goes on as before, with the records it was
  *    compared with listed as possible duplicates.
+ *
+ * The same comparison also lists the incidents other articles have reported
+ * that are not records yet (open groups, ./groups.ts): an article that reports
+ * one of them joins its lead as another report of the incident (item 98).
  */
 import 'server-only'
 import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
@@ -51,7 +55,7 @@ import { audit } from '@/server/admin/audit'
 import { revalidateRecord } from '@/server/shared/revalidate'
 import { compareWithRecords, type ArticleInput, type CallLimits, type MatchResult, type ScanClient } from './assess'
 import { withOfficialFinding } from '@/lib/official-finding'
-import { citeSentences, findingUpdate, type newSource } from './autopublish'
+import { citeSentences, findingUpdate, publicSentences, type newSource } from './autopublish'
 import { normalizeUrl } from './parse'
 
 type Candidate = typeof newsCandidates.$inferSelect
@@ -159,6 +163,12 @@ export function summarySentences(summary: string): string[] {
   return splitSentences(summary).map((s) => s.replace(/\[\d{1,3}\]/g, '').replace(/\s+([.,;:!?])/g, '$1').trim())
 }
 
+/** An incident not yet a record, as its best-informed article's reading tells it: the public summary it wrote, else its own summary. */
+export function incidentSentences(a: Pick<StoredAssessment, 'public_summary' | 'summary'>): string[] {
+  const own = publicSentences(a.public_summary)
+  return own.length ? own : summarySentences(a.summary)
+}
+
 /** The scan's reading in a line, for the comparison. */
 function readingLine(a: StoredAssessment): string {
   const place = [a.city, a.state_code].filter(Boolean).join(', ') || 'place not stated'
@@ -166,24 +176,68 @@ function readingLine(a: StoredAssessment): string {
   return `${a.relevance}, ${a.confidence} confidence; incident date ${a.incident_date ?? 'not stated'}; ${place}; ${types}; target ${a.target_type ? TARGET_TYPE_META[a.target_type].label : 'not stated'}. ${a.summary}`
 }
 
-/** Asks the model whether the article reports one of the records. */
-export function judgeSameIncident(client: ScanClient, model: string, article: ArticleInput, reading: StoredAssessment, targets: readonly MatchTarget[], limits?: CallLimits): Promise<MatchResult> {
+/**
+ * An incident other articles have reported that is not a record yet: an open
+ * group (./groups.ts), compared alongside the records under its LEAD- id.
+ */
+export type GroupTarget = {
+  /** LEAD- and the first eight characters of its lead's id. */
+  id: string
+  leadId: string
+  title: string
+  sentences: string[]
+  date: string
+  datePrecision: string
+  place: string
+  types: IncidentType[]
+  target: TargetType | null
+  /** "not yet published; 3 news reports, an editor is checking it". */
+  status: string
+}
+
+/**
+ * Asks the model whether the article reports one of the records, or one of
+ * the incidents other articles have reported that are not records yet. One call.
+ */
+export function judgeSameIncident(
+  client: ScanClient,
+  model: string,
+  article: ArticleInput,
+  reading: StoredAssessment,
+  targets: readonly MatchTarget[],
+  limits?: CallLimits,
+  groups: readonly GroupTarget[] = [],
+): Promise<MatchResult> {
   return compareWithRecords(
     client,
     model,
     {
-      article,
+      // The records and groups are listed below the reading; the known incidents given with the reading are not repeated.
+      article: { ...article, known: undefined },
       reading: readingLine(reading),
-      records: targets.map((t) => ({
-        id: t.id,
-        title: t.title,
-        sentences: summarySentences(t.summary),
-        date: t.dateStart,
-        datePrecision: t.datePrecision,
-        place: [t.city, stateByFips(t.stateFips)?.name].filter(Boolean).join(', '),
-        types: t.incidentTypes.map((x) => INCIDENT_TYPE_META[x].label),
-        target: TARGET_TYPE_META[t.targetType].label,
-      })),
+      records: [
+        ...targets.map((t) => ({
+          id: t.id,
+          title: t.title,
+          sentences: summarySentences(t.summary),
+          date: t.dateStart,
+          datePrecision: t.datePrecision,
+          place: [t.city, stateByFips(t.stateFips)?.name].filter(Boolean).join(', '),
+          types: t.incidentTypes.map((x) => INCIDENT_TYPE_META[x].label),
+          target: TARGET_TYPE_META[t.targetType].label,
+        })),
+        ...groups.map((g) => ({
+          id: g.id,
+          title: g.title,
+          sentences: g.sentences,
+          date: g.date,
+          datePrecision: g.datePrecision,
+          place: g.place,
+          types: g.types.map((x) => INCIDENT_TYPE_META[x].label),
+          target: g.target ? TARGET_TYPE_META[g.target].label : 'not stated',
+          status: g.status,
+        })),
+      ],
     },
     limits,
   )

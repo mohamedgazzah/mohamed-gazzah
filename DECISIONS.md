@@ -907,6 +907,87 @@ and components stand.
     - The methodology version stays 1.0: the site has not launched, and every change so far is part
       of the launch version.
 
+## One incident, one lead (December 22, 2026)
+
+98. **Reports of one incident share one lead, which cites them all; Google News headlines are read
+    at their publisher; every reading is given the incidents already known.** The owner, December
+    22, 2026, on the lead "Congressional Black Caucus honors two Black men killed while protecting
+    muslim worshippers - AFRO News", which said "No record could be built: The article does not say
+    where in the United States it happened": "if the agent actually read through it, it would see
+    that this was talking about the terrorist attack against the islamic society of milwaukee […]
+    this would be a link which could be cited for one major incident […] as opposed to many
+    different sources that are disconnected", and "the more sources a single event has the better".
+    It extends items 92–95 (`src/server/jobs/news/resolve.ts`, `groups.ts`,
+    `src/server/admin/lead-group.ts`).
+    - **A Google News item is looked up in GDELT** before it is read, since its link is a redirect
+      the scan cannot follow and it never calls Google's internal endpoints: one DOC API query in
+      artlist mode for the headline as an exact phrase (without the outlet Google News adds; the
+      longest run of plain words, at most ten), three days either side of its date, sent in turn
+      with the scan's other GDELT requests (one every 6 seconds; GDELT asks for one every 5). A
+      result is taken only when its title matches closely (shared words 0.85 or more, a trailing
+      site name ignored) and it is from the outlet Google News named (its domain, else the page's
+      own site name; a news agency only at its own domain). That page is read in full, and the lead
+      and record cite the publisher's address; the reading keeps the Google link
+      (`article.found_via`) and whether the page was read (`article.from_page`). In an 85-second
+      pass a lookup is sent only while its page, a reading and a comparison could still follow
+      (about three a pass); an item whose turn would come too late waits for the next pass, its try
+      not counted. Not verifiable from the build environment, which cannot reach GDELT: how GDELT
+      tokenizes a quoted phrase with punctuation, and the words it answers a refused query with
+      (the lookup then reads the headline, as before).
+    - **Each reading is given the incidents already known**, after the article (the cached
+      instructions stay the same for every article): up to eight, each with its id, title, place,
+      date, status and a one-line summary. Records on the site dated within a year before the
+      article and open leads made in the last 120 days, at most four of each, chosen by the
+      trigram word similarity (pg_trgm, 0.25 or more) of the article's headline and text to their
+      titles, headlines and summaries, plus up to two of the most serious recent ones (a death, or
+      severity 4 or 5, within 60 days). The reading's `known_incident` gives the id of the one the
+      article reports, follow-ups included ("" for none: a string, within the structured-output
+      limits). An open lead's id is `LEAD-` and the first eight hexadecimal digits of its id.
+    - **One lead per incident.** A lead the scan made that no one has triaged is an open incident;
+      its reports are the articles linked to it (`news_candidates.lead_id`, status `lead`), ranked:
+      relevant, with a state, read in full, dated, typed, by confidence, then by what it states.
+      The comparison of item 93 (one call, at most one an article) now also lists the open leads in
+      the same state (and city) within a week and the one the reading named. A clear match (not low
+      confidence) adds the article to that lead instead of making a new one: the lead's headline
+      and link become its best report's, and it counts once against the daily lead limit. A report
+      of a record already on the site is added to it, or names it, as in item 93. No schema change:
+      the grouping is in `lead_id`, `leads.matched_incident_id` and the reading's JSON
+      (`match.lead_id` and `match.against`, `possible_groups`, `known`, `group_check`).
+    - **The record cites every report.** The lead page lists them (outlet, headline and link, date,
+      read in full or headline only, found through Google News). The record put to the vote is built
+      from the best-informed report (item 92), and every other is added to it as a further source by
+      the step that adds an article to a record (item 93), with what it adds: its legal steps from
+      the incident on (a step older than the record's latest does not move its legal status back),
+      each with the agency that took it; every agency it names, listed or on a step; each official
+      finding that changes what the record says, dated, a finding it does not date dated the day it
+      was published (item 97); its statements and the facts the first leaves unstated. They are
+      added in the order they were published (on one day, those read only from their headline
+      first), so the timeline follows the story and a report read in full has the last word on its
+      day. Adding the lead to a record adds them all the same way, each with the record's own window
+      for steps, as when one is added alone. A report read only from its headline is cited by
+      outlet, headline, link and date, the editor notes say it was not read in full, and it does not
+      count toward V2: for a lead's reports, V2 takes two independent news outlets read in full (a
+      single article an editor adds to a record counts as before). The publishing gate of item 84 is
+      unchanged, but a lead with other reports, or near another open lead, is not published by
+      itself: it goes to the editors.
+    - **Regrouping at the start of each pass** (with the model): open leads the scan made, and leads
+      it closed as out of scope whose reading names no state (not roundups), are compared once with
+      the known incidents they may report (in their state, or, with no state, by wording). A clear
+      match makes the two leads one (the better-informed keeps the articles; the other is closed as
+      a duplicate by the scan, "Closed automatically by the news scan: Another report of the
+      incident of lead …"), or names the record it reports (an open lead's `matched_incident_id`; a
+      closed one is reopened for the vote, or, when only its headline was read, of a record the scan
+      published, and it adds nothing, not even an official finding, closed as that record's
+      duplicate). The reading keeps what it was compared with (`group_check`), so a lead is compared
+      again only with an incident new since; leads an editor has triaged are never touched. At most
+      40 leads looked at and 8 comparisons (in 60 seconds) in the morning's pass, 12 and 2 in an
+      85-second pass, started only while the pass's first articles could still start. Leads already
+      in production are not changed by hand: the passes regroup them.
+    - **Cost** (docs/DEPLOY.md, step 8.5.10): GDELT is free; the list of known incidents adds about
+      500 tokens, about $0.002 a reading; a comparison is about $0.01; a Google News item read in
+      full at its publisher about $0.005–0.01 more than its headline. About $0.02 an article, up to
+      about $0.03.
+
 ## Combining two records of one incident (December 22, 2026)
 
 99. **Two published records of one incident are combined into one, in one vote, by a senior editor,

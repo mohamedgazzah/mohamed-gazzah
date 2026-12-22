@@ -134,6 +134,9 @@ export const NewsAssessmentSchema = z.object({
   public_summary: z
     .array(z.string())
     .describe('Only for a new_incident, otherwise empty: two to four neutral sentences that could be published as written, one per item, stating only what the article reports and naming no person.'),
+  known_incident: z
+    .string()
+    .describe('The id of the known incident listed with the article that it reports (the same event, or a later development in it), exactly as listed; "" when it reports none of them or none is listed.'),
 })
 
 export type NewsAssessment = z.infer<typeof NewsAssessmentSchema>
@@ -160,6 +163,7 @@ type LaterFields =
   | 'official_finding'
   | 'legal_steps'
   | 'statements'
+  | 'known_incident'
 
 /**
  * The scan's comparison of an article with records already on the site
@@ -167,18 +171,24 @@ type LaterFields =
  * what came of it.
  */
 export type StoredMatch = {
-  /** The records compared: the possible duplicates in the same place and week. */
+  /** The records compared: the possible duplicates in the same place and week, and the known incident the reading named. */
   candidates: string[]
+  /** The open incident groups compared (their leads), not yet records: src/server/jobs/news/groups.ts. */
+  groups?: string[]
   /** The record the model judged the article to report; null for none. */
   incident_id: string | null
+  /** The open group (its lead) the model judged the article to report; null for none. */
+  lead_id?: string | null
+  /** For an open group: its best-informed article then (news_candidates.id), whose summary's sentences supported_sentences number. */
+  against?: string | null
   confidence: Confidence
   reason: string
-  /** Sentences of that record's summary (1 = first) the article also reports. */
+  /** Sentences of that record's (or open group's) summary (1 = first) the article also reports. */
   supported_sentences: number[]
   /** The article reports something the record does not (a later legal step, an official finding). */
   new_information: boolean
-  /** attached: added as a source; update: an update lead for the editors; none: no clear match. */
-  outcome: 'attached' | 'update' | 'none'
+  /** attached: added as a source; update: an update lead for the editors; grouped: another report of an open lead's incident; none: no clear match. */
+  outcome: 'attached' | 'update' | 'grouped' | 'none'
   /** Why it was not added to the record by itself, when it was not. */
   why?: string
 }
@@ -190,6 +200,10 @@ export type ArticleDetails = {
   published_date: string | null
   author: string | null
   wire: string | null
+  /** The page itself was read, not only the headline or the feed's snippet. Missing on readings stored before it was kept. */
+  from_page?: boolean
+  /** The Google News link the article was found through, when its own address was then found through GDELT (src/server/jobs/news/resolve.ts). */
+  found_via?: string | null
 }
 
 type LegalStep = NewsAssessment['legal_steps'][number]
@@ -201,8 +215,14 @@ export type StoredAssessment = Omit<NewsAssessment, LaterFields> &
     legal_steps?: (Omit<LegalStep, 'agency'> & { agency?: string })[]
     /** Records in the same place within a week of the reported date: possible duplicates. */
     possible_duplicates: string[]
+    /** Open incident groups (their leads) in the same place within a week: possible duplicates not yet records. */
+    possible_groups?: string[]
+    /** The known incidents listed with the article when it was read (record ids, and LEAD- keys of open groups). */
+    known?: string[]
     match?: StoredMatch | null
     article?: ArticleDetails | null
+    /** When the regrouping step (src/server/jobs/news/groups.ts) last compared this lead's reading, and with what: it is compared again only with incidents not in the list. */
+    group_check?: { at: string; against: string[] }
   }
 
 export type NewsUsage = {

@@ -140,6 +140,7 @@ export default async function LeadsPage(props: PageProps<'/admin/leads'>) {
             <p className="mt-1 font-semibold">
               <Link href={`/admin/leads/${l.id}`}>{l.headline}</Link>
             </p>
+            {l.reports > 1 ? <p className="mt-1 text-sm">{l.reports} news reports of this incident</p> : null}
             {filter === 'auto_closed' && l.triageReason ? (
               <p className="mt-1 text-sm">Closed: {l.triageReason.slice(AUTO_CLOSED_REASON_PREFIX.length)}</p>
             ) : l.scan ? (
