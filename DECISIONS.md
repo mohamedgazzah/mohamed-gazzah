@@ -597,9 +597,17 @@ and components stand.
     rounds). The wordmark itself is drawn from DM Sans at weight 400 (its R matches that weight
     exactly); the icon's R is weight 500, which holds up better at 16 px.
 
+## Who runs it (December 22, 2026)
+
+96. **The editors are anonymous, and anyone may apply to become one** (owner's decision): the About
+    page says the editors who keep the record are anonymous, that anyone can apply to become an
+    editor and review records before they are published, and that every application is reviewed.
+    The application process is not built yet ("don't do it yet"), and the page says applications
+    are not open. The About page has no funding section.
+
 ## Open questions (**Ask**)
 
-- Organizational home, media lawyer, and the contents of About (team, board, funding).
+- Organizational home and media lawyer.
 - Final project name. (The domain is settled: item 83; the tab icon, item 91.)
 - Whether submissions should create drafts directly (item 16).
 - A US Muslim population source for per-capita rates (Phase 2 choropleth).
