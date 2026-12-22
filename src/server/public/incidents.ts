@@ -35,7 +35,7 @@ export function whereClause(f: Filters): SQL {
   return and(...conds)!
 }
 
-function orderBy(sort: Sort) {
+export function orderBy(sort: Sort) {
   switch (sort) {
     case 'oldest':
       return [asc(pi.dateStart), asc(pi.id)]

@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ChevronDown, Download, FileSpreadsheet, Printer, SearchX, Table2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, SearchX, Table2, X } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
@@ -13,6 +13,20 @@ import { ExploreToolbar } from '@/components/explore/ExploreToolbar'
 import { FilterDrawer, FilterSheet } from '@/components/explore/FilterDrawer'
 import { FilterRail } from '@/components/explore/FilterRail'
 import { ResultsBar } from '@/components/explore/ResultsBar'
+import { ChartPanel } from '@/components/explore/ChartPanel'
+import { ColumnsChooser } from '@/components/explore/ColumnsChooser'
+import { RecordGrid } from '@/components/explore/RecordGrid'
+import { ResultsActions } from '@/components/explore/ResultsActions'
+import { SummaryPanel } from '@/components/explore/SummaryPanel'
+import { ViewTabs } from '@/components/explore/ViewTabs'
+import { chartSpec } from '@/lib/chart-spec'
+import { datasetApa } from '@/lib/citation-formats'
+import { viewUrl } from '@/lib/explore-links'
+import { queryInWords } from '@/lib/provenance'
+import { STATE_SHAPES, UNMAPPED_STATES } from '@/server/public/geo'
+import { exportFields, recordsForDownload } from '@/server/public/downloads'
+import { listReleases } from '@/server/public/releases'
+import { chartData, summaryPivot } from '@/server/public/summary'
 import { DEFAULT_EXPLORE_LEVELS } from '@/db/enums'
 import {
   PAGE_SIZE,
@@ -21,6 +35,7 @@ import {
   chips,
   describeScope,
   explorePath,
+  isCountView,
   normalizeIncomingQuery,
   parseFilters,
   parseViewState,
@@ -39,7 +54,7 @@ export const metadata: Metadata = {
   description: 'A map and list of every published record, filtered by date, place and type. Filters are kept in the URL, so any view can be shared, printed and downloaded.',
 }
 
-const VIEW_LABELS: Record<View, string> = { table: 'Table', cards: 'Cards' }
+const VIEW_LABELS: Record<View, string> = { table: 'Table', cards: 'Cards', summary: 'Summary', chart: 'Chart' }
 
 export default async function ExplorePage(props: PageProps<'/incidents'>) {
   const sp = await props.searchParams
@@ -52,7 +67,9 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
 
   const today = todayIso()
   const focusCode = filters.state.length === 1 ? filters.state[0]! : null
-  const [result, byState, typeCounts, focusData, everyCity, everyState] = await Promise.all([
+  const counting = isCountView(vs.view)
+  const gridFields = vs.fields && vs.view === 'table' ? exportFields(vs.fields) : null
+  const [result, byState, typeCounts, focusData, everyCity, everyState, summary, chart, gridRows, releases] = await Promise.all([
     searchIncidents(filters, { sort: vs.sort, page: vs.page }),
     countsByState(filters),
     countsByType({ ...filters, type: [] }),
@@ -62,6 +79,12 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
     focusCode ? countsByCity({ ...filters, state: [], city: null }) : null,
     // …and every state's own count, so the states around it give the number their link would show.
     focusCode ? countsByState({ ...filters, state: [], city: null }) : null,
+    // Counts instead of records: the summary table or the chart (src/server/public/summary.ts).
+    vs.view === 'summary' ? summaryPivot(filters, vs.by, vs.by2, today) : null,
+    vs.view === 'chart' ? chartData(filters, vs.by, vs.by2, today) : null,
+    // The table with chosen columns: this page of records, with exactly the downloads' values.
+    gridFields ? recordsForDownload(filters, { sort: vs.sort, fields: gridFields, extra: ['id', 'slug', 'auto_published'], limit: PAGE_SIZE, offset: (vs.page - 1) * PAGE_SIZE }) : null,
+    listReleases(1),
   ])
   if (result.page !== vs.page && result.total > 0) redirect(explorePath(filters, { ...vs, page: result.page }))
 
@@ -73,8 +96,6 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
   const noun = includesV1 ? 'incident' : 'verified incident'
   const first = result.total ? (result.page - 1) * result.pageSize + 1 : 0
   const last = Math.min(result.page * result.pageSize, result.total)
-  const qs = serializeFilters(filters)
-  const withQs = (path: string) => (qs ? `${path}?${qs}` : path)
   const dateDesc = vs.sort === 'newest'
 
   const stateCount = Object.keys(byState).length
@@ -105,12 +126,18 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
   // With no filter set, the list holds every published record, single-source (V1) reports included.
   const tryInstead = datesSet ? (othersSet ? 'Try other dates or fewer filters' : 'Try other dates') : othersSet ? 'Try fewer filters' : 'No records yet'
 
-  // Each link's full name starts with its visible words, so speech input can say what it sees.
-  const downloads = [
-    { href: withQs('/incidents/download'), label: 'Incidents (CSV)', short: 'CSV', name: 'CSV file of these incidents', Icon: Download, download: true },
-    { href: withQs('/incidents/download/states'), label: 'Totals by state (CSV)', short: 'Totals by state', name: 'Totals by state (CSV)', Icon: FileSpreadsheet, download: true },
-    { href: withQs('/incidents/print'), label: 'Print or save as PDF', short: 'Print', name: 'Print or save as PDF', Icon: Printer, download: false },
-  ]
+  // Cite this view, the copy link and the chart's figure (src/lib/chart-spec.ts).
+  const citeUrl = viewUrl(filters, vs, false)
+  const citation = datasetApa({ version: releases[0]?.version ?? null, accessed: today, url: citeUrl, query: queryInWords(filters) })
+  const exportColumns = exportFields(vs.fields).length
+  const chartFile = chart
+    ? {
+        spec: chartSpec(chart.model, { noun, subtitle: queryInWords(filters), url: citeUrl, today, range: chart.pivot.range, unmapped: new Set(UNMAPPED_STATES.map((s) => s.code)) }),
+        sprite: STATE_SHAPES[0]!.href.split('#')[0]!,
+        fileName: `record-chart-by-${vs.by}${vs.by2 ? `-and-${vs.by2}` : ''}-${today}`,
+      }
+    : null
+
 
   return (
     <main className="wrap pt-6 md:pt-8">
@@ -170,46 +197,10 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
                 </span>
               </h2>
               {result.total ? (
-                <>
-                  {/* Wide screens: three short buttons, each named in full for screen readers. */}
-                  <div className="no-print hidden items-center gap-1.5 xl:flex">
-                    {downloads.map(({ href, short, name, Icon, download }) =>
-                      download ? (
-                        <a key={href} href={href} className="btn btn-secondary btn-sm" aria-label={name} download>
-                          <Icon aria-hidden="true" className={short === 'CSV' ? 'nudge-down' : undefined} />
-                          {short}
-                        </a>
-                      ) : (
-                        <Link key={href} href={href} className="btn btn-secondary btn-sm" aria-label={name}>
-                          <Icon aria-hidden="true" />
-                          {short}
-                        </Link>
-                      ),
-                    )}
-                  </div>
-                  <details className="no-print results-menu relative xl:hidden">
-                    <summary className="btn btn-secondary btn-sm list-none">
-                      <Download aria-hidden="true" />
-                      Download or print
-                      <ChevronDown aria-hidden="true" />
-                    </summary>
-                    <div className="glass-strong results-menu-sheet">
-                      {downloads.map(({ href, label, Icon, download }) =>
-                        download ? (
-                          <a key={href} href={href} className="menu-item" download>
-                            <Icon aria-hidden="true" size={16} /> {label}
-                          </a>
-                        ) : (
-                          <Link key={href} href={href} className="menu-item">
-                            <Icon aria-hidden="true" size={16} /> {label}
-                          </Link>
-                        ),
-                      )}
-                    </div>
-                  </details>
-                </>
+                <ResultsActions filters={filters} view={vs} total={result.total} columns={exportColumns} citation={citation} link={viewUrl(filters, vs)} chart={chartFile} />
               ) : null}
             </ResultsBar>
+            <ViewTabs filters={filters} view={vs} />
 
             <p className="print-only mt-3 text-xs">
               <strong>Filters:</strong> {active.length ? active.map((c) => c.label).join(' · ') : 'none (all published records)'}
@@ -219,7 +210,15 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
               Printed {formatDate(today)} from {absoluteUrl(canonical ? `/incidents?${canonical}` : '/incidents')}
             </p>
 
-            {result.total === 0 && !focusCode ? (
+            {counting && result.total === 0 ? (
+              <section aria-labelledby="empty-heading" className="panel mt-6">
+                <EmptyResult />
+              </section>
+            ) : summary ? (
+              <SummaryPanel pivot={summary} filters={filters} view={vs} noun={noun} />
+            ) : chart && chartFile ? (
+              <ChartPanel model={chart.model} range={chart.pivot.range} spec={chartFile.spec} sprite={chartFile.sprite} fileName={chartFile.fileName} filters={filters} view={vs} noun={noun} />
+            ) : result.total === 0 && !focusCode ? (
               <section aria-labelledby="empty-heading" className="panel mt-6">
                 <EmptyResult />
               </section>
@@ -342,7 +341,7 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
               </section>
             )}
 
-            {result.total ? (
+            {result.total && !counting ? (
               <section aria-labelledby="list-heading" className="mt-12">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h3 id="list-heading" className="text-xl leading-tight">
@@ -368,6 +367,7 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
                         ))}
                       </span>
                     </nav>
+                    <ColumnsChooser filters={filters} view={vs} />
                     <nav aria-label="View" className="flex items-center gap-2">
                       <span className="kicker max-sm:sr-only">View</span>
                       <span className="segmented">
@@ -382,7 +382,9 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
                 </div>
 
                 <div className="mt-5">
-                  {vs.view === 'cards' ? (
+                  {gridFields && gridRows ? (
+                    <RecordGrid fields={gridFields} rows={gridRows} caption={`Incidents ${formatNumber(first)} to ${formatNumber(last)} of ${formatNumber(result.total)}, with the chosen columns`} />
+                  ) : vs.view === 'cards' ? (
                     <ul className="ledger">
                       {result.rows.map((r) => (
                         <li key={r.id}>
@@ -424,7 +426,7 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
    * Zoomed into a state it sits in the map card, under its heading, and the card's "All states" is the way back.
    */
   function EmptyResult() {
-    const Heading = zoomedEmpty ? 'h4' : 'h3'
+    const Heading = zoomedEmpty && !counting ? 'h4' : 'h3'
     return (
       <div className="empty-result">
         <span className="icon-chip" aria-hidden="true">

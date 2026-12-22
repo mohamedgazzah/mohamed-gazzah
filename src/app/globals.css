@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import '../styles/tokens.css';
+@import '../styles/explorer.css';
 
 /* Only token colors exist: the default Tailwind palette is removed. */
 @theme {
