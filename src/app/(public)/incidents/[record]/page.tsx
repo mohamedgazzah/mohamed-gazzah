@@ -9,7 +9,7 @@ import { citations } from '@/lib/citations'
 import { formatTimestamp, isoTimestamp, todayIso } from '@/lib/format'
 import { incidentPath, parseRecordParam } from '@/lib/slug'
 import { stripMarkers } from '@/lib/summary'
-import { allRecordPaths, getIncident, getRelated, type IncidentListItem } from '@/server/public/incidents'
+import { allRecordPaths, combinedInto, getCombination, getIncident, getRelated, type IncidentListItem } from '@/server/public/incidents'
 
 // Statically generated at build time and refreshed in the background. If the
 // database is unreachable, the last good copy keeps being served.
@@ -59,10 +59,15 @@ export default async function IncidentPage(props: PageProps<'/incidents/[record]
   const parsed = parseRecordParam(record)
   if (!parsed) notFound()
   const inc = await getIncident(parsed.id)
-  if (!inc) notFound()
+  if (!inc) {
+    // A record combined into another (DECISIONS.md, item 99): its address, with or without the slug, leads to the record kept.
+    const kept = await getCombination(parsed.id)
+    if (kept) permanentRedirect(incidentPath(kept.id, kept.slug))
+    notFound()
+  }
   if (parsed.slug !== inc.slug) permanentRedirect(incidentPath(inc.id, inc.slug))
 
-  const related = await getRelated(inc)
+  const [related, combined] = await Promise.all([getRelated(inc), inc.combinedIds.length ? combinedInto(inc.id) : []])
   const cite = citations({ id: inc.id, slug: inc.slug, title: inc.title, updatedAt: isoTimestamp(inc.updatedAt), autoPublished: inc.autoPublished }, todayIso())
   const hasRelated = related.sameCity.length + related.samePerpetrator.length + related.sameCase.length > 0
   const path = incidentPath(inc.id, inc.slug)
@@ -80,7 +85,7 @@ export default async function IncidentPage(props: PageProps<'/incidents/[record]
         </Link>
       </div>
       <IncidentView
-        data={{ ...inc, updatedAt: inc.updatedAt }}
+        data={{ ...inc, updatedAt: inc.updatedAt, combined }}
         actions={
           <>
             <a href="#cite" className="link link-sm">

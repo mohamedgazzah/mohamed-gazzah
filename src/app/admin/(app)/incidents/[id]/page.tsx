@@ -9,7 +9,7 @@ import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { incidentPath } from '@/lib/slug'
 import { stateByFips } from '@/lib/states'
 import { caseOptions } from '@/server/admin/cases'
-import { combinedAt, combinedFrom, orientPairs, pairWhy } from '@/server/admin/combine'
+import { STAGE_LABEL, combinedAt, combinedFrom, orientPairs, pairWhy } from '@/server/admin/combine'
 import { BLOCKER_MESSAGES, codeMessage } from '@/server/admin/errors'
 import { findDuplicates, loadDraft, loadWorkflowContext, type DuplicateCandidate } from '@/server/admin/incidents'
 import { can } from '@/server/admin/permissions'
@@ -64,7 +64,6 @@ function stoppedMessage(step: unknown, why: unknown, where = 'in the leads inbox
 
 const placeLine = (d: Pick<DuplicateCandidate, 'dateStart' | 'city' | 'stateFips'>) =>
   `${formatDate(d.dateStart)}, ${formatPlace(d.city, stateByFips(d.stateFips)?.code) || stateByFips(d.stateFips)?.name || ''}`
-const STAGE_LABEL = { proposal: 'Combine', in_progress: 'Continue combining', ready: 'Finish combining' } as const
 
 export default async function RecordPage(props: PageProps<'/admin/incidents/[id]'>) {
   const me = await requireUser()

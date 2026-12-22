@@ -246,6 +246,10 @@ export default function MethodologyPage() {
               Every change to a published record is listed in its change log, with the date and a one-line reason. Legal demands go to counsel: records are
               removed only on a legal or factual basis, never because of pressure alone.
             </p>
+            <p className="t-body">
+              When two records turn out to describe the same incident, a senior editor combines them: the record kept cites every source of both, the other
+              record’s address leads to it, and its page says which record was combined into it and when.
+            </p>
             <div>
               <Link href="/report?mode=correction" className="link">
                 Request a correction

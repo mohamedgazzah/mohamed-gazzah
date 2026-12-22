@@ -82,6 +82,8 @@ export type IncidentViewData = {
   autoPublished?: boolean
   /** Approved and published by one editor alone (one-editor mode, src/lib/single-editor.ts). */
   singleEditorReview?: boolean
+  /** Records combined into this one because they described the same incident, and when (DECISIONS.md, item 99). */
+  combined?: { id: string; date: string }[]
   updatedAt: string | null
 }
 
@@ -194,6 +196,12 @@ export function IncidentView({
             This is a fictional demonstration record used for development. It describes no real event.
           </p>
         ) : null}
+        {data.combined?.map((c) => (
+          <p key={c.id} className="record-flag" role="note">
+            {c.id} was combined into this record on {formatDate(c.date, 'day', 'long')}, because both described the same incident.{' '}
+            <Link href="/methodology#corrections">How records are corrected</Link>
+          </p>
+        ))}
       </div>
 
       <div className="grid-row record-body">
@@ -404,6 +412,7 @@ export function IncidentView({
                   <Link href={`/methodology#verification-${publicLevel.toLowerCase()}`}>How we verify</Link>
                 </Fact>
               ) : null}
+              {data.combined?.length ? <Fact term="Combined from">{data.combined.map((c) => c.id).join(', ')}</Fact> : null}
               <Fact term="Record">{data.id || 'New draft'}</Fact>
             </dl>
           </div>

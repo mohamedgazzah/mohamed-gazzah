@@ -6,7 +6,7 @@
 import 'server-only'
 import { and, asc, count, countDistinct, desc, eq, getViewSelectedFields, max, ne, or, sql, type SQL } from 'drizzle-orm'
 import { publicDb } from '@/db/public'
-import { publicIncidents as pi, type PublicIncident } from '@/db/schema'
+import { publicCombinedRecords as pc, publicIncidents as pi, type PublicIncident } from '@/db/schema'
 import { PAGE_SIZE, type Filters, type Sort } from '@/lib/filters'
 
 const list = (values: readonly (string | number)[]) => sql.param(values)
@@ -104,6 +104,21 @@ const { searchText: _searchText, searchDocument: _searchDocument, ...detailColum
 export async function getIncident(id: string): Promise<PublicIncidentDetail | null> {
   const rows = await publicDb().select(detailColumns).from(pi).where(eq(pi.id, id)).limit(1)
   return rows[0] ?? null
+}
+
+/**
+ * Where a record combined into another now lives (DECISIONS.md, item 99): the
+ * live record's id and slug, for the permanent redirect. Null for any other id.
+ */
+export async function getCombination(id: string): Promise<{ id: string; slug: string } | null> {
+  const rows = await publicDb().select({ id: pi.id, slug: pi.slug }).from(pc).innerJoin(pi, eq(pi.id, pc.combinedInto)).where(eq(pc.id, id)).limit(1)
+  return rows[0] ?? null
+}
+
+/** The records combined into this one, with the date each was, for the notice on its page. */
+export async function combinedInto(id: string): Promise<{ id: string; date: string }[]> {
+  const rows = await publicDb().select({ id: pc.id, at: pc.combinedAt }).from(pc).where(eq(pc.combinedInto, id)).orderBy(asc(pc.id))
+  return rows.map((r) => ({ id: r.id, date: r.at.slice(0, 10) }))
 }
 
 export type RelatedGroups = { sameCity: IncidentListItem[]; samePerpetrator: IncidentListItem[]; sameCase: IncidentListItem[] }

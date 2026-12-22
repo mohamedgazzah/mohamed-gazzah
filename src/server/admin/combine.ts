@@ -741,6 +741,9 @@ export async function orientPairs(id: string, others: string[]): Promise<Map<str
   return out
 }
 
+/** The button that opens a pair, by how far its combination has got. */
+export const STAGE_LABEL: Record<DuplicatePair['stage'], string> = { proposal: 'Combine', in_progress: 'Continue combining', ready: 'Finish combining' }
+
 /** Why a pair looks like one incident, in a line. */
 export function pairWhy(p: { days: number; sameCity: boolean; cityMissing: string | null; textScore: number; km?: number | null }): string {
   const parts = [p.days === 0 ? 'the same day' : `${p.days} ${p.days === 1 ? 'day' : 'days'} apart`]
