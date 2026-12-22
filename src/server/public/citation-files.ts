@@ -56,6 +56,7 @@ export async function recordCitation(param: string, format: CitationFormat): Pro
     city: inc.city,
     stateCode: inc.stateCode,
     incidentTypes: inc.incidentTypes,
+    autoPublished: inc.autoPublished,
   }
   const body = format === 'bib' ? `${recordBibtex(rec, today)}\n` : `${recordRis(rec, today)}\r\n`
   return fileResponse(body, MIME[format], `${inc.id}.${format}`, CACHE)

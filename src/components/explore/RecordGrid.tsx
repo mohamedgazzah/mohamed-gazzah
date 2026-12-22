@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { TableKeyboardNav } from '@/components/TableKeyboardNav'
+import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import type { DictionaryField } from '@/lib/dictionary'
 import { incidentPath } from '@/lib/slug'
 import type { ExportRow } from '@/lib/record-formats'
@@ -52,6 +53,7 @@ export function RecordGrid({ fields, rows, caption }: { fields: readonly Diction
                     return (
                       <td key={f.column} className={NUMERIC.test(f.type) ? 'num' : f.column === 'summary' ? 'grid-long' : undefined}>
                         {linked ? <Link href={href}>{text || String(r.id)}</Link> : text}
+                        {linked && r.auto_published === true ? <span className="mt-1 block text-xs whitespace-normal">{AUTO_PUBLISHED_LABEL}</span> : null}
                       </td>
                     )
                   })}

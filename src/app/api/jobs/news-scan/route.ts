@@ -1,4 +1,6 @@
+import { after } from 'next/server'
 import { authorizedJob } from '@/server/jobs/auth'
+import { archivePending } from '@/server/jobs/archive'
 import { runNewsScan } from '@/server/jobs/news/scan'
 
 export const dynamic = 'force-dynamic'
@@ -13,6 +15,9 @@ export async function GET(request: Request) {
   if (!authorizedJob(request)) return new Response('Unauthorized', { status: 401 })
   const collect = new URL(request.url).searchParams.get('collect') !== '0'
   const result = await runNewsScan({ collect, deadline: Date.now() + 270_000 })
+  // Sources of records the scan published are archived after the response, as an editor's save does; the scheduled job retries.
+  const sourceIds = result.publishedRecords.flatMap((r) => r.sourceIds)
+  if (sourceIds.length) after(() => archivePending({ ids: sourceIds }).catch((e) => console.error('[archive]', (e as Error).message)))
   // A run that could reach no source at all reports failure, so the scheduler shows it.
   return Response.json({ ok: !result.allFeedsFailed, job: 'news-scan', ...result }, { status: result.allFeedsFailed ? 502 : 200 })
 }

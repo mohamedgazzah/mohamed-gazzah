@@ -107,7 +107,7 @@ export function FilterRail({ filters, view }: { filters: Filters; view: ViewStat
 
       <Group legend="Verification level" open={true}>
         <p className="hint mb-1">
-          Counts include V3 and V2 by default.{' '}
+          All three levels are included by default; single-source reports are labelled.{' '}
           <Link href="/methodology#verification">How records are verified</Link>
         </p>
         <Checks
@@ -115,7 +115,7 @@ export function FilterRail({ filters, view }: { filters: Filters; view: ViewStat
           values={['3', '2', '1'] as const}
           checked={filters.v.map((v) => v.slice(1) as '1' | '2' | '3')}
           label={(v) =>
-            v === '3' ? 'V3 — Confirmed by authorities' : v === '2' ? 'V2 — Independently reported' : 'Include V1 — single-source reports'
+            v === '3' ? 'V3 — Confirmed by authorities' : v === '2' ? 'V2 — Independently reported' : 'V1 — Single-source reports'
           }
         />
       </Group>

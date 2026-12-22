@@ -27,7 +27,7 @@ import { STATE_SHAPES, UNMAPPED_STATES } from '@/server/public/geo'
 import { exportFields, recordsForDownload } from '@/server/public/downloads'
 import { listReleases } from '@/server/public/releases'
 import { chartData, summaryPivot } from '@/server/public/summary'
-import { DEFAULT_VERIFICATION_LEVELS } from '@/db/enums'
+import { DEFAULT_EXPLORE_LEVELS } from '@/db/enums'
 import {
   PAGE_SIZE,
   SORTS,
@@ -83,7 +83,7 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
     vs.view === 'summary' ? summaryPivot(filters, vs.by, vs.by2, today) : null,
     vs.view === 'chart' ? chartData(filters, vs.by, vs.by2, today) : null,
     // The table with chosen columns: this page of records, with exactly the downloads' values.
-    gridFields ? recordsForDownload(filters, { sort: vs.sort, fields: gridFields, extra: ['id', 'slug'], limit: PAGE_SIZE, offset: (vs.page - 1) * PAGE_SIZE }) : null,
+    gridFields ? recordsForDownload(filters, { sort: vs.sort, fields: gridFields, extra: ['id', 'slug', 'auto_published'], limit: PAGE_SIZE, offset: (vs.page - 1) * PAGE_SIZE }) : null,
     listReleases(1),
   ])
   if (result.page !== vs.page && result.total > 0) redirect(explorePath(filters, { ...vs, page: result.page }))
@@ -123,7 +123,8 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
   // The empty panel's heading says what to change; the count above it already says there is nothing.
   const datesSet = !!(filters.from || filters.to)
   const othersSet = active.some((c) => c.key !== 'dates')
-  const tryInstead = datesSet ? (othersSet ? 'Try other dates or fewer filters' : 'Try other dates') : othersSet ? 'Try fewer filters' : 'Nothing is published yet'
+  // With no filter set, the list holds every published record, single-source (V1) reports included.
+  const tryInstead = datesSet ? (othersSet ? 'Try other dates or fewer filters' : 'Try other dates') : othersSet ? 'Try fewer filters' : 'No records yet'
 
   // Cite this view, the copy link and the chart's figure (src/lib/chart-spec.ts).
   const citeUrl = viewUrl(filters, vs, false)
@@ -202,7 +203,7 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
             <ViewTabs filters={filters} view={vs} />
 
             <p className="print-only mt-3 text-xs">
-              <strong>Filters:</strong> {active.length ? active.map((c) => c.label).join(' · ') : 'none (all published records, V2 and V3)'}
+              <strong>Filters:</strong> {active.length ? active.map((c) => c.label).join(' · ') : 'none (all published records)'}
             </p>
             {/* The page's own header and footer replace the browser's, which would carry the address and date. */}
             <p className="print-only mt-1 text-xs text-muted">
@@ -409,8 +410,8 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
 
                 <Pagination page={result.page} pages={result.pages} hrefFor={(n) => explorePath(filters, { ...vs, page: n })} />
                 <p className="mt-8 max-w-[80ch] text-sm text-muted">
-                  {PAGE_SIZE} records per page, in a stable order, so a page number can be cited. Counts include V2 and V3 records unless V1 is
-                  selected. The CSV and the printable version include every matching record, not just this page.
+                  {PAGE_SIZE} records per page, in a stable order, so a page number can be cited. Counts include single-source (V1) reports, each
+                  labelled, unless V1 is switched off. The CSV and the printable version include every matching record, not just this page.
                 </p>
               </section>
             ) : null}
@@ -460,7 +461,7 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
             ) : null}
             {!includesV1 ? (
               <li>
-                <Link href={explorePath({ ...filters, v: ['V1', ...DEFAULT_VERIFICATION_LEVELS] }, base)} className="btn btn-secondary btn-sm">
+                <Link href={explorePath({ ...filters, v: [...DEFAULT_EXPLORE_LEVELS] }, base)} className="btn btn-secondary btn-sm">
                   Include single-source (V1) reports
                 </Link>
               </li>

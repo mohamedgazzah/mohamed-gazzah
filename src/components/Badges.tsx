@@ -11,6 +11,7 @@ import {
   type SourceType,
   type YesNoUnknown,
 } from '@/db/enums'
+import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import type { ReactNode } from 'react'
 import { Tooltip } from './Tooltip'
 import { VerificationMark } from './VerificationMark'
@@ -29,7 +30,7 @@ const TONE: Record<BadgeTone, string> = {
  * Where the explanation and its link are already printed beside the badge,
  * it is plain text: no tooltip, no link (no second tab stop to the same place).
  */
-function Pill({ tone, href, label, tip, tipId, marker, tooltip = true }: {
+function Pill({ tone, href, label, tip, tipId, marker, tooltip = true, dashed = false }: {
   tone: BadgeTone
   href?: string
   label: string
@@ -37,8 +38,10 @@ function Pill({ tone, href, label, tip, tipId, marker, tooltip = true }: {
   tipId: string
   marker?: ReactNode
   tooltip?: boolean
+  /** A dashed rim: a caution, like the demo badge. */
+  dashed?: boolean
 }) {
-  const className = `badge ${marker ? '' : 'badge-box'} ${TONE[tone]}`
+  const className = `badge ${marker ? '' : 'badge-box'} ${dashed ? 'border-dashed' : ''} ${TONE[tone]}`
   const inner = (
     <>
       {marker ? (
@@ -172,6 +175,20 @@ export function SeverityMarker({ severity, idPrefix }: { severity: Severity; idP
       label={SEVERITY_META[severity].label}
       tip={`Severity ${severity} of 5: ${SEVERITY_META[severity].description}`}
       tipId={`${idPrefix}-tip-severity`}
+    />
+  )
+}
+
+/** A record the news scan published by itself. It stays until an editor's reviewed version replaces it. */
+export function AutoPublishedBadge({ idPrefix }: { idPrefix: string }) {
+  return (
+    <Pill
+      tone="neutral"
+      dashed
+      href="/methodology#news-records"
+      label={AUTO_PUBLISHED_LABEL}
+      tip="Published automatically from one news article, which the model judged to meet the inclusion criteria. No editor has checked it yet."
+      tipId={`${idPrefix}-tip-auto`}
     />
   )
 }

@@ -236,8 +236,14 @@ export type VerificationLevel = (typeof VERIFICATION_LEVELS)[number]
 /** Levels that may ever appear publicly. V0 is admin only. */
 export const PUBLIC_VERIFICATION_LEVELS = ['V1', 'V2', 'V3'] as const
 export type PublicVerificationLevel = (typeof PUBLIC_VERIFICATION_LEVELS)[number]
-/** Public counts default to these. V1 is included only through a labelled toggle. */
+/** The verified levels: the home page's headline counts and the "verified" downloads. */
 export const DEFAULT_VERIFICATION_LEVELS = ['V2', 'V3'] as const
+/**
+ * Lists, the map, charts and exports default to every public level. Single-source
+ * (V1) reports, including records published from news reports, are labelled as such
+ * and can be switched off (DECISIONS.md, item 85).
+ */
+export const DEFAULT_EXPLORE_LEVELS = ['V1', 'V2', 'V3'] as const
 export const VERIFICATION_META: Record<VerificationLevel, Meta & { rule: string }> = {
   V3: {
     label: 'Confirmed by authorities',

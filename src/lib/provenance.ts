@@ -4,7 +4,8 @@
  * cite it, and the license. An "About" sheet in Excel, a `meta` object in
  * JSON and GeoJSON, a comment in BibTeX; CSV stays plain data.
  */
-import { DEFAULT_VERIFICATION_LEVELS, METHODOLOGY_VERSION } from '@/db/enums'
+import { DEFAULT_EXPLORE_LEVELS, DEFAULT_VERIFICATION_LEVELS, METHODOLOGY_VERSION } from '@/db/enums'
+import { AUTO_PUBLISHED_LABEL } from './auto-publish'
 import { datasetApa } from './citation-formats'
 import { chips, type Filters, type Sort } from './filters'
 import { GROUP_FIELDS, type GroupKey } from './grouping'
@@ -12,8 +13,12 @@ import { absoluteUrl, SITE } from './site'
 
 /** What a query selects, in words that stay true later (dates are absolute, never "last 30 days"). */
 export function queryInWords(f: Filters): string {
-  const verified = f.v.length === DEFAULT_VERIFICATION_LEVELS.length && DEFAULT_VERIFICATION_LEVELS.every((v) => f.v.includes(v))
-  const scope = verified ? 'Verified incidents (V2 and V3)' : `Incidents at verification level ${[...f.v].sort().reverse().join(', ')}`
+  const same = (levels: readonly string[]) => f.v.length === levels.length && levels.every((v) => f.v.includes(v as never))
+  const scope = same(DEFAULT_EXPLORE_LEVELS)
+    ? 'Published records (V1, V2 and V3)'
+    : same(DEFAULT_VERIFICATION_LEVELS)
+      ? 'Verified incidents (V2 and V3)'
+      : `Incidents at verification level ${[...f.v].sort().reverse().join(', ')}`
   const parts = chips(f)
     .filter((c) => !c.key.startsWith('v-'))
     .map((c) => c.label)
@@ -31,6 +36,8 @@ export type Provenance = {
   records_updated_at: string | null
   methodology_version: string
   record_count: number
+  /** Records published by the news scan from one report, not yet reviewed by an editor (auto_published). */
+  unreviewed_count?: number
   sort?: Sort
   fields?: string[]
   grouped_by?: string[]
@@ -52,6 +59,8 @@ export function provenance(input: {
   version: string | null
   updatedAt: string | null
   count: number
+  /** How many of the records are auto-published, when the file holds records. */
+  unreviewed?: number
   description: string
   sort?: Sort
   fields?: string[]
@@ -71,6 +80,7 @@ export function provenance(input: {
     records_updated_at: input.updatedAt,
     methodology_version: METHODOLOGY_VERSION,
     record_count: input.count,
+    ...(input.unreviewed !== undefined ? { unreviewed_count: input.unreviewed } : {}),
     ...(input.sort ? { sort: input.sort } : {}),
     ...(input.fields ? { fields: input.fields } : {}),
     ...(input.by ? { grouped_by: [GROUP_FIELDS[input.by].label, ...(input.by2 ? [GROUP_FIELDS[input.by2].label] : [])] } : {}),
@@ -81,7 +91,12 @@ export function provenance(input: {
     data_dictionary: absoluteUrl('/data#dict-h'),
     notes: [
       'Built from the live published records when downloaded. dataset_version names the latest nightly release; the records can include changes made since.',
-      'Counts on the site use verification levels V2 and V3 unless V1 is selected. Coded values are explained in the data dictionary.',
+      'Lists, summaries and charts include every verification level unless the query says otherwise; single-source (V1) reports are labelled. The home page’s headline counts use V2 and V3. Coded values are explained in the data dictionary.',
+      ...(input.unreviewed
+        ? [
+            `${input.unreviewed === 1 ? '1 of these records was' : `${input.unreviewed} of these records were`} published automatically by the news scan from one news report and ${input.unreviewed === 1 ? 'is' : 'are'} not yet reviewed by an editor (auto_published = true; “${AUTO_PUBLISHED_LABEL}”).`,
+          ]
+        : []),
       ...(input.notes ?? []),
     ],
   }
@@ -99,6 +114,7 @@ export function aboutRows(p: Provenance): [string, string][] {
     ['Records last updated (UTC)', p.records_updated_at ?? ''],
     ['Methodology version', p.methodology_version],
     ['Records', p.record_count],
+    ['Not yet reviewed (auto_published)', p.unreviewed_count],
     ['Sort', p.sort ?? ''],
     ['Columns', p.fields ? p.fields.join(', ') : ''],
     ['Grouped by', p.grouped_by ? p.grouped_by.join(', then ') : ''],

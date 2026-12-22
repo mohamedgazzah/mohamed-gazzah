@@ -76,8 +76,8 @@ export function emptyDraft(): IncidentDraftInput {
   }
 }
 
-/** Incident columns written from the editor form. */
-function incidentValues(d: IncidentDraftInput) {
+/** Incident columns written from the editor form (and from the news scan's own drafts). */
+export function incidentValues(d: IncidentDraftInput) {
   return {
     slug: slugify(d.title),
     title: d.title,
@@ -112,7 +112,7 @@ function incidentValues(d: IncidentDraftInput) {
   }
 }
 
-async function syncChildren(tx: AdminTx, incidentId: string, d: IncidentDraftInput, actorId: string): Promise<string[]> {
+export async function syncChildren(tx: AdminTx, incidentId: string, d: IncidentDraftInput, actorId: string): Promise<string[]> {
   const keepSources = d.sources.map((s) => s.id)
   const keepEvents = d.legalEvents.map((e) => e.id)
   const keepStatements = d.statements.map((s) => s.id)
@@ -439,7 +439,10 @@ export async function loadWorkflowContext(id: string) {
       .from(incidentEdits)
       .innerJoin(users, eq(users.id, incidentEdits.actorId))
       .where(and(eq(incidentEdits.incidentId, id), eq(incidentEdits.revision, inc.revision))),
-    db.select({ revision: publishedIncidents.revision, slug: publishedIncidents.slug }).from(publishedIncidents).where(eq(publishedIncidents.id, id)),
+    db
+      .select({ revision: publishedIncidents.revision, slug: publishedIncidents.slug, autoPublished: publishedIncidents.autoPublished })
+      .from(publishedIncidents)
+      .where(eq(publishedIncidents.id, id)),
     db.select({ name: users.displayName }).from(users).where(eq(users.id, inc.createdBy)),
     publishBlockers(id),
     db.select({ id: sources.id, url: sources.url, status: sources.archiveStatus, archivedUrl: sources.archivedUrl, error: sources.archiveLastError }).from(sources).where(eq(sources.incidentId, id)),
@@ -525,11 +528,13 @@ export async function findDuplicates(p: {
   }))
 }
 
-export async function listIncidents(filter: { status?: string; q?: string; mine?: string } = {}) {
+export async function listIncidents(filter: { status?: string; q?: string; mine?: string; auto?: boolean } = {}) {
   const db = adminDb()
   const conds = []
   if (filter.status) conds.push(sql`${incidents.workflowStatus}::text = ${filter.status}`)
   if (filter.mine) conds.push(eq(incidents.createdBy, filter.mine))
+  // Live on the public site from a news report, with no editor's review yet.
+  if (filter.auto) conds.push(eq(publishedIncidents.autoPublished, true))
   if (filter.q) conds.push(sql`(${incidents.id} ILIKE ${'%' + filter.q + '%'} OR ${incidents.title} ILIKE ${'%' + filter.q + '%'})`)
   return db
     .select({
@@ -546,6 +551,7 @@ export async function listIncidents(filter: { status?: string; q?: string; mine?
       author: users.displayName,
       createdBy: incidents.createdBy,
       liveRevision: publishedIncidents.revision,
+      autoPublished: publishedIncidents.autoPublished,
     })
     .from(incidents)
     .innerJoin(users, eq(users.id, incidents.createdBy))

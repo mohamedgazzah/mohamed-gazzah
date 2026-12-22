@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { ChevronDown, ChevronRight, Copy, FileWarning, Hash, Link2, Quote, RefreshCw } from 'lucide-react'
+import { ChevronDown, ChevronRight, Copy, FileWarning, Hash, Link2, Newspaper, Quote, RefreshCw } from 'lucide-react'
 import Link from 'next/link'
 import { notFound, permanentRedirect } from 'next/navigation'
 import { ContentsNav } from '@/components/ContentsNav'
@@ -8,6 +8,7 @@ import { OpenOnHash } from '@/components/OpenOnHash'
 import { IncidentCard } from '@/components/IncidentCard'
 import { IncidentView } from '@/components/IncidentView'
 import { citations } from '@/lib/citations'
+import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { SOURCE_TYPE_META } from '@/db/enums'
 import { formatTimestamp, isoTimestamp, plural, todayIso } from '@/lib/format'
 import { incidentPath, parseRecordParam } from '@/lib/slug'
@@ -42,7 +43,8 @@ export async function generateMetadata(props: PageProps<'/incidents/[record]'>):
     description: stripMarkers(inc.summary).slice(0, 300),
     alternates: { canonical: incidentPath(inc.id, inc.slug) },
     openGraph: { type: 'article', title: inc.title, description: stripMarkers(inc.summary).slice(0, 300) },
-    robots: inc.isDemo ? { index: false, follow: false } : undefined,
+    // A record no editor has reviewed yet stays out of search engines, whose results would drop its label.
+    robots: inc.isDemo ? { index: false, follow: false } : inc.autoPublished ? { index: false, follow: true } : undefined,
   }
 }
 
@@ -71,7 +73,7 @@ export default async function IncidentPage(props: PageProps<'/incidents/[record]
   if (parsed.slug !== inc.slug) permanentRedirect(incidentPath(inc.id, inc.slug))
 
   const related = await getRelated(inc)
-  const cite = citations({ id: inc.id, slug: inc.slug, title: inc.title, updatedAt: isoTimestamp(inc.updatedAt) }, todayIso())
+  const cite = citations({ id: inc.id, slug: inc.slug, title: inc.title, updatedAt: isoTimestamp(inc.updatedAt), autoPublished: inc.autoPublished }, todayIso())
   const hasRelated = related.sameCity.length + related.samePerpetrator.length + related.sameCase.length > 0
 
   const idPrefix = `rec-${inc.id}`
@@ -148,6 +150,16 @@ export default async function IncidentPage(props: PageProps<'/incidents/[record]
               <p className="note mb-8 text-base" role="note">
                 This is a fictional demonstration record used for development. It describes no real event.
               </p>
+            ) : null}
+            {inc.autoPublished ? (
+              <div className="note mb-8 text-base" role="note">
+                <Newspaper aria-hidden="true" />
+                <p>
+                  <strong className="note-label">{AUTO_PUBLISHED_LABEL}</strong>
+                  The news scan published this record automatically from the article it cites, which an AI model judged to meet the inclusion
+                  criteria. It names no one, and no editor has checked it yet. <Link href="/methodology#news-records">How these records are made</Link>
+                </p>
+              </div>
             ) : null}
             <IncidentView
               data={{ ...inc, updatedAt: inc.updatedAt }}

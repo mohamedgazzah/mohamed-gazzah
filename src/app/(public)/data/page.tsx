@@ -5,7 +5,7 @@ import { cache, type ReactNode } from 'react'
 import { CopyButton } from '@/components/CopyButton'
 import { PageHeader } from '@/components/PageHeader'
 import * as E from '@/db/enums'
-import { METHODOLOGY_VERSION, PUBLIC_VERIFICATION_LEVELS } from '@/db/enums'
+import { DEFAULT_VERIFICATION_LEVELS, METHODOLOGY_VERSION, PUBLIC_VERIFICATION_LEVELS } from '@/db/enums'
 import { datasetCitation } from '@/lib/citations'
 import { EXPORT_FIELDS, type DictionaryField } from '@/lib/dictionary'
 import { EMPTY_FILTERS } from '@/lib/filters'
@@ -211,7 +211,7 @@ function LiveFiles({ files, primary }: { files: LiveFile[]; primary: boolean }) 
 export default async function DataPage() {
   const [releases, verified, all] = await Promise.all([
     getReleases(),
-    countIncidents(EMPTY_FILTERS),
+    countIncidents({ ...EMPTY_FILTERS, v: [...DEFAULT_VERIFICATION_LEVELS] }),
     countIncidents({ ...EMPTY_FILTERS, v: [...PUBLIC_VERIFICATION_LEVELS] }),
   ])
   const latest = releases[0]
@@ -221,14 +221,14 @@ export default async function DataPage() {
   // Each label uses its file's word (record-verified-…, record-all-…), and says what the file holds.
   const verifiedFile: LiveFile = {
     id: 'dl-verified',
-    href: '/incidents/download',
+    href: '/incidents/download?v=2,3',
     label: 'Verified records (CSV)',
     icon: <Download aria-hidden="true" className="nudge-down" />,
-    facts: [plural(verified.incidents, 'record'), VERIFIED_LEVELS, 'matches the site’s counts'],
+    facts: [plural(verified.incidents, 'record'), VERIFIED_LEVELS, 'matches the home page’s counts'],
   }
   const statesFile: LiveFile = {
     id: 'dl-states',
-    href: '/incidents/download/states',
+    href: '/incidents/download/states?v=2,3',
     label: 'Verified totals by state (CSV)',
     icon: <FileSpreadsheet aria-hidden="true" className="nudge-down" />,
     facts: ['One row per state and territory', VERIFIED_LEVELS],
@@ -246,7 +246,7 @@ export default async function DataPage() {
       <PageHeader kicker={`Open data · ${SITE.dataLicense.name}`} icon={<Database aria-hidden="true" />} title="Data and downloads">
         {latest
           ? 'Download every published record as CSV or JSON. The files are rebuilt each night, versioned and checksummed, and free to reuse under '
-          : 'Download the verified records the site counts, or every published record including single-source reports, as CSV. Free to reuse under '}
+          : 'Download the verified records the home page counts, or every published record including single-source reports, as CSV. Free to reuse under '}
         <a href={SITE.dataLicense.url}>{SITE.dataLicense.name}</a> with a citation.
       </PageHeader>
 
@@ -319,7 +319,7 @@ export default async function DataPage() {
               </p>
             </details>
             <p className="mt-6 text-sm text-muted">
-              The site’s counts use V2 and V3 only. To match them, filter the release on{' '}
+              The home page’s headline counts use V2 and V3 only; lists, maps and charts include V1. To match a count, filter the release on{' '}
               <a href="#field-verification_level" className="token">
                 verification_level
               </a>

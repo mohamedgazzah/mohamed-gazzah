@@ -51,7 +51,7 @@ export async function exportCsv(params: URLSearchParams): Promise<Response> {
 }
 
 /** Columns a citation needs, whichever were chosen. */
-const CITATION_COLUMNS = ['id', 'slug', 'title', 'updated_at', 'summary', 'date_start', 'city', 'state_code', 'incident_types']
+const CITATION_COLUMNS = ['id', 'slug', 'title', 'updated_at', 'summary', 'date_start', 'city', 'state_code', 'incident_types', 'auto_published']
 
 const citable = (r: ExportRow): CitableRecord => ({
   id: String(r.id),
@@ -63,13 +63,15 @@ const citable = (r: ExportRow): CitableRecord => ({
   city: (r.city as string | null) ?? null,
   stateCode: (r.state_code as string | null) ?? null,
   incidentTypes: (r.incident_types as IncidentType[] | null) ?? null,
+  autoPublished: r.auto_published === true,
 })
 
 export async function exportRecords(params: URLSearchParams, format: 'xlsx' | 'json' | 'geojson' | 'bib' | 'ris'): Promise<Response> {
   const c = context(params)
   const fields = exportFields(c.view.fields)
   const columns = fields.map((f) => f.column)
-  const extra = format === 'geojson' ? ['id', 'lat', 'lng'] : format === 'bib' || format === 'ris' ? CITATION_COLUMNS : []
+  // auto_published is always read: the provenance counts the records not yet reviewed, whichever columns were chosen.
+  const extra = [...(format === 'geojson' ? ['id', 'lat', 'lng'] : format === 'bib' || format === 'ris' ? CITATION_COLUMNS : []), 'auto_published']
   const [rows, info] = await Promise.all([recordsForDownload(c.filters, { sort: c.view.sort, fields, extra }), datasetInfo()])
   const cite = format === 'bib' || format === 'ris'
   const meta: Provenance = provenance({
@@ -80,6 +82,7 @@ export async function exportRecords(params: URLSearchParams, format: 'xlsx' | 'j
     version: info.version,
     updatedAt: info.updatedAt,
     count: rows.length,
+    unreviewed: rows.filter((r) => r.auto_published === true).length,
     description: cite
       ? 'Citations: the data set, with the query that selected these records, then each matching record.'
       : format === 'geojson'

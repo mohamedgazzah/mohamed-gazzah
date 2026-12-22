@@ -5,7 +5,7 @@ import { formatDateRange, formatPlace, plural } from '@/lib/format'
 import { firstSentence } from '@/lib/summary'
 import { incidentPath } from '@/lib/slug'
 import type { IncidentListItem } from '@/server/public/incidents'
-import { DemoBadge, LegalStatusBadges, SeverityMarker, VerificationBadge } from './Badges'
+import { AutoPublishedBadge, DemoBadge, LegalStatusBadges, SeverityMarker, VerificationBadge } from './Badges'
 import { Highlight } from './Highlight'
 
 /**
@@ -43,6 +43,7 @@ export function IncidentCard({ item, query, headingLevel = 3 }: { item: Incident
           <VerificationBadge level={item.verificationLevel} sourceTypes={item.sourceTypes} idPrefix={idPrefix} />
           <SeverityMarker severity={item.severity} idPrefix={idPrefix} />
           <LegalStatusBadges status={item.legalStatus} hateCrimeCharged={item.hateCrimeCharged} idPrefix={idPrefix} />
+          {item.autoPublished ? <AutoPublishedBadge idPrefix={idPrefix} /> : null}
           {item.isDemo ? <DemoBadge /> : null}
           <span className="tabular ms-auto text-xs text-muted">
             <span className="lg:hidden">{plural(item.sourceCount, 'source')} · </span>

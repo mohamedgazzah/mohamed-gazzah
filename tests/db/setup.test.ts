@@ -8,6 +8,7 @@ import { sql } from 'drizzle-orm'
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
 import pg from 'pg'
 import { setupDatabase, withClient, withDatabase } from '../../scripts/lib/database'
+import { NEWS_SCAN_ACTOR_ID } from '@/db/schema'
 import { verifyPassword } from '@/lib/passwords'
 import { createFirstAdmin, setupOpen, setupTokenMatches } from '@/server/admin/setup'
 import { TEST_DB, testUrls } from './test-env'
@@ -60,9 +61,10 @@ describe('first-run setup', () => {
     expect(attempts.filter((a) => a.status === 'fulfilled')).toHaveLength(1)
     expect(String((attempts.find((a) => a.status === 'rejected') as PromiseRejectedResult).reason)).toMatch(/already complete/)
 
+    // People's accounts: the news scan's own account (created by a migration) is not one, and never opens setup.
     const rows = (
       await db.execute<{ email: string; role: string; must_change_password: boolean; totp_enabled_at: Date | null; password_hash: string }>(
-        sql`select email, role, must_change_password, totp_enabled_at, password_hash from record.users`,
+        sql`select email, role, must_change_password, totp_enabled_at, password_hash from record.users where id <> ${NEWS_SCAN_ACTOR_ID}::uuid`,
       )
     ).rows
     expect(rows).toHaveLength(1)

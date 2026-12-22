@@ -50,7 +50,7 @@ const PRINCIPLES = [
   {
     Icon: UsersRound,
     title: 'Checked by a second editor',
-    text: 'Nothing is published until an editor who did not write the record reviews it. The database enforces the rule.',
+    text: 'Verified records are published only after an editor who did not write them reviews them; the database enforces the rule. Records taken straight from news reports say so until an editor has reviewed them.',
     href: '/methodology#process',
     link: 'How review works',
   },
@@ -66,8 +66,10 @@ const PRINCIPLES = [
 export default async function HomePage() {
   const asOf = todayIso()
   const year = Number(asOf.slice(0, 4))
-  const thisYear: Filters = { ...EMPTY_FILTERS, from: `${year}-01-01`, to: asOf }
-  const last30: Filters = { ...EMPTY_FILTERS, from: addDays(asOf, -29), to: asOf }
+  // The headline numbers count verified records only (V2 and V3); the rest of the page includes V1.
+  const verified: Filters = { ...EMPTY_FILTERS, v: [...DEFAULT_VERIFICATION_LEVELS] }
+  const thisYear: Filters = { ...verified, from: `${year}-01-01`, to: asOf }
+  const last30: Filters = { ...verified, from: addDays(asOf, -29), to: asOf }
   const charged: Filters = { ...thisYear, status: [...CHARGED_OR_LATER] }
   // Twelve calendar months, the current one to date.
   const monthStart = new Date(Date.UTC(year, Number(asOf.slice(5, 7)) - 12, 1)).toISOString().slice(0, 10)
@@ -109,7 +111,7 @@ export default async function HomePage() {
     <main>
       <section aria-labelledby="intro" className="wrap pt-8 md:pt-12">
         <p className="tabular text-sm text-muted">
-          {updated ? `Updated ${formatTimestamp(updated)}` : 'A public record'} · {plural(total, 'verified record')}
+          {updated ? `Updated ${formatTimestamp(updated)}` : 'A public record'} · {plural(total, 'record')}
         </p>
         <h1 id="intro" className="display mt-4 max-w-[21ch] text-4xl tracking-[-0.03em]">
           Anti-Muslim incidents in the United States, documented and sourced.
@@ -160,7 +162,7 @@ export default async function HomePage() {
 
       <section aria-labelledby="where" className="wrap mt-16 md:mt-24">
         <SectionHead id="where" title="Where incidents happened" link={{ href: '/incidents#map', label: 'Open the full map' }}>
-          Verified records since 2020, shaded by state. Select a state to see its cities and records.
+          Records since 2020, shaded by state. Select a state to see its cities and records.
         </SectionHead>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
           <div className="map-card">
@@ -176,7 +178,7 @@ export default async function HomePage() {
               </div>
               {ranked.length < 10 ? (
                 <p className="mt-4 text-sm text-muted">
-                  No verified records in the other {plural(quietStates, 'state')}
+                  No records in the other {plural(quietStates, 'state')}
                   {quietDc ? ' or D.C.' : '.'} That is not evidence that nothing happened there.
                 </p>
               ) : null}
@@ -253,11 +255,11 @@ export default async function HomePage() {
       </section>
 
       <section aria-labelledby="latest" className="wrap mt-16 md:mt-24">
-        <SectionHead id="latest" title="Latest verified incidents" link={{ href: '/incidents', label: 'See all incidents' }}>
+        <SectionHead id="latest" title="Latest incidents" link={{ href: '/incidents', label: 'See all incidents' }}>
           <p>Newest first, by the date of the incident.</p>
           <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             <span className="font-semibold text-text">Verification:</span>
-            {(['V3', 'V2'] as const).filter((v) => DEFAULT_VERIFICATION_LEVELS.includes(v)).map((v) => (
+            {(['V3', 'V2', 'V1'] as const).map((v) => (
               <span key={v} className="inline-flex items-center gap-1.5">
                 <span className={v === 'V3' ? 'text-confirmed' : 'text-reported'}>
                   <VerificationMark level={v} size={11} />
@@ -277,7 +279,7 @@ export default async function HomePage() {
             ))}
           </ul>
         ) : (
-          <EmptyState>No verified incidents have been published yet.</EmptyState>
+          <EmptyState>No incidents have been published yet.</EmptyState>
         )}
       </section>
 

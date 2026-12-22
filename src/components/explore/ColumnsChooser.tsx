@@ -13,7 +13,7 @@ const GROUPS: { label: string; columns: string[] }[] = [
   { label: 'Perpetrator', columns: ['perpetrator_type', 'perpetrator_count', 'perpetrator_names'] },
   {
     label: 'Verification and legal',
-    columns: ['verification_level', 'legal_status', 'hate_crime_charged', 'agencies_involved', 'case_ids', 'legal_events', 'cases', 'statements'],
+    columns: ['verification_level', 'auto_published', 'legal_status', 'hate_crime_charged', 'agencies_involved', 'case_ids', 'legal_events', 'cases', 'statements'],
   },
   { label: 'Sources', columns: ['source_types', 'source_count', 'sources', 'related_incident_ids'] },
   { label: 'Publication', columns: ['change_log', 'created_at', 'published_at', 'updated_at'] },

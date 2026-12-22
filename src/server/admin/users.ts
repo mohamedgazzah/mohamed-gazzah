@@ -1,7 +1,7 @@
 import 'server-only'
-import { asc, eq, sql } from 'drizzle-orm'
+import { asc, eq, ne, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/admin'
-import { sessions, users } from '@/db/schema'
+import { NEWS_SCAN_ACTOR_ID, sessions, users } from '@/db/schema'
 import { USER_ROLES, type UserRole } from '@/db/enums'
 import { hashPassword, temporaryPassword } from '@/lib/passwords'
 import { audit } from './audit'
@@ -27,6 +27,8 @@ export async function listUsers() {
       isDemo: users.isDemo,
     })
     .from(users)
+    // The news scan's own account is not a person's and cannot be managed.
+    .where(ne(users.id, NEWS_SCAN_ACTOR_ID))
     .orderBy(asc(users.displayName))
 }
 
@@ -50,6 +52,7 @@ export async function createUser(admin: SessionUser, input: { email: string; dis
 
 export async function updateUser(admin: SessionUser, id: string, action: 'role' | 'deactivate' | 'activate' | 'reset_2fa' | 'reset_password', role?: UserRole) {
   assertAdmin(admin)
+  if (id === NEWS_SCAN_ACTOR_ID) throw new WorkflowError('The news scan’s account cannot be changed.')
   if (id === admin.id && action !== 'reset_password') throw new WorkflowError('Ask another admin to change your own role, status or two-factor setup.')
   const db = adminDb()
   let password: string | null = null

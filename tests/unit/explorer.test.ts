@@ -12,7 +12,9 @@ import { EMPTY_FILTERS, explorePath, parseFilters, parseViewState, serializeFilt
 import { narrowFilters, periodRange, periodsBetween, valueLabel } from '@/lib/grouping'
 import { buildPivot, chartModel, keepForChart, tidyTable, wideTable, type SummaryRow } from '@/lib/pivot'
 import { provenance, queryInWords } from '@/lib/provenance'
-import { recordCsv, recordGeoJson, recordJson, xlsxValue } from '@/lib/record-formats'
+import { EXPORT_FIELDS } from '@/lib/dictionary'
+import { FIELD_COLUMNS, KEY_FIELDS } from '@/lib/explore-params'
+import { columnsSheet, recordCsv, recordGeoJson, recordJson, xlsxValue } from '@/lib/record-formats'
 import { columnName, excelDate, xlsx } from '@/lib/xlsx'
 import { crc32 } from '@/lib/zip'
 import { summarySql } from '@/server/public/summary'
@@ -63,8 +65,8 @@ describe('summary SQL', () => {
     expect(q.sql).toContain('GROUPING SETS ((a.k, b.k), (a.k), (b.k), ())')
     expect(q.sql).toContain('count(DISTINCT "incidents"."id")')
     expect(q.sql).toContain('unnest(CASE WHEN cardinality("incidents"."incident_types") = 0')
-    // The same WHERE clause as every public number: verification levels as a parameter.
-    expect(q.params).toContainEqual(['V2', 'V3'])
+    // The same WHERE clause as every public number: verification levels as a parameter (all three by default).
+    expect(q.params).toContainEqual(['V1', 'V2', 'V3'])
   })
   it('expands dates into every period they touch, clipped to the date filter', () => {
     const q = render({ by: 'quarter', by2: null }, { ...EMPTY_FILTERS, from: '2026-01-01' })
@@ -98,17 +100,18 @@ describe('summary table', () => {
       ['2025', 1, false],
       ['2026', 2, true],
     ])
-    expect(p.cols.map((c) => c.key)).toEqual(['V3', 'V2'])
+    // Every level the filters allow, single-source (V1) reports included by default.
+    expect(p.cols.map((c) => c.key)).toEqual(['V3', 'V2', 'V1'])
     expect(p.cells).toEqual([
-      [1, 0],
-      [0, 2],
+      [1, 0, 0],
+      [0, 2, 0],
     ])
     expect(p.total).toBe(3)
   })
   it('writes the table as shown and in tidy form', () => {
-    expect(wideTable(p).header).toEqual(['Year \\ Verification level', 'V3 — Confirmed by authorities', 'V2 — Independently reported', 'Total'])
-    expect(wideTable(p).rows.at(-1)).toEqual(['Total', 1, 2, 3])
-    expect(tidyTable(p).rows).toHaveLength(4)
+    expect(wideTable(p).header).toEqual(['Year \\ Verification level', 'V3 — Confirmed by authorities', 'V2 — Independently reported', 'V1 — Single-source report', 'Total'])
+    expect(wideTable(p).rows.at(-1)).toEqual(['Total', 1, 2, 0, 3])
+    expect(tidyTable(p).rows).toHaveLength(6)
     expect(tidyTable(p).header).toEqual(['year', 'year_label', 'v', 'v_label', 'records'])
   })
   it('gives a chart the periods and one series per value with records', () => {
@@ -136,17 +139,28 @@ const meta = provenance({
   version: '2026.12.21',
   updatedAt: '2026-12-21T03:00:00.000Z',
   count: 1,
+  unreviewed: 1,
   description: 'Test',
 })
 const record = { id: 'US-2026-0001', slug: 'a-b', title: 'Fire & graffiti at 100% of #1_mosque', date_start: '2026-03-09', lat: 42.3, lng: -83.2, incident_types: ['VAND', 'ARSN'], is_demo: false }
 
 describe('exports', () => {
   it('provenance names the query, its address, the version, the citation and the license', () => {
-    expect(meta.query).toBe('Verified incidents (V2 and V3): Jan. 1, 2026 to today · Michigan')
+    expect(meta.query).toBe('Published records (V1, V2 and V3): Jan. 1, 2026 to today · Michigan')
     expect(meta.query_url).toMatch(/\/incidents\?state=MI&from=2026-01-01$/)
-    expect(meta.citation).toContain('(Version 2026.12.21) [Data set]. Query: Verified incidents')
+    expect(meta.citation).toContain('(Version 2026.12.21) [Data set]. Query: Published records')
     expect(meta.license).toBe('CC BY 4.0')
-    expect(queryInWords(EMPTY_FILTERS)).toBe('Verified incidents (V2 and V3), all dates and places')
+    expect(meta.unreviewed_count).toBe(1)
+    expect(meta.notes.some((n) => n.startsWith('1 of these records was published automatically'))).toBe(true)
+    expect(queryInWords(EMPTY_FILTERS)).toBe('Published records (V1, V2 and V3), all dates and places')
+    expect(queryInWords(parseFilters(qs('v=2,3')))).toBe('Verified incidents (V2 and V3), all dates and places')
+  })
+  it('every records download and the column chooser carry auto_published, with its documentation', () => {
+    expect(FIELD_COLUMNS.at(-1)).toBe('auto_published')
+    expect(KEY_FIELDS).toContain('auto_published')
+    const doc = columnsSheet(EXPORT_FIELDS).rows.find((r) => r[0] === 'auto_published')
+    expect(doc?.[1]).toBe('boolean')
+    expect(String(doc?.[2])).toContain('published automatically by the news scan')
   })
   it('CSV is plain data with the chosen columns in order', () => {
     expect([...recordCsv(['title', 'id'], [record])].join('')).toBe('title,id\r\nFire & graffiti at 100% of #1_mosque,US-2026-0001\r\n')
@@ -197,6 +211,8 @@ describe('citations', () => {
     expect(citations(rec, '2026-12-22').bibtex).toBe(bib)
   })
   it('RIS has a type, tags on one line each, and an end', () => {
+    expect(recordRis({ ...rec, autoPublished: true }, '2026-12-22')).toContain('not yet reviewed by an editor.')
+    expect(recordBibtex({ ...rec, autoPublished: true }, '2026-12-22')).toContain('note         = {From news reports; not yet reviewed by an editor. Accessed')
     const ris = recordRis(rec, '2026-12-22')
     expect(ris.split('\r\n')[0]).toBe('TY  - ELEC')
     expect(ris).toContain('Y2  - 2026/12/22')

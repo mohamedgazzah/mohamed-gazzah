@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { and, count, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/admin'
-import { correctionTickets, incidents, sources } from '@/db/schema'
+import { correctionTickets, incidents, publishedIncidents, sources } from '@/db/schema'
 import { todayIso } from '@/lib/format'
 import { leadCounts } from '@/server/admin/leads'
 import { requireUser } from '@/server/admin/session'
@@ -15,7 +15,7 @@ export default async function Dashboard(props: PageProps<'/admin'>) {
   const sp = await props.searchParams
   const db = adminDb()
   const today = todayIso()
-  const [myDrafts, inReview, approved, reviewsDue, openCorrections, overdueCorrections, archiveFailures, leadsByStatus] = await Promise.all([
+  const [myDrafts, inReview, approved, reviewsDue, openCorrections, overdueCorrections, archiveFailures, leadsByStatus, fromNews] = await Promise.all([
     n(db.select({ n: count() }).from(incidents).where(and(eq(incidents.createdBy, me.id), inArray(incidents.workflowStatus, ['draft', 'returned'])))),
     n(db.select({ n: count() }).from(incidents).where(eq(incidents.workflowStatus, 'in_review'))),
     n(db.select({ n: count() }).from(incidents).where(eq(incidents.workflowStatus, 'approved'))),
@@ -29,12 +29,14 @@ export default async function Dashboard(props: PageProps<'/admin'>) {
     ),
     n(db.select({ n: count() }).from(sources).where(eq(sources.archiveStatus, 'failed'))),
     leadCounts(),
+    n(db.select({ n: count() }).from(publishedIncidents).where(eq(publishedIncidents.autoPublished, true))),
   ])
   const tiles = [
     { label: 'My drafts', value: myDrafts, href: `/admin/incidents?mine=1` },
     { label: 'Waiting for review', value: inReview, href: '/admin/review' },
     { label: 'Approved, not yet published', value: approved, href: '/admin/incidents?status=approved' },
     { label: 'Untriaged leads', value: leadsByStatus.new ?? 0, href: '/admin/leads' },
+    { label: 'Published from news, not reviewed', value: fromNews, href: '/admin/incidents?auto=1' },
     { label: 'Open correction requests', value: openCorrections, href: '/admin/corrections', alert: overdueCorrections ? `${overdueCorrections} overdue` : null },
     { label: '30-day reviews due', value: reviewsDue, href: '/admin/incidents?due=1' },
     { label: 'Sources not archived', value: archiveFailures, href: '/admin/incidents?archive=failed' },
