@@ -1,6 +1,7 @@
 import { absoluteUrl, SITE } from './site'
 import { formatDate } from './format'
 import { incidentPath } from './slug'
+import { recordBibtex } from './citation-formats'
 
 export type CitableRecord = { id: string; slug: string; title: string; updatedAt: string }
 
@@ -18,18 +19,8 @@ export function citations(rec: CitableRecord, accessed: string) {
   const a = ymd(accessed)
   const apa = `${SITE.publisher}. (${u.y}, ${MONTHS[u.m - 1]} ${u.d}). ${rec.title} (Record ${rec.id}). ${SITE.fullName}. ${url}`
   const chicago = `${SITE.publisher}. “${rec.title}.” Record ${rec.id}. ${SITE.fullName}. Last updated ${MONTHS[u.m - 1]} ${u.d}, ${u.y}. Accessed ${MONTHS[a.m - 1]} ${a.d}, ${a.y}. ${url}.`
-  const key = `record_${rec.id.replace(/[^A-Za-z0-9]/g, '')}`
-  const bibtex = [
-    `@misc{${key},`,
-    `  author       = {{${SITE.publisher}}},`,
-    `  title        = {{${rec.title.replace(/[{}]/g, '')}}},`,
-    `  howpublished = {${SITE.fullName}, record ${rec.id}},`,
-    `  year         = {${u.y}},`,
-    `  month        = {${u.m}},`,
-    `  url          = {${url}},`,
-    `  note         = {Accessed ${formatDate(accessed, 'day', 'long')}}`,
-    `}`,
-  ].join('\n')
+  // The same entry as the record's .bib download (src/lib/citation-formats.ts).
+  const bibtex = recordBibtex(rec, accessed)
   return { url, apa, chicago, bibtex }
 }
 

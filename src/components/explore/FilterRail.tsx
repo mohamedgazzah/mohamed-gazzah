@@ -15,7 +15,7 @@ import {
   YES_NO_UNKNOWN,
   YES_NO_UNKNOWN_META,
 } from '@/db/enums'
-import { explorePath, type Filters, type ViewState } from '@/lib/filters'
+import { EMPTY_FILTERS, explorePath, serializeFilters, type Filters, type ViewState } from '@/lib/filters'
 import { US_STATES, stateByCode } from '@/lib/states'
 
 function Group({ legend, open, children }: { legend: string; open: boolean; children: ReactNode }) {
@@ -57,8 +57,10 @@ export function FilterRail({ filters, view }: { filters: Filters; view: ViewStat
   const extraStates = filters.state.slice(1)
   return (
     <form method="get" action="/incidents" aria-label="Filter incidents" className="filter-card card flex flex-col lg:max-h-[calc(100dvh-7rem)]">
-      {view.sort !== 'newest' ? <input type="hidden" name="sort" value={view.sort} /> : null}
-      {view.view !== 'table' ? <input type="hidden" name="view" value={view.view} /> : null}
+      {/* The view as it is: sort, list or counts, grouping and chosen columns. */}
+      {[...new URLSearchParams(serializeFilters(EMPTY_FILTERS, { ...view, page: 1 })).entries()].map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
       {/* Dates and types are set in the bar above the map; keep them when applying these. */}
       {filters.from ? <input type="hidden" name="from" value={filters.from} /> : null}
       {filters.to ? <input type="hidden" name="to" value={filters.to} /> : null}
@@ -138,7 +140,7 @@ export function FilterRail({ filters, view }: { filters: Filters; view: ViewStat
           Apply filters
         </button>
         {/* Resets only what is set here: search, dates and types belong to the bar above the map. */}
-        <Link href={explorePath({ q: filters.q, from: filters.from, to: filters.to, type: filters.type }, { sort: view.sort, view: view.view })} className="btn btn-secondary btn-sm">
+        <Link href={explorePath({ q: filters.q, from: filters.from, to: filters.to, type: filters.type }, { ...view, page: 1 })} className="btn btn-secondary btn-sm">
           Reset<span className="sr-only"> these filters</span>
         </Link>
       </div>

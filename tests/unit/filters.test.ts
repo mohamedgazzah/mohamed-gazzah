@@ -55,7 +55,7 @@ describe('URL filters', () => {
   it('omits view defaults and keeps others', () => {
     expect(serializeFilters(EMPTY_FILTERS, { sort: 'newest', page: 1, view: 'table' })).toBe('')
     expect(serializeFilters(EMPTY_FILTERS, { sort: 'oldest', page: 3, view: 'cards' })).toBe('sort=oldest&view=cards&page=3')
-    expect(parseViewState(new URLSearchParams('page=-2&sort=bogus&view=cards'))).toEqual({ sort: 'newest', page: 1, view: 'cards' })
+    expect(parseViewState(new URLSearchParams('page=-2&sort=bogus&view=cards'))).toEqual({ sort: 'newest', page: 1, view: 'cards', fields: null, by: 'year', by2: null })
     // The map is always shown now; old view=map links fall back to the default list.
     expect(parseViewState(new URLSearchParams('view=map')).view).toBe('table')
   })
