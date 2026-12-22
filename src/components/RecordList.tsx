@@ -8,6 +8,7 @@ import type { IncidentListItem } from '@/server/public/incidents'
 import { legalLabel, verificationLabel } from './Badges'
 import { Diamond, VERIFICATION_DIAMOND } from './Diamond'
 import { Highlight } from './Highlight'
+import { TableKeyboardNav } from './TableKeyboardNav'
 
 /** A level as the lists and keys say it: the authority for V3 when sources name it, "Single source" for V1. */
 export function verificationWords(level: PublicVerificationLevel, sourceTypes: readonly SourceType[] = []): string {
@@ -55,13 +56,15 @@ export function RecordRow({ item, query }: { item: IncidentListItem; query?: str
 
 export function RecordList({ items, query, label }: { items: IncidentListItem[]; query?: string | null; label?: string }) {
   return (
-    <ul className="record-list" aria-label={label}>
-      {items.map((i) => (
-        <li key={i.id}>
-          <RecordRow item={i} query={query} />
-        </li>
-      ))}
-    </ul>
+    <TableKeyboardNav>
+      <ul className="record-list" aria-label={label}>
+        {items.map((i) => (
+          <li key={i.id}>
+            <RecordRow item={i} query={query} />
+          </li>
+        ))}
+      </ul>
+    </TableKeyboardNav>
   )
 }
 

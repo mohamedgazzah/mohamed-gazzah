@@ -20,6 +20,7 @@ import {
   STATEMENT_TYPES,
   TARGET_ATTRIBUTE_META,
   TARGET_TYPE_META,
+  VERIFICATION_META,
   YES_NO_UNKNOWN_META,
   type BiasIndicator,
   type DatePrecision,
@@ -358,7 +359,10 @@ export function IncidentView({
         </div>
 
         <div className="col record-side">
-          <dl className="facts" aria-label="Key facts">
+          <h2 id={`${idPrefix}-facts`} className="sr-only">
+            Key facts
+          </h2>
+          <dl className="facts">
             <Fact term="Date">
               {formatDateRange(data.dateStart, data.dateEnd, data.datePrecision)}
               {data.datePrecision !== 'day' ? ` (only the ${data.datePrecision} is known)` : ''}
@@ -387,6 +391,12 @@ export function IncidentView({
             <Fact term="Property damage">{yesNo(data.propertyDamage)}</Fact>
             <Fact term="Agencies">{data.agenciesInvolved.length ? data.agenciesInvolved.join('; ') : 'None named in sources'}</Fact>
             <Fact term="Bias indicators">{data.biasIndicators.length ? phrase(data.biasIndicators.map((b) => BIAS_INDICATOR_META[b].label)) : 'None recorded'}</Fact>
+            {publicLevel ? (
+              <Fact term="Verification">
+                {VERIFICATION_META[publicLevel].description}{' '}
+                <Link href={`/methodology#verification-${publicLevel.toLowerCase()}`}>How we verify</Link>
+              </Fact>
+            ) : null}
             <Fact term="Record">{data.id || 'New draft'}</Fact>
           </dl>
           {actions ? <div className="record-actions no-print">{actions}</div> : null}

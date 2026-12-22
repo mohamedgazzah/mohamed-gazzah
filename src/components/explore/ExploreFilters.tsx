@@ -37,10 +37,11 @@ export function ExploreFilters({ filters, view, today, sheetCount }: { filters: 
       <label htmlFor="f-q" className="col f-line f-search">
         Search
         <input id="f-q" name="q" type="search" defaultValue={filters.q ?? ''} placeholder="Place, case or words" className="line-input" aria-describedby="f-q-hint" />
-        <span id="f-q-hint" className="sr-only">
-          Searches titles, summaries, places and case names. Small typos are fine.
-        </span>
       </label>
+      {/* Outside the label, so it is the field's description and not part of its name. */}
+      <span id="f-q-hint" className="sr-only">
+        Searches titles, summaries, places and case names. Small typos are fine.
+      </span>
       <label htmlFor="f-when" className="col f-line f-select">
         When
         <select id="f-when" name="when" defaultValue={when} className="line-input">

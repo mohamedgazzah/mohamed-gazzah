@@ -1,5 +1,6 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import { useRef, useState, type ReactNode } from 'react'
 
 type Tip = { x: number; y: number; label: string; value: string; hint: string }
@@ -9,11 +10,13 @@ type Tip = { x: number; y: number; label: string; value: string; hint: string }
  * label), data-tip-value (the number) and optionally data-tip-hint (what a
  * click does, on a muted line of its own). Hover and keyboard focus show the
  * same text. Tooltips only add convenience: every value is also in a label or
- * a table next to the chart.
+ * a table next to the chart. A plain link inside (a state on a map drawn in
+ * SVG) opens without reloading the page, like a Next link.
  */
 export function ChartTips({ children, className = '' }: { children: ReactNode; className?: string }) {
   const box = useRef<HTMLDivElement>(null)
   const [tip, setTip] = useState<Tip | null>(null)
+  const router = useRouter()
 
   function show(target: EventTarget | null, clientX?: number, clientY?: number) {
     const host = box.current
@@ -45,7 +48,16 @@ export function ChartTips({ children, className = '' }: { children: ReactNode; c
       onPointerMove={(e) => show(e.target, e.clientX, e.clientY)}
       onPointerLeave={() => setTip(null)}
       // A click navigates (a state, a city, a month): the old tooltip must not outlive it.
-      onClick={() => setTip(null)}
+      onClick={(e) => {
+        setTip(null)
+        // Links that handled the click themselves (Next links, the state map's frame) and new-tab clicks are left alone.
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        const href = (e.target as Element).closest('a')?.getAttribute('href')
+        if (!href?.startsWith('/')) return
+        e.preventDefault()
+        // Stay in place within a page (a state on Explore's map); start at the top of another.
+        router.push(href, { scroll: new URL(href, window.location.href).pathname !== window.location.pathname })
+      }}
       onFocus={(e) => show(e.target)}
       onBlur={() => setTip(null)}
     >

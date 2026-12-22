@@ -444,13 +444,30 @@
     min-width: 0;
   }
   .bar-col {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 8px;
     font-size: var(--fs-15);
     color: var(--text-muted);
-    text-decoration: none;
+  }
+  .bar-link {
+    display: block;
+    width: 100%;
+  }
+  /* The whole column, number and month included, opens its records. */
+  .bar-link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .bar-link:focus-visible {
+    outline: none;
+  }
+  .bar-link:focus-visible::after {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 3px;
   }
   .bar {
     display: block;

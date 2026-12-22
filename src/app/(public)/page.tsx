@@ -108,7 +108,12 @@ export default async function HomePage() {
           <div className="col hero-map">
             {hasRecords ? (
               <>
-                <DiamondMap counts={byState} tone="brand" label="Map of the United States drawn in diamonds, with states that have more records shown brighter" />
+                <DiamondMap
+                  counts={byState}
+                  tone="brand"
+                  label="Map of the United States drawn in diamonds, with states that have more records shown brighter."
+                  stateHref={(code) => explorePath({ ...EMPTY_FILTERS, state: [code] }, { view: 'map' })}
+                />
                 <div className="legend">
                   <DiamondScale tone="brand" />
                   <p>All records since 2020, by state</p>

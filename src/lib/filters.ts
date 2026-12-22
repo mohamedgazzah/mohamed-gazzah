@@ -337,14 +337,14 @@ export function activePreset(f: Pick<Filters, 'from' | 'to'>, today: string): Da
   return datePresets(today).find((p) => p.from === f.from && p.to === f.to) ?? null
 }
 
-/** A custom range in the site's date style: "June 1 – Aug. 31, 2026", "Feb. 1, 2026 to today", "Up to Aug. 31, 2026". */
+/** A custom range in the site's date style: "June 1 – Aug 31, 2026", "Feb 1, 2026 to today", "Up to Aug 31, 2026". */
 export function rangeLabel(from: string | null, to: string | null): string {
   if (from && to) return formatDateRange(from, to, 'day')
   if (from) return `${formatDate(from)} to today`
   return to ? `Up to ${formatDate(to)}` : 'All dates'
 }
 
-/** The filters' date range in words: "all dates", "2026", "the last 30 days", "Jan. 1, 2026 to today". */
+/** The filters' date range in words: "all dates", "2026", "the last 30 days", "Jan 1, 2026 to today". */
 export function describeDates(f: Pick<Filters, 'from' | 'to'>, today: string): string {
   const preset = activePreset(f, today)
   if (preset?.key === 'all') return 'all dates'

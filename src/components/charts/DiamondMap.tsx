@@ -65,15 +65,25 @@ export function DiamondMap({
       </svg>
     )
   }
+  // The states' links are for pointers: keyboards and screen readers have the list or link beside the map,
+  // so the drawing is hidden from them (as an image it could not hold links) and its label is read as text.
   return (
     <ChartTips>
-      <svg role="img" aria-label={label} viewBox={viewBox} className="diamond-map">
+      <svg aria-hidden="true" focusable="false" viewBox={viewBox} className="diamond-map">
         {Object.entries(STATE_PATHS).map(([code, d]) => (
-          <a key={code} href={stateHref(code)} tabIndex={-1} data-tip={stateByCode(code)?.name ?? code} data-tip-value={plural(counts[code] ?? 0, 'record')}>
+          <a
+            key={code}
+            href={stateHref(code)}
+            tabIndex={-1}
+            data-state={code}
+            data-tip={stateByCode(code)?.name ?? code}
+            data-tip-value={plural(counts[code] ?? 0, 'record')}
+          >
             <path className={fill(steps[code]!)} d={d} />
           </a>
         ))}
       </svg>
+      <p className="sr-only">{label}</p>
     </ChartTips>
   )
 }

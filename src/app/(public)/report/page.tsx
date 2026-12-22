@@ -50,7 +50,7 @@ export default async function ReportPage(props: PageProps<'/report'>) {
               {/* The design said the whole report is encrypted; the contact details, address and files are (src/server/public/submissions.ts). */}
               <p id="report-notice">
                 Your contact details, address and files are encrypted, and only editors see what you send. A published record never includes your name,
-                contact details or exact address.
+                contact details or exact address. <Link href="/about#privacy">Privacy policy</Link>
               </p>
             </div>
             {isCorrection ? (

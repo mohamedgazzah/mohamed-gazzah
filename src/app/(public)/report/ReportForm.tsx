@@ -646,7 +646,7 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
         {/* Phones start with the evidence folded, as drawn; before the page paints, so nothing jumps. */}
         <script dangerouslySetInnerHTML={{ __html: `try{if(matchMedia('(max-width: 47.99rem)').matches&&!location.hash)document.getElementById('evidence').removeAttribute('open')}catch(e){}` }} />
         <details className="disclosure" open={contactOpen}>
-          <summary>{isCorrection ? 'Contact, if you want a reply' : 'Contact, if you want a reply'}</summary>
+          <summary>Contact, if you want a reply</summary>
           <div className="disclosure-body">
             {!isCorrection ? (
               <fieldset className="choices">

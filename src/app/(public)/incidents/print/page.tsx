@@ -264,7 +264,7 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
           </thead>
           <tbody>
             {result.rows.map((r) => (
-              <tr key={r.id}>
+              <tr key={r.id} data-record-id={r.id}>
                 {/* One line on paper and on a sheet as wide as paper; a narrower sheet lets them wrap, so every column still fits. */}
                 <td className="min-[54rem]:whitespace-nowrap print:whitespace-nowrap">
                   <DateText text={formatDateRange(r.dateStart, r.dateEnd, r.datePrecision)} />

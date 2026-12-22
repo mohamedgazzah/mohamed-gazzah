@@ -8,8 +8,13 @@ import { expect, test } from '@playwright/test'
 const pages = [
   '/',
   '/incidents',
-  '/incidents?view=cards&v=1,2,3',
-  '/incidents?state=CA',
+  '/incidents?v=2,3&sort=oldest',
+  '/incidents?view=map',
+  '/incidents?state=CA&view=map',
+  '/incidents?view=trends',
+  '/incidents?view=summary&by=state&by2=type',
+  '/incidents?view=chart&by=month',
+  '/incidents?fields=id,title,date_start,state_code',
   '/incidents?from=2026-06-01&to=2026-08-31&type=THRT',
   '/incidents/print?v=1,2,3',
   '/incidents?q=mosque&type=THRT',
@@ -42,7 +47,7 @@ for (const scheme of ['light', 'dark'] as const) {
 test('content stays usable at 200% zoom (reflow without horizontal page scroll)', async ({ page }) => {
   // 1280px at 200% zoom is a 640 CSS px viewport.
   await page.setViewportSize({ width: 640, height: 800 })
-  for (const url of ['/', '/incidents', '/incidents/DEMO-2026-0002', '/report', '/methodology']) {
+  for (const url of ['/', '/incidents', '/incidents?view=map', '/incidents?view=trends', '/incidents/DEMO-2026-0002', '/report', '/methodology', '/data', '/about']) {
     await page.goto(url)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow, url).toBeLessThanOrEqual(0)

@@ -52,30 +52,26 @@ export function TrendsView({
             {periods.map((p) => {
               const label = axisLabel(p.key, grain)
               const href = p.filters ? recordsHref(p.filters, view) : null
-              const inner = (
-                <>
+              const name = `${label.name}${p.partial ? ', so far' : ''}: ${plural(p.total, 'record')}`
+              const bar = { className: p.partial ? 'bar bar-partial' : 'bar', style: { height: `${Math.round((p.total / max) * PLOT)}px` } }
+              // The column's number and month are drawn outside the link, which carries the full name
+              // ("January 2026: 3 records"); the link still covers the whole column (.bar-link::after).
+              return (
+                <li key={p.key} className="bar-col">
                   <span className="tabular" aria-hidden="true">
                     {formatNumber(p.total)}
                   </span>
-                  <span className={p.partial ? 'bar bar-partial' : 'bar'} style={{ height: `${Math.round((p.total / max) * PLOT)}px` }} aria-hidden="true" />
+                  {href ? (
+                    <Link href={href} className="bar-link" aria-label={name} scroll={false} prefetch={false}>
+                      <span {...bar} />
+                    </Link>
+                  ) : (
+                    <span {...bar} role="img" aria-label={name} />
+                  )}
                   <span aria-hidden="true">
                     <span className="bar-long">{label.long}</span>
                     <span className="bar-short">{label.short}</span>
                   </span>
-                </>
-              )
-              const name = `${label.name}${p.partial ? ', so far' : ''}: ${plural(p.total, 'record')}`
-              return (
-                <li key={p.key}>
-                  {href ? (
-                    <Link href={href} className="bar-col" aria-label={name} scroll={false} prefetch={false}>
-                      {inner}
-                    </Link>
-                  ) : (
-                    <span className="bar-col" role="img" aria-label={name}>
-                      {inner}
-                    </span>
-                  )}
                 </li>
               )
             })}
@@ -100,6 +96,7 @@ export function TrendsView({
               <li key={t.key}>
                 <Link href={t.href} className="hbar-row" scroll={false} prefetch={false} aria-label={`${t.label}: ${plural(t.value, 'record')}`}>
                   <span className="hbar-label">{t.label}</span>
+                  {/* A space, so the name and number read as two words and the label ("Vandalism: 2 records") contains them. */}{' '}
                   <span className="hbar-track" aria-hidden="true">
                     <span className="hbar" style={{ width: `${(t.value / typeMax) * 78}%` }} />
                     <span className="hbar-value tabular">{formatNumber(t.value)}</span>

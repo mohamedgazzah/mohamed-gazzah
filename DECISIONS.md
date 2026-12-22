@@ -435,6 +435,45 @@ and components stand.
     was made before any record was published, so no cited address changed meaning
     (`DEFAULT_EXPLORE_LEVELS` in `src/db/enums.ts`).
 
+## The owner's redesign (December 22, 2026)
+
+86. **The public site follows the owner's design exactly** ("The Record website redesign":
+    artboards for every page at 1280 and 390 pixels). The owner's instruction: the changes are
+    "precise, measured out, symmetric and simple", and later changes keep that style.
+    - **One token set** (`src/styles/tokens.css`), reused by every page: white pages, one deep
+      green (#265944) for text links, buttons and the home page's band, a soft green tint for the
+      footer, hairline rules, and DM Sans (variable, with the optical-size axis; weights 400 and
+      500) on one type scale. A 1200-pixel frame with 40-pixel margins (20 on phones) and a
+      12-column grid with 32-pixel gutters. Text links are underlined; buttons are 46-pixel pills.
+      The previous palette, Instrument Sans, the glass panels and the icon set are gone from the
+      public pages; admin pages keep their layout and inherit the tokens.
+    - **Contrast before the drawing where they disagree**: form field borders are #829A90 (3:1 on
+      white, as WCAG asks of the marks that show a control; the drawing's #8AA398 is 2.7:1) and
+      the focus ring is #62997D, 3:1 on white and on the tint. The dark theme is derived from the
+      same tokens with the same contrast checks (`tests/unit/design-tokens.test.ts`).
+    - **A map drawn in diamonds**: the United States as 1,840 diamonds on a staggered grid, each
+      assigned to the state its centre falls in (`scripts/build-diamonds.mjs` writes
+      `src/geo/us-diamonds.json`; D.C. takes the one diamond nearest it). States are shaded in five
+      steps, none the dimmest and up to four classes on a rough log scale (`src/lib/diamonds.ts`).
+      Territories are listed beside the map. A state's diamonds open its records; the list beside
+      the map is the way in for keyboards and screen readers. Zoomed into a state, Explore keeps
+      the drawn state map with its cities (`StateMap`).
+    - **Explore**: one row of filters (search, when, where, type) that applies a choice at once,
+      "More filters" in a sheet for the rest, and views as tabs: List, Map and Trends from the
+      design, plus Summary and Chart, the research views the design does not show. Export, Columns,
+      Cite this view and Copy link sit in one line of text controls above the results. Pages are
+      numbered ("Next page") rather than "Show more", so a page can be cited.
+    - **Record pages**: the title, how it is verified, the summary, a five-step case progress
+      (reported, arrest, charged, in court, outcome, from the legal events), sources, then the
+      legal timeline, statements, change log, citation and related records; the facts sit beside
+      them with what the verification level means.
+    - **Dates** are written in the newsroom style without periods ("Dec 18, 2026", "Sept 3"),
+      everywhere the site writes a date.
+    - **Copy is true before it is the drawing's**: where the drawn text said something the site
+      does not do (every record checked by a second editor; the whole report encrypted;
+      single-source reports shown only on request), the layout is kept and the words follow the
+      method. Each case has a comment in the page's source.
+
 ## Open questions (**Ask**)
 
 - Organizational home, media lawyer, and the contents of About (team, board, funding).
