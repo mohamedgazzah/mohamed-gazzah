@@ -5,8 +5,11 @@
  * lead (src/server/jobs/news/groups.ts). The record put to the editor is built
  * from the best-informed of them (buildLeadRecord), and each other report is
  * then added to it as a further source with what it adds (attachToRecord, the
- * step that adds an article to a record already here): legal steps,
- * statements, agencies, the facts the first leaves unstated.
+ * step that adds an article to a record already here): its legal steps, from
+ * the incident on, each with the agency that took it; each official finding
+ * that changes what the record says, dated (item 97); every agency it names;
+ * statements; the facts the first leaves unstated. They are added in the order
+ * they were published, so the record's timeline follows the story.
  *
  * A report the scan read only from its headline is cited by its outlet,
  * headline, address and date, and the editor notes say it was not read in
@@ -16,10 +19,12 @@
  * the same record.
  */
 import 'server-only'
-import type { VerificationLevel } from '@/db/enums'
+import { isFindingEvent, type VerificationLevel } from '@/db/enums'
+import { todayIso } from '@/lib/format'
 import type { StoredAssessment } from '@/lib/news-assessment'
 import { independentOutlets } from '@/lib/news-sources'
 import type { IncidentDraftInput, SourceInput } from '@/lib/validation'
+import { agencyNamesOf } from '@/server/jobs/news/autopublish'
 import { incidentSentences, summarySentences } from '@/server/jobs/news/coverage'
 import { attachToRecord, buildLeadRecord, type Attachment, type BuiltRecord, type LeadArticle, type Place } from './lead-proposal'
 
@@ -71,6 +76,30 @@ function levelFromReports(draft: IncidentDraftInput, was: VerificationLevel, cou
   return null
 }
 
+/**
+ * The order further reports are added in: as published, oldest first, so a
+ * later report's steps and findings follow the earlier ones' (a finding a
+ * report does not date is dated the day it was published, and the latest
+ * stands); on one day, those read only from their headline first, so a report
+ * read in full has the last word; then as ranked. Undated ones last.
+ */
+function inOrderPublished(reports: readonly LeadReport[]): LeadReport[] {
+  const day = (r: LeadReport) => (r.article.publishedAt ? todayIso(r.article.publishedAt) : '9999-12-31')
+  return reports
+    .map((r, i) => ({ r, i }))
+    .sort((x, y) => day(x.r).localeCompare(day(y.r)) || Number(x.r.readInFull) - Number(y.r.readInFull) || x.i - y.i)
+    .map((x) => x.r)
+}
+
+/** A report's reading as it is added: every agency it names, listed or on a legal step, so one on a step the record has from another report is kept. */
+const withEveryAgency = (a: StoredAssessment): StoredAssessment => ({ ...a, agencies_involved: agencyNamesOf(a) })
+
+/** The record's legal steps from its latest on (else from the incident): the window for each further report, as for one added alone. */
+function stepWindow(d: IncidentDraftInput): { date: string; what: string } {
+  const latest = d.legalEvents.filter((e) => !isFindingEvent(e.eventType)).reduce<string | null>((m, e) => (!m || e.date > m ? e.date : m), null)
+  return latest ? { date: latest, what: 'the record’s latest legal event' } : { date: d.dateStart, what: 'the incident' }
+}
+
 /** The summary sentences the scan found a report supports, when it compared it with this lead's incident as `base` described it then. */
 function supportedHere(r: LeadReport, leadId: string, base: LeadReport, aligned: boolean): number[] | undefined {
   const m = r.reading.match
@@ -81,7 +110,7 @@ function supportedHere(r: LeadReport, leadId: string, base: LeadReport, aligned:
  * The record for the lead's incident from all its reports, the best-informed
  * first (as the scan ranks them). With one report it is buildLeadRecord()'s.
  * With more, the first that makes a record is its base, and every other is
- * added to it as a further source.
+ * added to it as a further source, in the order they were published.
  */
 export function buildGroupRecord(input: { reports: readonly LeadReport[]; leadId: string; today: string; place?: Place | null; newId?: () => string }): GroupRecord {
   const { reports, leadId, today } = input
@@ -108,10 +137,11 @@ export function buildGroupRecord(input: { reports: readonly LeadReport[]; leadId
   const skipped: string[] = []
   // The base's summary as the scan compared the other reports with it, so the sentence numbers they were given hold.
   const aligned = JSON.stringify(summarySentences(draft.summary)) === JSON.stringify(incidentSentences(base.reading))
-  for (const r of reports) {
-    if (r === base) continue
+  // A new record: every report's legal steps count from the incident on, whatever the order they are added in.
+  const fromIncident = { date: draft.dateStart, what: 'the incident' }
+  for (const r of inOrderPublished(reports.filter((x) => x !== base))) {
     const att = attachToRecord(draft, {
-      reading: r.reading,
+      reading: withEveryAgency(r.reading),
       model: r.model,
       article: r.article,
       leadId,
@@ -119,6 +149,7 @@ export function buildGroupRecord(input: { reports: readonly LeadReport[]; leadId
       newId: input.newId,
       supportedSentences: supportedHere(r, leadId, base, aligned),
       keepLevel: true,
+      stepsFrom: fromIncident,
     })
     if (att.draft.sources.length === draft.sources.length) {
       added.push({ id: r.id, source: null, readInFull: r.readInFull, changes: att.citesArticle ? ['The record cites it already.'] : att.skipped })
@@ -154,31 +185,31 @@ export function buildGroupRecord(input: { reports: readonly LeadReport[]; leadId
 }
 
 /**
- * Every report of the lead's incident added to the record it reports, the
- * best-informed first, each cited on the summary sentences the scan found it
- * reports when it compared it with that record. With one report it is
- * attachToRecord()'s.
+ * Every report of the lead's incident added to the record it reports, in the
+ * order they were published, each cited on the summary sentences the scan
+ * found it reports when it compared it with that record. With one report it
+ * is attachToRecord()'s.
  */
 export function attachGroup(
   current: IncidentDraftInput,
   input: { reports: readonly LeadReport[]; recordId: string; leadId: string; today: string; newId?: () => string },
 ): Attachment & { reports: ReportAdded[] } {
   const { reports, recordId, leadId, today } = input
-  const attach = (draft: IncidentDraftInput, r: LeadReport, keepLevel: boolean) =>
+  const attach = (draft: IncidentDraftInput, r: LeadReport, group?: { stepsFrom: { date: string; what: string } }) =>
     attachToRecord(draft, {
-      reading: r.reading,
+      reading: group ? withEveryAgency(r.reading) : r.reading,
       model: r.model,
       article: r.article,
       leadId,
       today,
       newId: input.newId,
       supportedSentences: r.reading.match?.incident_id === recordId ? r.reading.match.supported_sentences : undefined,
-      keepLevel,
+      ...(group ? { keepLevel: true, stepsFrom: group.stepsFrom } : {}),
     })
   if (reports.length <= 1) {
     const only = reports[0]
     if (!only) return { draft: structuredClone(current), changes: [], skipped: [], publicNote: '', citesArticle: false, statusChanged: false, reports: [] }
-    const att = attach(current, only, false)
+    const att = attach(current, only)
     const grew = att.draft.sources.length > current.sources.length
     return { ...att, reports: [{ id: only.id, source: grew ? att.draft.sources.length : null, readInFull: only.readInFull, changes: att.changes }] }
   }
@@ -190,8 +221,10 @@ export function attachGroup(
   const counted: SourceInput[] = [...current.sources]
   const notes: string[] = []
   let cites = true
-  for (const r of reports) {
-    const att = attach(draft, r, true)
+  // Each report's legal steps count from the record's latest as it stands, as for one added alone.
+  const stepsFrom = stepWindow(current)
+  for (const r of inOrderPublished(reports)) {
+    const att = attach(draft, r, { stepsFrom })
     cites &&= att.citesArticle
     const grew = att.draft.sources.length > draft.sources.length
     if (grew) {

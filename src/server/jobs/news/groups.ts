@@ -34,6 +34,7 @@ import { AUTO_CLOSED_REASON_PREFIX, type NewsAssessment, type NewsUsage, type St
 import { stateByCode, stateByFips } from '@/lib/states'
 import { audit } from '@/server/admin/audit'
 import type { ArticleInput, CallLimits, KnownIncidentLine, ScanClient } from './assess'
+import { findingUpdate } from './autopublish'
 import { incidentSentences, judgeSameIncident, loadMatchTargets, summarySentences, type GroupTarget } from './coverage'
 import { isBlueskyPostUrl, isGoogleNewsLink } from './parse'
 import { publisherHeadline } from './resolve'
@@ -736,8 +737,8 @@ export async function regroupLeads(o: RegroupOptions): Promise<RegroupResult> {
           return true
         }
         if (!(fresh.status === 'out_of_scope' && scanClosed(fresh))) return false
-        // Only its headline, of a record the scan published, with nothing new: it adds nothing an editor could use.
-        const nothingToAdd = record.scanOwned && !readInFull(p) && m.confidence === 'high' && !m.new_information
+        // Only its headline, of a record the scan published, with nothing new (an official finding among it, item 97): it adds nothing an editor could use.
+        const nothingToAdd = record.scanOwned && !readInFull(p) && m.confidence === 'high' && !m.new_information && !findingUpdate(a, record, { today, sourceType: 'news' })
         if (nothingToAdd) {
           await tx
             .update(leads)

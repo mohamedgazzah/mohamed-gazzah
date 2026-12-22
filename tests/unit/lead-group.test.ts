@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { NewsAssessmentSchema, type StoredAssessment } from '@/lib/news-assessment'
+import { latestFinding } from '@/lib/official-finding'
 import { lintSummary } from '@/lib/summary'
 import { incidentDraftInput } from '@/lib/validation'
 import { attachGroup, buildGroupRecord, type LeadReport } from '@/server/admin/lead-group'
@@ -159,6 +160,89 @@ describe('the record built from every report of the incident', () => {
       ['wisn', 1],
       ['vague', 2],
     ])
+  })
+})
+
+describe('the agencies, findings and legal steps of every report', () => {
+  const MPD = 'Milwaukee Police Department'
+  // The station, read first: the investigation and, that day, the police reviewing whether it was a hate crime.
+  const station: LeadReport = {
+    ...WISN,
+    reading: reading({
+      agencies_involved: [MPD],
+      official_finding: 'under_review',
+      legal_steps: [
+        { event_type: 'under_investigation', date: '2026-12-19', description: 'Police opened an investigation.', agency: MPD },
+        { event_type: 'finding_under_review', date: '2026-12-19', description: 'Police said they are reviewing whether the attack was a hate crime.', agency: MPD },
+      ],
+    }),
+  }
+  // A report published the evening of the attack: it was reported to police (before the station's latest step), and the state's justice department is helping.
+  const evening: LeadReport = {
+    id: 'evening',
+    reading: reading({
+      legal_status: 'reported',
+      legal_status_date: '2026-12-18',
+      agencies_involved: ['Wisconsin Department of Justice'],
+      legal_steps: [{ event_type: 'reported', date: '2026-12-18', description: 'The shooting was reported to police.', agency: MPD }],
+      match: { ...JOURNAL.reading.match!, supported_sentences: [] },
+    }),
+    model: 'claude-opus-5-5',
+    article: article({ url: 'https://www.tmj4.com/news/local-news/milwaukee-mosque-shooting', headline: 'Shooting reported at Milwaukee mosque', outlet: 'TMJ4', publishedAt: new Date('2026-12-18T23:00:00Z') }),
+    readInFull: true,
+    foundVia: null,
+  }
+  // AFRO, read in full: the FBI said it was a hate crime (named only on that step).
+  const afro: LeadReport = {
+    ...AFRO,
+    reading: {
+      ...AFRO.reading,
+      official_finding: 'hate_crime',
+      agencies_involved: [],
+      legal_steps: [{ event_type: 'finding_hate_crime', date: '2026-12-20', description: 'The FBI said the attack was a hate crime.', agency: 'FBI' }],
+    },
+  }
+  // The paper's headline, the same day as AFRO: "under review", with no date.
+  const paper: LeadReport = { ...JOURNAL, reading: { ...JOURNAL.reading, official_finding: 'under_review' }, article: { ...JOURNAL.article, publishedAt: new Date('2026-12-21T12:00:00Z') } }
+
+  it('carries each one’s agencies and dated findings, and its steps from the incident on, in the order they were published', () => {
+    const built = group([station, afro, paper, evening])
+    const draft = built.draft!
+    expect(incidentDraftInput.safeParse(draft).success).toBe(true)
+    // Sources: the station first, then as published (the paper's headline before AFRO, the same day).
+    expect(built.reports.map((r) => [r.id, r.source])).toEqual([
+      ['wisn', 1],
+      ['evening', 2],
+      ['journal', 3],
+      ['afro', 4],
+    ])
+    expect(draft.agenciesInvolved).toEqual([MPD, 'Wisconsin Department of Justice', 'FBI'])
+    const n = (id: string) => draft.sources.findIndex((x) => x.id === id) + 1
+    expect(draft.legalEvents.map((e) => [e.eventType, e.date, e.agency, n(e.sourceId!)]).sort((x, y) => String(x[1]).localeCompare(String(y[1])))).toEqual([
+      ['reported', '2026-12-18', MPD, 2],
+      ['under_investigation', '2026-12-19', MPD, 1],
+      ['finding_under_review', '2026-12-19', MPD, 1],
+      ['finding_hate_crime', '2026-12-20', 'FBI', 4],
+    ])
+    // The latest finding is the FBI's, dated: the paper's undated headline does not undo it.
+    expect(latestFinding(draft.legalEvents.map((e) => ({ date: e.date, event_type: e.eventType })))).toMatchObject({ finding: 'hate_crime', date: '2026-12-20' })
+    expect(draft.biasIndicators).toContain('official_finding')
+    // A step older than the record's latest does not move its status back.
+    expect(draft.legalStatus).toBe('under_investigation')
+    const evening2 = built.reports.find((r) => r.id === 'evening')!
+    expect(evening2.changes).toContain('Adds the legal step “Reported”, Dec 18, 2026, citing the article.')
+    expect(evening2.changes).toContain('Investigating agency: adds Wisconsin Department of Justice.')
+    expect(built.reports.find((r) => r.id === 'afro')!.changes).toEqual(expect.arrayContaining(['Investigating agency: adds FBI.', expect.stringMatching(/^Adds the official finding \(.*hate crime.*\), Dec 20, 2026, FBI, citing the article\.$/)]))
+  })
+
+  it('gives every report added to a record the record’s window, as when each is added alone', () => {
+    const current = buildLeadRecord({ reading: station.reading, model: 'claude-opus-5-5', article: station.article, leadId: 'lead-0', today: TODAY, newId: ids() }).draft!
+    const att = attachGroup(current, { reports: [afro, evening], recordId: 'US-2026-0900', leadId: LEAD, today: TODAY, newId: ids() })
+    // The evening report's step predates the record's latest: left out, and said; its agency is still added.
+    expect(att.draft.legalEvents.some((e) => e.eventType === 'reported')).toBe(false)
+    expect(att.skipped.some((x) => x.includes('before the record’s latest legal event'))).toBe(true)
+    expect(att.draft.agenciesInvolved).toEqual([MPD, 'Wisconsin Department of Justice', 'FBI'])
+    expect(att.draft.legalEvents.filter((e) => e.eventType === 'finding_hate_crime').map((e) => [e.date, e.agency])).toEqual([['2026-12-20', 'FBI']])
   })
 })
 

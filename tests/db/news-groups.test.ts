@@ -116,6 +116,8 @@ const reading = (over: Partial<NewsAssessment> = {}): NewsAssessment => ({
   deaths: 2,
   legal_status: 'under_investigation',
   legal_status_date: '2026-12-19',
+  agencies_involved: ['Milwaukee Police Department'],
+  legal_steps: [{ event_type: 'under_investigation', date: '2026-12-19', description: 'Police opened an investigation.', agency: 'Milwaukee Police Department' }],
   hate_crime_charged: 'unknown',
   summary: 'Two men were shot and killed at the Islamic Society of Milwaukee while protecting worshippers.',
   person_names: [],
@@ -168,6 +170,10 @@ function model(): ScanClient & { reads: string[]; compares: string[] } {
                     incident_date: null,
                     summary: 'The Congressional Black Caucus honored the two men killed protecting worshippers at the Islamic Society of Milwaukee.',
                     statements: [{ speaker: 'Congressional Black Caucus', speaker_role: '', organization: 'Congressional Black Caucus', statement_type: 'official', date: '2026-12-21', quote: '', paraphrase: 'The caucus honored the two men as heroes.' }],
+                    // The FBI, named only on its step: reviewing whether it was a hate crime.
+                    official_finding: 'under_review',
+                    agencies_involved: [],
+                    legal_steps: [{ event_type: 'finding_under_review', date: '2026-12-20', description: 'The FBI said it is reviewing whether the attack was a hate crime.', agency: 'FBI' }],
                     known_incident: known,
                   })
                 : headline.includes('Vigil')
@@ -254,6 +260,14 @@ describe('the reports of one incident', () => {
     // AFRO's report adds the caucus's statement, citing it.
     const afroSource = draft.sources.find((s) => s.url === URLS.afro)!
     expect(draft.statements).toEqual([expect.objectContaining({ speaker: 'Congressional Black Caucus', sourceId: afroSource.id })])
+    // And the FBI's review, a dated official finding with its agency, citing AFRO; the station's investigation, citing the station.
+    expect(draft.agenciesInvolved).toEqual(['Milwaukee Police Department', 'FBI'])
+    expect(draft.legalEvents.map((e) => [e.eventType, e.date, e.agency, e.sourceId])).toEqual(
+      expect.arrayContaining([
+        ['under_investigation', '2026-12-19', 'Milwaukee Police Department', draft.sources[0]!.id],
+        ['finding_under_review', '2026-12-20', 'FBI', afroSource.id],
+      ]),
+    )
     // The summary's first sentence cites every report that also reports it.
     expect(draft.summary).toMatch(/^Two men were shot and killed at the Islamic Society of Milwaukee while protecting worshippers, police said\.(\[[1-4]\]){4} Police said they are investigating the attack\.\[1\]$/)
   })
@@ -352,11 +366,11 @@ describe('regrouping at the start of a pass', () => {
     expect(await after(triaged.lead.id)).toMatchObject({ status: 'out_of_scope', triagedBy: editor.id })
     expect((await adminDb().select().from(newsCandidates).where(eq(newsCandidates.id, triaged.candidate.id)))[0]).toMatchObject({ leadId: triaged.lead.id, status: 'closed' })
 
-    // Looked at once: a second regrouping compares nothing.
+    // Looked at once: a second regrouping compares none of them again (other files' leads may still be due).
     const client = model()
     const again = await regroupLeads({ client, model: 'claude-opus-5-5', limits: { timeoutMs: 45_000, maxRetries: 1 }, now: () => NOW, until: NOW.getTime() + 60_000, maxCompare: 50, maxExamine: 400 })
-    expect(again).toMatchObject({ compared: 0, grouped: 0, matched: 0 })
-    expect(client.compares).toEqual([])
+    expect(again).toMatchObject({ grouped: 0, matched: 0 })
+    expect(client.compares.filter((h) => h.includes(REGROUP))).toEqual([])
   })
 
   it('keeps a lead with any relevant report open when the scan closes the leads it read as not relevant', async () => {

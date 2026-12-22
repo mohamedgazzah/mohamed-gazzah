@@ -24,7 +24,7 @@ import {
 } from '@/db/enums'
 import { NEWS_SCAN_ACTOR_ID } from '@/db/schema'
 import { draftToView, type CaseOption } from '@/lib/draft-view'
-import { formatDate, formatDateRange, formatPlace, plural } from '@/lib/format'
+import { formatDate, formatDateRange, formatPlace, plural, todayIso } from '@/lib/format'
 import { AUTO_CLOSED_REASON_PREFIX, OFFICIAL_FINDING_LABELS, RELEVANCE_LABELS, isAutoClosedLead, type StoredAssessment } from '@/lib/news-assessment'
 import { US_STATES, stateByCode, stateByFips } from '@/lib/states'
 import { lintSummary } from '@/lib/summary'
@@ -125,6 +125,8 @@ function withLeadLinks(text: string): ReactNode {
  */
 function Reports({ reports, added }: { reports: readonly LeadReport[]; added?: readonly ReportAdded[] }) {
   const by = new Map((added ?? []).map((x) => [x.id, x]))
+  // In the record's source order when it cites them; those it does not, after.
+  const listed = [...reports].sort((x, y) => (by.get(x.id)?.source ?? Number.MAX_SAFE_INTEGER) - (by.get(y.id)?.source ?? Number.MAX_SAFE_INTEGER))
   return (
     <section aria-labelledby="reports-h" className="card p-4">
       <h2 id="reports-h" className="text-lg">
@@ -134,9 +136,9 @@ function Reports({ reports, added }: { reports: readonly LeadReport[]; added?: r
         The news scan linked these articles to this lead as reports of one incident.{added ? ' The record above cites each one it could add, with the source number shown.' : ''}
       </p>
       <ol className="mt-3 space-y-3 text-base">
-        {reports.map((r) => {
+        {listed.map((r) => {
           const x = by.get(r.id)
-          const date = r.article.publishedAt ? formatDate(r.article.publishedAt.toISOString().slice(0, 10)) : 'undated'
+          const date = r.article.publishedAt ? formatDate(todayIso(r.article.publishedAt)) : 'undated'
           return (
             <li key={r.id} className="border-t border-rule pt-3 first:border-t-0 first:pt-0">
               <p>

@@ -284,7 +284,8 @@ after each save.
       these hold, and otherwise stays a lead exactly as before (a new incident that was not
       published says why in its note in the scan log):
       - the article came from a news search (not an organization feed) and its page was read,
-        not just the feed's snippet (in practice, an article found through GDELT, or Bing when on);
+        not just the feed's snippet (in practice, an article found through GDELT, a Google News
+        headline whose publisher's own article GDELT gave included, step 8.5.10, or Bing when on);
       - Claude judged it a new incident (never an update to a known case) with high confidence;
       - the reading gives the incident date (2020 or later, not in the future), the state, at
         least one incident type, the target, at least one anti-Muslim element and the severity,
@@ -421,15 +422,17 @@ after each save.
        - **Each reading is given the incidents already known**: up to eight records on the site
          and open leads, chosen by date, place and wording (plus the two most serious recent ones),
          and the reading names the one the article reports, follow-ups included.
-       - **Reports of one incident share one lead.** An article that reports an open lead's
-         incident (asked as the second question of step 8.5.7, with that lead among the incidents
-         compared) joins that lead instead of making its own: the scan log notes "Another report of
-         the incident of lead LEAD-…", the job's answer counts it as `grouped`, and the inbox lists
-         the lead once, with "N news reports of this incident". The lead page lists every report
+       - **Reports of one incident share one lead.** An article that reports an open lead's incident
+         (asked as the second question of step 8.5.7, with that lead among the incidents compared)
+         joins that lead instead of making its own: the scan log notes "Another report of the
+         incident of lead LEAD-…", the job's answer counts it as `grouped`, and the inbox lists the
+         lead once, with "N news reports of this incident". The lead page lists every report
          (outlet, headline and link, date, read in full or headline only, found through Google
-         News), and the record put to the vote cites all of them: it is built from the
-         best-informed report, and every other is added as a further source with what it adds
-         (statements, legal steps, the facts the first leaves out). A report read from its headline
+         News), and the record put to the vote cites all of them: it is built from the best-informed
+         report, and every other is added as a further source with what it adds, in the order they
+         were published: its legal steps (from the incident on, each with the agency that took it),
+         every agency it names, each official finding that changes what the record says, dated (step
+         8.5.7), its statements and the facts the first leaves out. A report read from its headline
          alone is cited by outlet, headline, link and date, and the editor notes say it was not read
          in full; it does not count toward V2, which takes two independent outlets read in full. A
          lead with several reports goes to the editors and is never published by itself. Reports of

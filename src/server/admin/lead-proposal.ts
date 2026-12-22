@@ -718,6 +718,8 @@ export function attachToRecord(
     bare?: boolean
     /** The verification level is left to the caller, which counts only the reports read in full (./lead-group.ts). */
     keepLevel?: boolean
+    /** Legal steps are added from this date on (default: the record's latest legal event, else the incident): reports of one incident added together share one window (./lead-group.ts). */
+    stepsFrom?: { date: string; what: string }
   },
 ): Attachment {
   const newId = input.newId ?? randomUUID
@@ -757,11 +759,12 @@ export function attachToRecord(
   if (status && !steps.some((s) => LEGAL_STATUS_EVIDENCE[status].includes(s.event_type))) steps.push({ event_type: eventFor(status), date: a.legal_status_date ?? '', description: '' })
   // Official findings are dated statements, not steps in the case: they do not move the window for new steps.
   const latest = current.legalEvents.filter((e) => !isFindingEvent(e.eventType)).reduce<string | null>((m, e) => (!m || e.date > m ? e.date : m), null)
+  const since = input.stepsFrom ?? (latest ? { date: latest, what: 'the record’s latest legal event' } : { date: current.dateStart, what: 'the incident' })
   // The record's own status needs nothing new from the article: its step is there already.
   const added = legalSteps(status && status === current.legalStatus ? steps.filter((s) => !LEGAL_STATUS_EVIDENCE[status].includes(s.event_type)) : steps, {
     sourceId: source.id,
-    from: latest ?? current.dateStart,
-    fromWhat: latest ? 'the record’s latest legal event' : 'the incident',
+    from: since.date,
+    fromWhat: since.what,
     today: input.today,
     have: current.legalEvents.map((e) => e.eventType),
     names: a.person_names ?? [],
@@ -772,7 +775,8 @@ export function attachToRecord(
     draft.legalEvents = [...draft.legalEvents, ...added.events]
     const backing = status ? added.events.find((e) => LEGAL_STATUS_EVIDENCE[status].includes(e.eventType)) : undefined
     for (const e of added.events) {
-      if (e === backing && status && status !== current.legalStatus) {
+      // A step older than the record's latest does not move its legal status back.
+      if (e === backing && status && status !== current.legalStatus && (!latest || e.date >= latest)) {
         draft.legalStatus = status
         const label = LEGAL_STATUS_META[status].label
         changes.push(`Legal status: ${LEGAL_STATUS_META[current.legalStatus ?? 'unknown'].label} → ${label}, ${formatDate(e.date)}, citing the article.`)

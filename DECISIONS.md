@@ -954,28 +954,35 @@ and components stand.
       the grouping is in `lead_id`, `leads.matched_incident_id` and the reading's JSON
       (`match.lead_id` and `match.against`, `possible_groups`, `known`, `group_check`).
     - **The record cites every report.** The lead page lists them (outlet, headline and link, date,
-      read in full or headline only, found through Google News). The record put to the vote is
-      built from the best-informed report (item 92), and every other is added to it as a further
-      source by the step that adds an article to a record (item 93), with what it adds; adding the
-      lead to a record adds them all the same way. A report read only from its headline is cited by
-      outlet, headline, link and date, the editor notes say it was not read in full, and it does
-      not count toward V2: for a lead's reports, V2 takes two independent news outlets read in full
-      (a single article an editor adds to a record counts as before). The publishing gate of item
-      84 is unchanged, but a lead with other reports, or near another open lead, is not published
-      by itself: it goes to the editors.
-    - **Regrouping at the start of each pass** (with the model): open leads the scan made, and
-      leads it closed as out of scope whose reading names no state (not roundups), are compared once
-      with the known incidents they may report (in their state, or, with no state, by wording). A
-      clear match makes the two leads one (the better-informed keeps the articles; the other is
-      closed as a duplicate by the scan, "Closed automatically by the news scan: Another report of
-      the incident of lead …"), or names the record it reports (an open lead's
-      `matched_incident_id`; a closed one is reopened for the vote, or, when only its headline was
-      read, of a record the scan published, and it adds nothing, closed as that record's
+      read in full or headline only, found through Google News). The record put to the vote is built
+      from the best-informed report (item 92), and every other is added to it as a further source by
+      the step that adds an article to a record (item 93), with what it adds: its legal steps from
+      the incident on (a step older than the record's latest does not move its legal status back),
+      each with the agency that took it; every agency it names, listed or on a step; each official
+      finding that changes what the record says, dated, a finding it does not date dated the day it
+      was published (item 97); its statements and the facts the first leaves unstated. They are
+      added in the order they were published (on one day, those read only from their headline
+      first), so the timeline follows the story and a report read in full has the last word on its
+      day. Adding the lead to a record adds them all the same way, each with the record's own window
+      for steps, as when one is added alone. A report read only from its headline is cited by
+      outlet, headline, link and date, the editor notes say it was not read in full, and it does not
+      count toward V2: for a lead's reports, V2 takes two independent news outlets read in full (a
+      single article an editor adds to a record counts as before). The publishing gate of item 84 is
+      unchanged, but a lead with other reports, or near another open lead, is not published by
+      itself: it goes to the editors.
+    - **Regrouping at the start of each pass** (with the model): open leads the scan made, and leads
+      it closed as out of scope whose reading names no state (not roundups), are compared once with
+      the known incidents they may report (in their state, or, with no state, by wording). A clear
+      match makes the two leads one (the better-informed keeps the articles; the other is closed as
+      a duplicate by the scan, "Closed automatically by the news scan: Another report of the
+      incident of lead …"), or names the record it reports (an open lead's `matched_incident_id`; a
+      closed one is reopened for the vote, or, when only its headline was read, of a record the scan
+      published, and it adds nothing, not even an official finding, closed as that record's
       duplicate). The reading keeps what it was compared with (`group_check`), so a lead is compared
-      again only with an incident new since; leads an editor has triaged are never touched. At
-      most 40 leads looked at and 8 comparisons (in 60 seconds) in the morning's pass, 12 and 2 in
-      an 85-second pass, started only while the pass's first articles could still start. Leads
-      already in production are not changed by hand: the passes regroup them.
+      again only with an incident new since; leads an editor has triaged are never touched. At most
+      40 leads looked at and 8 comparisons (in 60 seconds) in the morning's pass, 12 and 2 in an
+      85-second pass, started only while the pass's first articles could still start. Leads already
+      in production are not changed by hand: the passes regroup them.
     - **Cost** (docs/DEPLOY.md, step 8.5.10): GDELT is free; the list of known incidents adds about
       500 tokens, about $0.002 a reading; a comparison is about $0.01; a Google News item read in
       full at its publisher about $0.005–0.01 more than its headline. About $0.02 an article, up to
