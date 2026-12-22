@@ -1,23 +1,73 @@
 /**
  * Leads inbox (Section 4, step 1): every public submission and monitor match
- * lands here. Triage marks it a new incident (creating a V0 draft), an
- * update to a record, a duplicate, or out of scope with a reason.
+ * lands here. A lead the morning news scan has read is put to the editor as a
+ * vote (DECISIONS.md, item 92): the complete record built from the reading, or
+ * the article added to the record it reports on (the one the scan's comparison
+ * named, leads.matched_incident_id, when it did), or closing it; Approve or
+ * Reject. One editor alone (one-editor mode) carries an approved record through
+ * review to publication in one step; with two or more editors it goes to the
+ * review queue. Leads with no reading are triaged by hand: a new incident
+ * (creating a V0 draft), an update to a record, a duplicate, or out of scope
+ * with a reason.
  */
 import 'server-only'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, count, desc, eq, exists, inArray, ne, or, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/admin'
-import { incidents, leads, newsCandidates, submissionFiles, submissionPrivate, submissions } from '@/db/schema'
-import { INCIDENT_TYPES, type IncidentType, type LeadSource, type LeadStatus } from '@/db/enums'
-import { stateByFips } from '@/lib/states'
+import { NEWS_SCAN_ACTOR_ID, incidents, leads, newsCandidates, publishedIncidents, sources, submissionFiles, submissionPrivate, submissions } from '@/db/schema'
+import { INCIDENT_TYPES, REVIEW_CHECKLIST, type IncidentType, type LeadSource, type LeadStatus } from '@/db/enums'
+import { AUTO_CLOSED_REASON_PREFIX, type ArticleDetails, type StoredAssessment } from '@/lib/news-assessment'
+import { stateByCode, stateByFips } from '@/lib/states'
 import { decryptText } from '@/lib/crypto'
 import { isRecordId } from '@/lib/slug'
 import { todayIso } from '@/lib/format'
+import { normalizeUrl } from '@/server/jobs/news/parse'
 import { audit } from './audit'
-import { WorkflowError, emptyDraft, saveIncident } from './incidents'
+import { dbErrorCode } from './errors'
+import {
+  WorkflowError,
+  emptyDraft,
+  loadDraft,
+  publishIncident,
+  reviewIncident,
+  saveIncident,
+  soleEditorId,
+  submitForReview,
+  type Checklist,
+} from './incidents'
+import {
+  attachToRecord,
+  buildLeadRecord,
+  defaultRejectReason,
+  draftContent,
+  fingerprint,
+  placeFromRecords,
+  suggest,
+  type Attachment,
+  type BuiltRecord,
+  type LeadArticle,
+  type Place,
+  type RecordMatch,
+} from './lead-proposal'
 import { can } from './permissions'
 import type { SessionUser } from './session'
 
-export async function listLeads(status: LeadStatus | 'all' = 'new') {
+type Lead = typeof leads.$inferSelect
+
+/**
+ * A lead the news scan closed by itself: out of scope (not relevant, a roundup,
+ * outside the United States), or a duplicate of a record already here that it
+ * could add nothing to; triaged by the scan's own account, with a reason that
+ * starts "Closed automatically by the news scan: " (isAutoClosedLead() in
+ * src/lib/news-assessment.ts, in SQL). Keyed on the account and the prefix,
+ * so it holds for the leads closed by hand the same way too.
+ */
+const autoClosed = sql<boolean>`(${leads.status} IN ('out_of_scope', 'duplicate') AND ${leads.triagedBy} IS NOT DISTINCT FROM ${NEWS_SCAN_ACTOR_ID}::uuid AND coalesce(starts_with(${leads.triageReason}, ${AUTO_CLOSED_REASON_PREFIX}), false))`
+
+/** A status, every lead (`all`), or the leads the scan closed by itself (`auto_closed`), which no other view lists. */
+export type LeadFilter = LeadStatus | 'all' | 'auto_closed'
+
+export async function listLeads(filter: LeadFilter = 'new') {
+  const where = filter === 'auto_closed' ? autoClosed : and(filter === 'all' ? undefined : eq(leads.status, filter), sql`NOT ${autoClosed}`)
   return adminDb()
     .select({
       id: leads.id,
@@ -29,6 +79,7 @@ export async function listLeads(status: LeadStatus | 'all' = 'new') {
       publishedDate: leads.publishedDate,
       matchedTerms: leads.matchedTerms,
       incidentId: leads.incidentId,
+      triageReason: leads.triageReason,
       createdAt: leads.createdAt,
       city: submissions.city,
       stateFips: submissions.stateFips,
@@ -38,9 +89,15 @@ export async function listLeads(status: LeadStatus | 'all' = 'new') {
     .from(leads)
     .leftJoin(submissions, eq(submissions.id, leads.submissionId))
     .leftJoin(newsCandidates, eq(newsCandidates.leadId, leads.id))
-    .where(status === 'all' ? undefined : eq(leads.status, status))
+    .where(where)
     .orderBy(desc(leads.createdAt))
     .limit(200)
+}
+
+/** How many leads the news scan has closed by itself. */
+export async function autoClosedCount(): Promise<number> {
+  const [row] = await adminDb().select({ n: count() }).from(leads).where(autoClosed)
+  return row?.n ?? 0
 }
 
 export type ContactDetails = { name: string | null; email: string | null; phone: string | null }
@@ -150,4 +207,287 @@ export async function createManualLead(user: SessionUser, input: { headline: str
 export async function leadCounts() {
   const res = await adminDb().execute<{ status: LeadStatus; n: number }>(sql`select status, count(*)::int as n from record.leads group by status`)
   return Object.fromEntries(res.rows.map((r) => [r.status, Number(r.n)])) as Partial<Record<LeadStatus, number>>
+}
+
+// ---------------------------------------------------------------------------
+// Read and vote: what the inbox proposes for a lead the scan has read
+// ---------------------------------------------------------------------------
+
+const isoDay = (v: string | null | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
+
+/**
+ * Records the article may report on: the one the scan's comparison named, those
+ * the reading listed as possible duplicates, any that cites the article, and,
+ * in the same state, those within a week of the date in the same city (or with
+ * no city on either side), and for a case update those of the same city or
+ * with similar wording at any date.
+ */
+async function recordMatches(a: StoredAssessment, article: LeadArticle, today: string, matchedId: string | null): Promise<RecordMatch[]> {
+  const db = adminDb()
+  const state = a.state_code ? stateByCode(a.state_code) : undefined
+  const city = a.city?.trim() || null
+  const day = isoDay(a.incident_date) ?? (article.publishedAt ? todayIso(article.publishedAt) : today)
+  const text = [a.public_title, ...(a.public_summary ?? []), a.summary].filter(Boolean).join(' ').slice(0, 2000)
+  const urls = Array.from(new Set([article.url, normalizeUrl(article.url)].filter((u): u is string => !!u)))
+  const ids = Array.from(new Set([matchedId, a.match?.incident_id, ...a.possible_duplicates].filter((v): v is string => !!v && isRecordId(v))))
+  const similarity = sql<number>`similarity(${incidents.title} || ' ' || ${incidents.summary}, ${text})`
+
+  const conds = [exists(db.select({ one: sql`1` }).from(sources).where(and(eq(sources.incidentId, incidents.id), inArray(sources.url, urls))))]
+  if (ids.length) conds.push(inArray(incidents.id, ids))
+  if (state) {
+    const near = and(sql`abs(${incidents.dateStart} - ${day}::date) <= 7`, city ? sql`(${incidents.city} IS NULL OR lower(${incidents.city}) = lower(${city}))` : undefined)
+    const sameCase = a.relevance === 'case_update' ? or(city ? sql`lower(${incidents.city}) = lower(${city})` : undefined, sql`${similarity} > 0.2`) : undefined
+    conds.push(and(eq(incidents.stateFips, state.fips), sameCase ? or(near, sameCase) : near)!)
+  }
+  const rows = await db
+    .select({
+      id: incidents.id,
+      title: incidents.title,
+      dateStart: incidents.dateStart,
+      datePrecision: incidents.datePrecision,
+      city: incidents.city,
+      stateFips: incidents.stateFips,
+      incidentTypes: incidents.incidentTypes,
+      workflowStatus: incidents.workflowStatus,
+      live: sql<boolean>`${publishedIncidents.id} IS NOT NULL`,
+      autoPublished: sql<boolean>`coalesce(${publishedIncidents.autoPublished}, false)`,
+      textScore: similarity.mapWith(Number),
+    })
+    .from(incidents)
+    .leftJoin(publishedIncidents, eq(publishedIncidents.id, incidents.id))
+    .where(and(ne(incidents.workflowStatus, 'excluded'), or(...conds)))
+    .orderBy(desc(similarity), desc(incidents.dateStart))
+    .limit(10)
+  if (!rows.length) return []
+  const cited = await db.select({ incidentId: sources.incidentId, url: sources.url }).from(sources).where(inArray(sources.incidentId, rows.map((r) => r.id)))
+  const key = normalizeUrl(article.url) ?? article.url
+  return rows.map((r) => ({ ...r, citesArticle: cited.some((s) => s.incidentId === r.id && (normalizeUrl(s.url) ?? s.url) === key) }))
+}
+
+/** Where the project's other records of the reading's city place it (lead-proposal.ts, placeFromRecords). */
+async function placeFor(a: StoredAssessment): Promise<Place | null> {
+  const state = a.state_code ? stateByCode(a.state_code) : undefined
+  const city = a.city?.trim()
+  if (!state || !city) return null
+  const rows = await adminDb()
+    .select({ id: incidents.id, lat: incidents.lat, lng: incidents.lng, countyFips: incidents.countyFips, locationPrecision: incidents.locationPrecision })
+    .from(incidents)
+    .where(and(eq(incidents.stateFips, state.fips), sql`lower(${incidents.city}) = lower(${city})`, ne(incidents.workflowStatus, 'excluded')))
+    .orderBy(desc(incidents.updatedAt))
+    .limit(50)
+  return placeFromRecords(rows)
+}
+
+export type Proposal =
+  /** A new record, built from the reading. */
+  | { kind: 'record'; built: BuiltRecord; nearby: RecordMatch[] }
+  /** The article added to the record it reports on. `built` is the new record it would make instead. */
+  | { kind: 'attach'; decision: 'update' | 'duplicate'; match: RecordMatch; why: string; nearby: RecordMatch[]; byScan: boolean; attachment: Attachment; revision: number; built: BuiltRecord }
+  /** Closing the lead with the scan's reason. `built` is the record it would make, if any. */
+  | { kind: 'close'; reason: string; built: BuiltRecord | null }
+
+export type LeadProposal = {
+  reading: StoredAssessment
+  model: string | null
+  article: LeadArticle
+  proposal: Proposal
+  /** What Approve would do, fingerprinted: the vote is refused if it changed since the page was read. */
+  fingerprint: string
+  /** The viewer is the project's only editor (one-editor mode): their approval is the review. */
+  oneEditor: boolean
+}
+
+function voteContent(p: Proposal) {
+  if (p.kind === 'record') return { kind: p.kind, draft: p.built.draft ? draftContent(p.built.draft) : null, missing: p.built.missing }
+  if (p.kind === 'attach') return { kind: p.kind, decision: p.decision, record: p.match.id, revision: p.revision, draft: draftContent(p.attachment.draft), changes: p.attachment.changes }
+  return { kind: p.kind, reason: p.reason }
+}
+
+/** A day the page gave, as a date to file the source under. */
+function pageDate(details: ArticleDetails | null | undefined): Date | null {
+  const d = details?.published_date && /^\d{4}-\d{2}-\d{2}$/.test(details.published_date) ? new Date(`${details.published_date}T12:00:00Z`) : null
+  return d && !Number.isNaN(d.getTime()) ? d : null
+}
+
+/** The article as the scan found it, with what its page gives: outlet, date, byline, and the news agency of a wire story. */
+function leadArticle(scan: typeof newsCandidates.$inferSelect, lead: Lead): LeadArticle {
+  const details = scan.assessment?.article
+  return {
+    url: scan.url,
+    headline: scan.headline,
+    outlet: details?.outlet ?? scan.outlet ?? lead.outlet,
+    publishedAt: pageDate(details) ?? scan.publishedAt ?? (lead.publishedDate ? new Date(`${lead.publishedDate}T12:00:00Z`) : null),
+    leadSource: scan.leadSource,
+    wire: details?.wire ?? null,
+    author: details?.author ?? null,
+  }
+}
+
+/** The summary's sentences the scan found the article reports, when it compared the article with this record. */
+const supportedSentences = (a: StoredAssessment, recordId: string) => (a.match?.incident_id === recordId ? a.match.supported_sentences : undefined)
+
+/** What the inbox puts to the editor for a lead the scan has read; null for a lead with no reading. */
+export async function leadProposal(user: SessionUser, lead: Lead): Promise<LeadProposal | null> {
+  const [scan] = await adminDb().select().from(newsCandidates).where(eq(newsCandidates.leadId, lead.id)).limit(1)
+  const reading = scan?.assessment
+  if (!scan || !reading) return null
+  const article = leadArticle(scan, lead)
+  const today = todayIso()
+  const matchedId = lead.matchedIncidentId ?? reading.match?.incident_id ?? null
+  const [matches, place, sole] = await Promise.all([recordMatches(reading, article, today, matchedId), placeFor(reading), soleEditorId()])
+  const build = () => buildLeadRecord({ reading, model: scan.model, article, leadId: lead.id, today, place })
+  const s = suggest(reading, matches, { matchedId })
+  let proposal: Proposal
+  const loaded = s.kind === 'attach' ? await loadDraft(s.match.id) : null
+  if (s.kind === 'attach' && loaded) {
+    const attachment = attachToRecord(loaded.draft, { reading, model: scan.model, article, leadId: lead.id, today, supportedSentences: supportedSentences(reading, s.match.id) })
+    proposal = { ...s, attachment, revision: loaded.incident.revision, built: build() }
+  } else if (s.kind === 'close') proposal = { ...s, built: reading.incident_types.length ? build() : null }
+  else proposal = { kind: 'record', built: build(), nearby: s.kind === 'record' ? s.nearby : matches }
+  return { reading, model: scan.model, article, proposal, fingerprint: fingerprint(voteContent(proposal)), oneEditor: !!sole && sole === user.id }
+}
+
+export type VoteResult = {
+  /**
+   * published: approved and published by the only editor; submitted: in the review
+   * queue for a second editor; stopped: a step was refused (`step`, `why`);
+   * linked: marked a duplicate, nothing to add; drafted: added to a record that is not public yet.
+   */
+  result: 'published' | 'submitted' | 'stopped' | 'linked' | 'drafted'
+  id: string
+  step?: 'submit' | 'approve' | 'publish'
+  /** The database's reason code for a refused step. */
+  why?: string
+  /** Sources added, to archive at once. */
+  newSourceIds: string[]
+}
+
+/** The review checklist, confirmed by the Approve vote, which says so (the lead page lists the items). */
+const CONFIRMED_BY_VOTE = Object.fromEntries(REVIEW_CHECKLIST.map((c) => [c.key, true])) as Checklist
+const VOTE_COMMENT = 'Approved in the leads inbox: the editor read the record built from the news scan’s reading and voted to approve it, confirming each checklist item.'
+
+/** A lead triaged by the vote, if no one else has triaged it meanwhile. */
+async function settleLead(user: SessionUser, lead: Lead, decision: TriageDecision, incidentId: string | null, reason: string, details: Record<string, unknown>) {
+  const db = adminDb()
+  const rows = await db
+    .update(leads)
+    .set({ status: decision, triageReason: reason || null, incidentId, triagedBy: user.id, triagedAt: new Date() })
+    .where(and(eq(leads.id, lead.id), eq(leads.status, 'new')))
+    .returning({ id: leads.id })
+  if (!rows.length) throw new WorkflowError(`This lead was triaged by someone else meanwhile${incidentId ? `; ${incidentId} was saved` : ''}.`)
+  if (lead.submissionId && (decision === 'duplicate' || decision === 'out_of_scope')) {
+    await db.update(submissions).set({ resolvedAt: new Date() }).where(eq(submissions.id, lead.submissionId))
+  }
+  await audit(null, user.id, `lead.${decision}`, 'lead', lead.id, { incidentId, reason, ...details })
+}
+
+/**
+ * Submit, approve and publish, as far as the rules allow: with one editor, all
+ * three, the vote standing for the review; otherwise it waits in the review
+ * queue. Stops at the first step the database or the workflow refuses.
+ */
+async function carryThrough(user: SessionUser, id: string, note: string): Promise<Omit<VoteResult, 'newSourceIds'>> {
+  const stop = (step: 'submit' | 'approve' | 'publish', err: unknown) => {
+    const why = dbErrorCode(err) ?? (err instanceof WorkflowError ? 'workflow' : 'error')
+    if (why === 'error') console.error(`[leads] approving ${id} stopped at ${step}`, err)
+    return { result: 'stopped' as const, id, step, why }
+  }
+  try {
+    await submitForReview(user, id)
+  } catch (err) {
+    return stop('submit', err)
+  }
+  if (!can.publish(user.role) || (await soleEditorId()) !== user.id) return { result: 'submitted', id }
+  try {
+    await reviewIncident(user, id, 'approved', CONFIRMED_BY_VOTE, VOTE_COMMENT)
+  } catch (err) {
+    return stop('approve', err)
+  }
+  try {
+    await publishIncident(user, id, note)
+  } catch (err) {
+    return stop('publish', err)
+  }
+  return { result: 'published', id }
+}
+
+async function openLead(user: SessionUser, leadId: string): Promise<Lead> {
+  if (!can.triage(user.role)) throw new WorkflowError('Only editors can triage leads.')
+  const [lead] = await adminDb().select().from(leads).where(eq(leads.id, leadId))
+  if (!lead) throw new WorkflowError('Lead not found.')
+  if (lead.status !== 'new') throw new WorkflowError('This lead has already been triaged.')
+  return lead
+}
+
+/**
+ * The Approve vote. Carries out what the lead page showed, recomputed here and
+ * checked against the fingerprint the page was given: a new record is saved and
+ * carried through review and publication as far as the rules allow; an article
+ * for a record already published is added and the update published the same way;
+ * one for a record not yet public is added to its working copy.
+ */
+export async function approveLead(user: SessionUser, leadId: string, shown: string): Promise<VoteResult> {
+  const lead = await openLead(user, leadId)
+  const view = await leadProposal(user, lead)
+  if (!view) throw new WorkflowError('This lead has no reading to approve. Triage it with the form instead.')
+  if (view.fingerprint !== shown) {
+    throw new WorkflowError('What this lead proposes has changed since the page was opened (a record or the reading changed). Reload the page and read it again before voting.')
+  }
+  const p = view.proposal
+  if (p.kind === 'close') throw new WorkflowError('There is no record to approve: Claude suggests closing this lead. Use Reject.')
+  if (p.kind === 'record') {
+    const draft = p.built.draft
+    if (!draft || p.built.missing.length) throw new WorkflowError(`This record cannot be approved as it is. ${p.built.missing.join(' ')}`)
+    const saved = await saveIncident(user, draft, 'Created from a lead, read and approved in the leads inbox', { leadId: lead.id })
+    await settleLead(user, lead, 'new_incident', saved.id, 'Approved in the leads inbox: the record was built from the news scan’s reading.', { via: 'inbox_vote' })
+    return { ...(await carryThrough(user, saved.id, '')), newSourceIds: saved.newSourceIds }
+  }
+  const { match, attachment } = p
+  if (!attachment.changes.length) {
+    await settleLead(user, lead, 'duplicate', match.id, `Approved in the leads inbox: ${match.id} already has this article.`, { via: 'inbox_vote' })
+    return { result: 'linked', id: match.id, newSourceIds: [] }
+  }
+  const saved = await saveIncident(user, attachment.draft, `Added a news report from lead ${lead.id}, approved in the leads inbox`)
+  await settleLead(user, lead, p.decision, match.id, `Approved in the leads inbox: added to ${match.id}.`, { via: 'inbox_vote', changes: attachment.changes })
+  if (!match.live) return { result: 'drafted', id: match.id, newSourceIds: saved.newSourceIds }
+  return { ...(await carryThrough(user, match.id, attachment.publicNote)), newSourceIds: saved.newSourceIds }
+}
+
+/** The Reject vote: out of scope, with the editor's note, else the scan's reason when it judged the article not relevant. */
+export async function rejectLead(user: SessionUser, leadId: string, note: string) {
+  const lead = await openLead(user, leadId)
+  const [scan] = await adminDb().select({ a: newsCandidates.assessment }).from(newsCandidates).where(eq(newsCandidates.leadId, lead.id)).limit(1)
+  const a = scan?.a ?? null
+  const reason = note.replace(/\s+/g, ' ').trim().slice(0, 300) || (a ? defaultRejectReason(a) : '')
+  if (!reason) throw new WorkflowError('Give the reason it is out of scope.')
+  await settleLead(user, lead, 'out_of_scope', null, reason, { via: 'inbox_vote' })
+}
+
+/**
+ * "Edit before approving": the proposed record saved as a draft, or the article
+ * added to a record's working copy (the suggested one, or another listed), to
+ * open in the editor. Nothing is submitted or published.
+ */
+export async function editLeadFirst(user: SessionUser, leadId: string, mode: 'record' | 'attach', recordId: string | null): Promise<{ id: string; newSourceIds: string[] }> {
+  const lead = await openLead(user, leadId)
+  const view = await leadProposal(user, lead)
+  if (!view) throw new WorkflowError('This lead has no reading. Triage it with the form instead.')
+  const p = view.proposal
+  if (mode === 'record') {
+    const draft = p.built?.draft
+    if (!draft) throw new WorkflowError(`A record cannot be made from this reading. ${p.built?.missing.join(' ') ?? 'It gives no incident type.'}`)
+    const saved = await saveIncident(user, draft, 'Created from a lead, to edit before approving', { leadId: lead.id })
+    await settleLead(user, lead, 'new_incident', saved.id, 'Drafted in the leads inbox from the news scan’s reading, to edit before approving.', { via: 'inbox_edit' })
+    return { id: saved.id, newSourceIds: saved.newSourceIds }
+  }
+  const listed = p.kind === 'attach' ? [p.match, ...p.nearby] : p.kind === 'record' ? p.nearby : []
+  const target = listed.find((m) => m.id === (recordId ?? (p.kind === 'attach' ? p.match.id : null)))
+  if (!target) throw new WorkflowError('Choose one of the records listed on the lead.')
+  const loaded = await loadDraft(target.id)
+  if (!loaded) throw new WorkflowError('Record not found.')
+  const att = attachToRecord(loaded.draft, { reading: view.reading, model: view.model, article: view.article, leadId: lead.id, today: todayIso(), supportedSentences: supportedSentences(view.reading, target.id) })
+  const newSourceIds = att.changes.length ? (await saveIncident(user, att.draft, `Added a news report from lead ${lead.id}, to edit before approving`)).newSourceIds : []
+  const decision = !att.changes.length ? 'duplicate' : view.reading.relevance === 'case_update' ? 'update' : 'duplicate'
+  await settleLead(user, lead, decision, target.id, `Added in the leads inbox to ${target.id}, to edit before approving.`, { via: 'inbox_edit', changes: att.changes })
+  return { id: target.id, newSourceIds }
 }

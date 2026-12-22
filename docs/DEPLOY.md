@@ -208,7 +208,10 @@ after each save.
 1. GitHub → the repository → **Settings → Actions → General**: allow actions.
 2. **Archive retries every 5 minutes.** Settings → **Secrets and variables → Actions**: secrets
    `SITE_URL` (`https://your-domain.org`) and `CRON_SECRET` (same value as in Vercel); variable
-   `ENABLE_SCHEDULED_JOBS` = `true`. This runs `.github/workflows/scheduled-jobs.yml`.
+   `ENABLE_SCHEDULED_JOBS` = `true`. This runs `.github/workflows/scheduled-jobs.yml`. Its calls
+   go through Cloudflare, which gives up on a request not answered within 100 seconds (HTTP 524),
+   so each job answers sooner: archiving, the release and retention within 60 seconds, and the
+   news scan in passes of 85 seconds (`?budget=85`), called again while articles wait.
 3. **Daily encrypted backups** (`.github/workflows/backup.yml`, `scripts/backup.sh`):
    1. On your computer, install [age](https://age-encryption.org) (`brew install age`, or
       `winget install FiloSottile.age`) and run `age-keygen -o record-backup-key.txt`. It prints
@@ -233,8 +236,11 @@ after each save.
       with them): it restores the roles' settings and passwords.
 
 5. **Morning news scan** (`src/server/jobs/news/`). Every morning, about 6 a.m. Eastern,
-   Vercel's cron calls `/api/jobs/news-scan`; with step 8.2 done, this workflow runs a second
-   pass at 10:45 UTC for anything left. The first pass collects new articles from eight Google
+   Vercel's cron calls `/api/jobs/news-scan` (a pass of up to five minutes); with step 8.2
+   done, this workflow reads anything left at 10:45 UTC, in passes that each answer within 85
+   seconds through Cloudflare (`?collect=0&budget=85`: an article's page gets 10 seconds, each
+   Claude call is cut to end in time, and an article that times out is read by the next pass),
+   repeated, up to 30 times, until nothing waits. The first pass collects new articles from eight Google
    News searches, the same eight limited to Reuters and the Associated Press, GDELT's news index
    (one query over US outlets, then one over Reuters and AP), and CAIR's press releases, all
    free with no account or key; each pass reads what is waiting and sends possible incidents to
@@ -243,8 +249,11 @@ after each save.
    read first. Google News links are redirects the scan cannot follow, so for those Claude sees
    only the headline and a snippet: they can become leads but are never published (step 8.5.4),
    and on a busy morning they wait for a later pass. Bing News searches are built but **off**,
-   pending a legal review of Bing's terms for its feeds (step 8.5.3). Unless you turn on
-   publishing from news reports (step 8.5.4), it never drafts, edits or publishes a record.
+   pending a legal review of Bing's terms for its feeds (step 8.5.3). Readings judged not
+   relevant, roundups and incidents outside the United States are closed without reaching the
+   inbox (step 8.5.7), and an article about an incident already on the site is added to that
+   record or becomes an update lead naming it (step 8.5.7). Unless you turn on publishing from
+   news reports (step 8.5.4), it never drafts, edits or publishes a record.
    1. With no setup it uses a keyword rule (a Muslim target and an incident word in the
       headline). To have Claude read each article against the inclusion criteria instead,
       create an API key at [console.anthropic.com](https://console.anthropic.com) and set a
@@ -257,7 +266,8 @@ after each save.
       log shows the tokens used and their cost over the last 7 days.
    3. Options: `NEWS_SCAN_MAX_LEADS_PER_DAY` (default 40), `NEWS_SCAN_EXTRA_FEEDS`
       (comma-separated RSS or Atom addresses, for example a state civil rights office's press
-      releases), `NEWS_SCAN_AI=off` (keyword rule even with a key). `NEWS_SCAN_BING=on` adds the
+      releases), `NEWS_SCAN_BLUESKY_ACCOUNTS` (Bluesky accounts to follow, step 8.5.8),
+      `NEWS_SCAN_AI=off` (keyword rule even with a key). `NEWS_SCAN_BING=on` adds the
       same eight searches on Bing News, whose items link to the article itself; leave it unset
       until a lawyer has confirmed that Bing's terms for its feeds allow this use (DECISIONS.md,
       item 88). Unset, or any other value, and no request is made to Bing.
@@ -280,9 +290,11 @@ after each save.
         and the address must name no one either) and say "allegedly" about anyone accused;
       - the daily cap is not reached.
 
-      The record cites the article as its only source (archived like any other), names no one,
-      and is a single-source (V1) report, so it stays out of the verified counts and the default
-      Explore view. Its page, every list and the printable report say **"From news reports; not yet
+      The record cites the article as its first source (archived like any other), names no one,
+      and starts as a single-source (V1) report, outside the verified counts. Further reports of the
+      same incident are added to it as sources (step 8.5.7); once two or more independent news
+      outlets are among them it becomes V2 (independently reported) and joins the verified counts.
+      Either way its page, every list and the printable report say **"From news reports; not yet
       reviewed by an editor."**, the downloads mark it `auto_published`, and its page is kept out
       of search engines. Editors find these records under **Records → Published from
       news, not reviewed** (also a tile on the dashboard). To confirm one, check it against the
@@ -311,6 +323,70 @@ after each save.
       has already triaged them.
    6. To run a pass by hand: Actions → Scheduled jobs → Run workflow → `news-scan`, or
       `npm run news:scan` locally against the database in `.env`.
+   7. **More coverage, fewer leads** (DECISIONS.md, items 93–95; needs the Anthropic key). Nothing
+      to set up:
+      - When an article lands in the same state and city as a record within a week, Claude is asked
+        a second question: does it report that same incident? Only a clear answer counts. If the
+        record is one the scan published and no person has edited, reviewed or published, the
+        article is added to it as a further source, with its outlet, headline, address and date,
+        cited on the summary sentences it also reports, and the record is republished (still
+        labelled; its change log says "Updated automatically: …"). With two or more independent news
+        outlets among its sources the record becomes **V2**. A wire story (AP, Reuters, AFP) carried
+        by several outlets counts once, as the agency. Any other record is never changed: the
+        article becomes an **update lead** in the inbox with the record already named on it. (A
+        report of the scan's own record that could not be read in full, a Google News headline
+        say, is closed as a duplicate of it instead.) Each comparison costs about $0.01 more for
+        that article.
+      - Readings judged **not relevant**, whatever the confidence, **roundups** of headlines, and
+        incidents **outside the United States** are closed without reaching the inbox: as leads with
+        status Out of scope, triaged by the news scan, their reason starting "Closed automatically
+        by the news scan:", kept for checking. Clearly irrelevant articles stay in the scan log, as
+        before. Each pass also closes, the same way, open scan leads left in the inbox whose reading
+        says so; the first pass after this change does it, later ones find none.
+      - The scan log lists articles added to a record ("Added to a record") and closed ones ("Closed
+        automatically"); the job's answer counts them (`attached`, `closed`, `cleaned`).
+      - Claude now fills in every field of a record the article states. If Vercel's logs say `the
+        API would not compile the full reading`, the scan carries on with a shorter reading (no
+        statements, legal steps, county, end date or counts); tell the developers.
+   8. **Bluesky** (optional, free; DECISIONS.md, item 93). To follow the public posts of
+      organizations and public figures, add `NEWS_SCAN_BLUESKY_ACCOUNTS` with their handles,
+      comma-separated (for example `cair.com,cairny.bsky.social`), and redeploy. Each pass reads
+      their posts of the last 36 hours from Bluesky's public API (no account or key). A post that
+      links to an article gives the article, read like a GDELT link; a post with no link is a
+      statement, which can be added to a matching record as a source or become a lead, but never
+      publishes a record. Only posts that name a Muslim target and an incident are read by Claude.
+      Check each handle on bsky.app first: an account that does not exist shows in `feedErrors` as
+      `bluesky:@handle`.
+   9. **Backfill of past news** (one time; **paid**, about $0.02–0.03 an article read, plus about
+      $0.01 for each comparison with a record; at the default cap of 1,500 articles roughly
+      $35–45). It searches the last 90 days, a day at a time (GDELT with start and end times, Google
+      News with `after:`/`before:` dates, and the Bluesky accounts), then reads what it found, full
+      articles before Google News headlines, the same way as the morning scan: closing, adding to
+      records, leads, and, with `NEWS_AUTOPUBLISH=on`, publishing. It needs the Anthropic key. Its
+      limits, apart from the morning scan's: `NEWS_BACKFILL_MAX_ARTICLES` (default 1500, the cost
+      cap; unread articles are kept in the scan log) and `NEWS_BACKFILL_MAX_PUBLISH` (default 200
+      records in all). To run it, either
+      - Actions → Scheduled jobs → Run workflow → `news-backfill` (days: 90). It calls the job chunk
+        after chunk until the run is done, which takes one to two hours; if it stops, run it again
+        and it carries on where it stopped; or
+      - call it yourself, again and again until it answers `"done": true`:
+
+        ```
+        while true; do
+          out=$(curl -s --max-time 100 -H "Authorization: Bearer $CRON_SECRET" "https://your-domain.org/api/jobs/news-backfill?days=90")
+          echo "$out"
+          echo "$out" | grep -q '"done":true' && break
+          sleep 2
+        done
+        ```
+
+      Each call answers within about 85 seconds, under Cloudflare's 100-second limit, so it works
+      through the proxied domain: articles are read only while one can still end in time, each
+      page gets 10 seconds and each Claude call is cut to end by the answer. It answers 409 while another call is still working (wait a
+      minute), 503 without the Anthropic key, and 502 if the key is refused. It is done once: a
+      call after that only reports the finished run. `?restart=1` sets the last run aside and
+      starts a new one: articles the old run found but had not read are read by the new one, and
+      articles already read are not read again. Locally: `npm run news:backfill`.
 
 ## 9. Launch
 

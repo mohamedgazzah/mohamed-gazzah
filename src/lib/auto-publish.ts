@@ -15,11 +15,29 @@ export const AUTO_PUBLISHED_LABEL = 'From news reports; not yet reviewed by an e
 export const AUTO_PUBLISHED_CHANGE_NOTE = 'Published automatically from a news report; not yet reviewed by an editor.'
 
 /**
- * A record published from one article is a single-source report, so it stays
- * out of the verified counts (V2 and V3) until an editor reviews it. The
- * database refuses any other level for an auto-published snapshot.
+ * A record published from one article is a single-source report (V1). As the
+ * scan adds further reports of the same incident as sources, it becomes V2
+ * (independently reported) once two or more independent news outlets are
+ * among them (DECISIONS.md, item 93; src/lib/news-sources.ts), still labelled
+ * until an editor reviews it. The database refuses any other level for an
+ * auto-published snapshot, and V2 without two independent outlets.
  */
 export const AUTO_PUBLISHED_VERIFICATION_LEVEL = 'V1'
+
+/**
+ * The public change-log entry when the scan adds a further report to such a
+ * record, and says when it is now independently reported.
+ */
+export function autoUpdatedChangeNote(opts: { sourceType: 'news' | 'advocacy_org' | 'social_media'; nowV2: boolean }): string {
+  const what =
+    opts.sourceType === 'social_media'
+      ? 'A public statement on social media was added as a source'
+      : opts.sourceType === 'advocacy_org'
+        ? 'An organization’s release was added as a source'
+        : 'A further news report was added as a source'
+  const level = opts.nowV2 ? '; with two or more independent news outlets among its sources, the record is now independently reported (V2)' : ''
+  return `Updated automatically: ${what}${level}. Not yet reviewed by an editor.`
+}
 
 export const DEFAULT_AUTOPUBLISH_MAX_PER_DAY = 10
 

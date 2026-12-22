@@ -8,12 +8,11 @@ import { SITE } from '@/lib/site'
 
 export const metadata: Metadata = {
   title: 'About and privacy',
-  description: 'Who runs this record, how it is funded, how to reach the editors, and the privacy policy.',
+  description: 'Who runs this record, how to reach the editors, and the privacy policy.',
 }
 
 const SECTIONS = [
   { id: 'team', title: 'Who runs it' },
-  { id: 'partners', title: 'Funding' },
   { id: 'contact', title: 'Contact' },
   { id: 'privacy', title: 'Privacy' },
 ]
@@ -49,16 +48,11 @@ export default function AboutPage() {
         <SideNav items={SECTIONS} />
         <div className="col page-main">
           <Section id="team" title="Who runs it">
-            {/* Content the project's people must supply. Said plainly, never filled with guesses. */}
+            <p className="t-lead">The editors who keep this record are anonymous.</p>
             <p className="t-body">
-              To be completed before launch: the names and roles of the editors, the senior editors and the advisory board, and the organizational home
-              (fiscal sponsor or university research center).
+              Anyone can apply to become an editor and review records before they are published. Every application is reviewed before it is
+              accepted. Applications are not open yet; this page will say when they are.
             </p>
-          </Section>
-
-          <Section id="partners" title="Funding">
-            <p className="t-lead">Partners are credited, but they do not decide what is published. No funder has a say in the record.</p>
-            <p className="t-body">To be completed before launch: partner organizations and funders, with the amount and period of each grant.</p>
           </Section>
 
           <Section id="contact" title="Contact">

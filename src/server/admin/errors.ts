@@ -67,6 +67,12 @@ export function dbErrorCode(err: unknown): string | null {
   return m ? m[1]! : null
 }
 
+/** Plain words for a rule's code (as dbErrorCode() returns it), when it has any. */
+export function codeMessage(code: string): string | null {
+  if (code.startsWith('cannot_submit_from_')) return MESSAGES.cannot_submit_from_draft!
+  return MESSAGES[code] ?? null
+}
+
 export function friendlyDbError(err: unknown): string {
   const raw = rawMessage(err)
   const code = dbErrorCode(err)

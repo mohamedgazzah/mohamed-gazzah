@@ -10,9 +10,11 @@ import { lintSummary } from '@/lib/summary'
 import { incidentDraftInput } from '@/lib/validation'
 import { SYSTEM_PROMPT } from '@/server/jobs/news/assess'
 import { autopublishGate, buildAutoRecord, namesIn, publicSentences, type GateInput } from '@/server/jobs/news/autopublish'
+import { NOT_STATED } from '../fixtures/news'
 
 const reading = (over: Partial<StoredAssessment> = {}): StoredAssessment => ({
   ...NewsAssessmentSchema.parse({
+    ...NOT_STATED,
     relevance: 'new_incident',
     confidence: 'high',
     reason: 'A mosque was vandalized with a slur (criteria 1–3).',

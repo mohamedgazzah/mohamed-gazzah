@@ -1,16 +1,37 @@
 /**
  * Where the morning scan looks, and fetching it. Free sources with no keys or
  * accounts: Google News searches, GDELT's index of world news, organization
- * feeds, and, only with NEWS_SCAN_BING=on, the same searches on Bing News.
+ * feeds, the Bluesky accounts in NEWS_SCAN_BLUESKY_ACCOUNTS (./bluesky.ts),
+ * and, only with NEWS_SCAN_BING=on, the same searches on Bing News.
  * GDELT and Bing give each article's own address, so the scan reads the
  * article itself; Google News gives only a redirect through Google that the
  * scan cannot follow, so for those it has the headline and a snippet. Editors
  * can add RSS or Atom feeds with NEWS_SCAN_EXTRA_FEEDS (comma-separated URLs).
+ *
+ * A backfill (./backfill.ts) asks the sources that can search a past window
+ * instead: GDELT with explicit start and end times, and Google News with
+ * after:/before: dates (fetchFeeds with `window`).
  */
 import 'server-only'
 import type { LeadSource } from '@/db/enums'
+import { wireServiceOf, type WireService } from '@/lib/news-sources'
 import { SITE } from '@/lib/site'
-import { articleText, headlineKey, isBingLink, isGoogleNewsLink, isPublicWebAddress, normalizeUrl, parseBing, parseFeed, parseGdelt, type RawItem } from './parse'
+import { blueskyAccounts, fetchBlueskyPosts, handleDomain, postToItem } from './bluesky'
+import {
+  articleMeta,
+  articleText,
+  headlineKey,
+  isBingLink,
+  isBlueskyPostUrl,
+  isGoogleNewsLink,
+  isPublicWebAddress,
+  normalizeUrl,
+  parseBing,
+  parseFeed,
+  parseGdelt,
+  type ArticleMeta,
+  type RawItem,
+} from './parse'
 
 export type FeedItem = RawItem & { feed: string; leadSource: LeadSource; matchedTerms: string[] }
 
@@ -19,6 +40,7 @@ type Source =
   | { id: string; kind: 'bing'; query: string }
   | { id: string; kind: 'gdelt'; query: string }
   | { id: string; kind: 'rss'; url: string; leadSource: LeadSource }
+  | { id: string; kind: 'bluesky'; actor: string }
 
 /**
  * Searches that describe the kinds of incident the record includes. Each runs
@@ -74,7 +96,22 @@ export function sources(env: NodeJS.ProcessEnv = process.env): Source[] {
     // CAIR's national press releases: many report incidents and calls for hate-crime charges.
     { id: 'cair', kind: 'rss', url: 'https://www.cair.com/feed/', leadSource: 'org_feed' },
     ...extra.map((url, i) => ({ id: `extra-${i + 1}`, kind: 'rss' as const, url, leadSource: 'org_feed' as const })),
+    // Posts by the organizations and public figures the project follows; none unless NEWS_SCAN_BLUESKY_ACCOUNTS is set.
+    ...blueskyAccounts(env).map((actor) => ({ id: `bluesky:@${actor}`, kind: 'bluesky' as const, actor })),
   ]
+}
+
+/** The window a backfill asks about: [start, end), in UTC. */
+export type SearchWindow = { start: Date; end: Date }
+
+/**
+ * The sources that can search a past window: GDELT's two queries and the
+ * Google News searches (with and without the Reuters and AP sites). Feeds,
+ * Bing and Bluesky cannot be asked for a past window (Bluesky is paged back
+ * by date in ./backfill.ts instead).
+ */
+export function windowSources(): Source[] {
+  return sources({} as NodeJS.ProcessEnv).filter((s) => s.kind === 'google' || s.kind === 'gdelt')
 }
 
 export const USER_AGENT = `TheRecordNewsScan/1.0 (+${SITE.url}/about)`
@@ -129,7 +166,7 @@ async function getGdelt(fetchImpl: typeof fetch, url: string, policy: GdeltPolic
  * within policy.budgetMs of the first request: a query that could not end in
  * time is not asked, and says so.
  */
-function askGdelt(fetchImpl: typeof fetch, list: Source[], policy: GdeltPolicy): Map<string, Promise<string>> {
+function askGdelt(fetchImpl: typeof fetch, list: Source[], policy: GdeltPolicy, window?: SearchWindow): Map<string, Promise<string>> {
   const until = Date.now() + policy.budgetMs
   const asked = new Map<string, Promise<string>>()
   let previous: Promise<string> | null = null
@@ -141,7 +178,7 @@ function askGdelt(fetchImpl: typeof fetch, list: Source[], policy: GdeltPolicy):
         if (Date.now() + policy.gapMs + policy.timeoutMs > until) throw new Error('Not asked: no time left after the GDELT query before it')
         await sleep(policy.gapMs)
       }
-      return getGdelt(fetchImpl, sourceUrl(s), policy, until)
+      return getGdelt(fetchImpl, sourceUrl(s, window), policy, until)
     })()
     asked.set(s.id, body)
     previous = body
@@ -149,11 +186,30 @@ function askGdelt(fetchImpl: typeof fetch, list: Source[], policy: GdeltPolicy):
   return asked
 }
 
-function sourceUrl(s: Source): string {
-  if (s.kind === 'google') return `https://news.google.com/rss/search?q=${encodeURIComponent(`${s.query} when:1d`)}&hl=en-US&gl=US&ceid=US:en`
+/** GDELT's most articles per request (DOC 2.0 API, maxrecords), asked for in a backfill window. */
+export const GDELT_MAX_RECORDS = 250
+
+/** 20261021143000: GDELT's start and end times, in UTC. */
+export function gdeltDateTime(d: Date): string {
+  return d.toISOString().replace(/[-:T]/g, '').slice(0, 14)
+}
+
+const isoDay = (d: Date) => d.toISOString().slice(0, 10)
+
+export function sourceUrl(s: Source, window?: SearchWindow): string {
+  if (s.kind === 'google') {
+    // Google News takes whole days: after: is the first day, before: the day after the last.
+    const when = window ? `after:${isoDay(window.start)} before:${isoDay(new Date(window.end.getTime() + 86_399_999))}` : 'when:1d'
+    return `https://news.google.com/rss/search?q=${encodeURIComponent(`${s.query} ${when}`)}&hl=en-US&gl=US&ceid=US:en`
+  }
   if (s.kind === 'bing') return `https://www.bing.com/news/search?q=${encodeURIComponent(s.query)}&format=rss&setlang=en-US&cc=US`
-  if (s.kind === 'gdelt')
-    return `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(s.query)}&mode=artlist&format=json&timespan=${WINDOW_HOURS}h&maxrecords=100&sort=datedesc`
+  if (s.kind === 'gdelt') {
+    const range = window
+      ? `startdatetime=${gdeltDateTime(window.start)}&enddatetime=${gdeltDateTime(window.end)}&maxrecords=${GDELT_MAX_RECORDS}`
+      : `timespan=${WINDOW_HOURS}h&maxrecords=100`
+    return `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(s.query)}&mode=artlist&format=json&${range}&sort=datedesc`
+  }
+  if (s.kind === 'bluesky') return `bluesky:${s.actor}`
   return s.url
 }
 
@@ -173,10 +229,14 @@ function parseSource(s: Source, body: string, oldest: number): RawItem[] {
 }
 
 export type FeedOptions = {
-  /** The pass's time, for Bing's window (default: now). */
+  /** The pass's time, for Bing's and Bluesky's window (default: now). */
   now?: Date
   /** How GDELT is asked (default GDELT_POLICY; tests shorten it). */
   gdelt?: Partial<GdeltPolicy>
+  /** A past window to search (a backfill): only GDELT and Google News are asked. */
+  window?: SearchWindow
+  /** Ask GDELT alone (a backfill splitting a window GDELT filled; Google News works in whole days). */
+  gdeltOnly?: boolean
 }
 
 /**
@@ -188,21 +248,34 @@ export async function fetchFeeds(fetchImpl: typeof fetch = fetch, env: NodeJS.Pr
   const gdelt = { ...GDELT_POLICY, ...opts.gdelt }
   const oldest = (opts.now ?? new Date()).getTime() - WINDOW_HOURS * 3_600_000
   const errors: { feed: string; error: string }[] = []
-  const list = sources(env)
+  const list = (opts.window ? windowSources() : sources(env)).filter((s) => !opts.gdeltOnly || s.kind === 'gdelt')
+  const accountDomains = list.flatMap((s) => (s.kind === 'bluesky' ? [handleDomain(s.actor)].filter((d): d is string => !!d) : []))
   // GDELT's queries one after another; every other source at once.
   const fromGdelt = askGdelt(
     fetchImpl,
     list.filter((s) => s.kind === 'gdelt'),
     gdelt,
+    opts.window,
   )
+  /** Per GDELT query, whether it returned as many articles as it may (the window may hold more). */
+  const saturated: string[] = []
   const lists = await Promise.all(
     list.map(async (s) => {
       try {
-        const body = s.kind === 'gdelt' ? await fromGdelt.get(s.id)! : await get(fetchImpl, sourceUrl(s))
-        return parseSource(s, body, oldest).map(
+        if (s.kind === 'bluesky') {
+          const { posts } = await fetchBlueskyPosts(fetchImpl, s.actor, { since: new Date(oldest), userAgent: USER_AGENT, timeoutMs: FEED_TIMEOUT_MS })
+          return posts.flatMap((p) => {
+            const item = postToItem(p, { accountDomains })
+            return item ? [item] : []
+          })
+        }
+        const body = s.kind === 'gdelt' ? await fromGdelt.get(s.id)! : await get(fetchImpl, sourceUrl(s, opts.window))
+        const items = parseSource(s, body, oldest)
+        if (s.kind === 'gdelt' && opts.window && items.length >= GDELT_MAX_RECORDS) saturated.push(s.id)
+        return items.map(
           (r): FeedItem => ({
             ...r,
-            feed: s.id,
+            feed: opts.window ? `backfill-${s.id}` : s.id,
             leadSource: s.kind === 'rss' ? s.leadSource : 'news_monitor',
             matchedTerms: s.kind === 'rss' ? [] : [s.query],
           }),
@@ -213,7 +286,7 @@ export async function fetchFeeds(fetchImpl: typeof fetch = fetch, env: NodeJS.Pr
       }
     }),
   )
-  return { items: dedupe(lists.flat()), errors, tried: lists.length }
+  return { items: dedupe(lists.flat()), errors, tried: lists.length, saturated }
 }
 
 export function dedupe(items: FeedItem[]): FeedItem[] {
@@ -240,12 +313,14 @@ export function dedupe(items: FeedItem[]): FeedItem[] {
   return [...byHeadline.values()]
 }
 
-/** An article page, following up to three redirects, each to a public address only. */
-async function getArticle(fetchImpl: typeof fetch, url: string): Promise<string> {
+/** An article page, following up to three redirects, each to a public address only, within 10 s a request and `until` in all. */
+async function getArticle(fetchImpl: typeof fetch, url: string, until = Number.POSITIVE_INFINITY): Promise<string> {
   let current = url
   for (let hop = 0; hop <= 3; hop++) {
     if (!isPublicWebAddress(current)) throw new Error('Not a public web address')
-    const res = await fetchImpl(current, { headers: { 'user-agent': USER_AGENT, accept: 'text/html,*/*' }, signal: AbortSignal.timeout(10_000), redirect: 'manual' })
+    const left = until - Date.now()
+    if (left <= 0) throw new Error('No time left to read the page')
+    const res = await fetchImpl(current, { headers: { 'user-agent': USER_AGENT, accept: 'text/html,*/*' }, signal: AbortSignal.timeout(Math.min(10_000, left)), redirect: 'manual' })
     const location = res.headers.get('location')
     if (res.status >= 300 && res.status < 400 && location) {
       current = new URL(location, current).toString()
@@ -258,16 +333,31 @@ async function getArticle(fetchImpl: typeof fetch, url: string): Promise<string>
   throw new Error('Too many redirects')
 }
 
+export type ArticleRead = {
+  text: string
+  /** The page itself was read, not only the feed's snippet: a record is never published from a snippet. */
+  fromPage: boolean
+  /** The page's own details (outlet, headline, date, byline), when it was read. */
+  meta?: ArticleMeta
+  /** The news agency whose story the page carries, when another outlet publishes it. */
+  wire?: WireService | null
+}
+
 /**
  * The article's text for the model, or the feed's snippet when the page cannot
  * be read. `fromPage` says which: a record is never published from a snippet.
+ * A Bluesky post is read from its own text, which the feed gave in full.
  */
-export async function readArticleText(fetchImpl: typeof fetch, item: { url: string; snippet: string | null }): Promise<{ text: string; fromPage: boolean }> {
+export async function readArticleText(fetchImpl: typeof fetch, item: { url: string; snippet: string | null }, opts: { timeoutMs?: number } = {}): Promise<ArticleRead> {
   // Google News links are redirects the scan cannot follow. Bing's are decoded when collected (parseBing), and Bing is never asked for a page.
-  if (!isGoogleNewsLink(item.url) && !isBingLink(item.url)) {
+  if (!isGoogleNewsLink(item.url) && !isBingLink(item.url) && !isBlueskyPostUrl(item.url)) {
     try {
-      const text = articleText(await getArticle(fetchImpl, item.url))
-      if (text.length > 200) return { text, fromPage: true }
+      const html = await getArticle(fetchImpl, item.url, opts.timeoutMs === undefined ? undefined : Date.now() + opts.timeoutMs)
+      const text = articleText(html)
+      if (text.length > 200) {
+        const meta = articleMeta(html)
+        return { text, fromPage: true, meta, wire: wireServiceOf({ url: item.url, text, author: meta.author }) }
+      }
     } catch {
       // Fall through to the snippet: paywalls and blocks are common.
     }

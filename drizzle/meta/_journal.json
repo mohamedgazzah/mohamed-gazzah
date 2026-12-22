@@ -57,6 +57,20 @@
       "when": 1797963027737,
       "tag": "0007_single_editor_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797967130605,
+      "tag": "0008_news_coverage",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797967187328,
+      "tag": "0009_news_coverage_rules",
+      "breakpoints": true
     }
   ]
 }

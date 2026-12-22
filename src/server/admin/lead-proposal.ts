@@ -1,0 +1,950 @@
+/**
+ * What the leads inbox puts to the reviewer for a lead the morning news scan
+ * has read (DECISIONS.md, item 92: "everything must be filled in, and the
+ * reviewer's job at most is to read through it and vote on it"). One of:
+ *
+ *  - a complete record, built from the reading exactly as the scan builds the
+ *    records it publishes (buildAutoRecord() in src/server/jobs/news/autopublish.ts),
+ *    then given the rest of what the reading holds that an editor's record
+ *    carries (item 94: the end date, casualties, damage, who did it, the
+ *    people charged, the agencies, an official finding of bias, every dated
+ *    legal step and the statements), after any field the reading lacks is
+ *    filled in here: from the reading itself, from the article, or from the
+ *    project's own records of the same city;
+ *  - the article added to the record it reports on (the one the scan matched
+ *    it to, leads.matched_incident_id, else the closest): another report of a
+ *    recorded incident (duplicate), or a new development in a recorded case
+ *    (update), with what it adds; independently reported (V2) by the same
+ *    count of outlets the scan uses for its own additions (item 93,
+ *    src/lib/news-sources.ts: one per registered domain, a wire story once);
+ *  - closing the lead, with the scan's reason.
+ *
+ * Pure functions, unit-tested (tests/unit/lead-proposal.test.ts). The data
+ * comes from, and the vote is carried out by, src/server/admin/leads.ts.
+ */
+import { createHash, randomUUID } from 'node:crypto'
+import {
+  BIAS_INDICATORS,
+  CHARGED_OR_LATER,
+  INCIDENT_TYPE_META,
+  INCLUSION_START_DATE,
+  LEGAL_EVENT_META,
+  LEGAL_STATUS_EVIDENCE,
+  LEGAL_STATUS_META,
+  PERPETRATOR_TYPE_META,
+  SEVERITY_META,
+  TARGET_ATTRIBUTES,
+  TARGET_ATTRIBUTE_META,
+  type BiasIndicator,
+  type DatePrecision,
+  type IncidentType,
+  type LeadSource,
+  type LegalEventType,
+  type LegalStatus,
+  type LocationPrecision,
+  type Severity,
+  type TargetType,
+  type WorkflowStatus,
+} from '@/db/enums'
+import { formatDate, plural, todayIso } from '@/lib/format'
+import { AUTO_CLOSED_REASON_PREFIX, OFFICIAL_FINDING_LABELS, autoCloseReason, autoClosedTriageReason, type StoredAssessment } from '@/lib/news-assessment'
+import { independentOutlets } from '@/lib/news-sources'
+import { stateByCode, stateByFips } from '@/lib/states'
+import {
+  incidentDraftInput,
+  legalEventInput,
+  statementInput,
+  wordCount,
+  type IncidentDraftInput,
+  type LegalEventInput,
+  type SourceInput,
+  type StatementInput,
+} from '@/lib/validation'
+import { splitSentences } from '@/lib/summary'
+import { buildAutoRecord, citeSentences, eventFor, namesIn, newSource, publicSentences } from '@/server/jobs/news/autopublish'
+import { normalizeUrl } from '@/server/jobs/news/parse'
+
+/** The article behind a lead, as the scan found it and its page gives it. */
+export type LeadArticle = {
+  url: string
+  headline: string
+  /** The outlet as the article's page names it, else the feed's. */
+  outlet: string | null
+  /** The date the page gives, else the feed's. */
+  publishedAt: Date | null
+  /** How the scan found it: a news search, or an organization's or account's own feed (a release, a post). */
+  leadSource?: LeadSource
+  /** The news agency of a wire story another outlet carries ("Associated Press"): it counts as the agency's. */
+  wire?: string | null
+  /** The byline the page gives. */
+  author?: string | null
+}
+
+function validIso(v: string | null | undefined): string | null {
+  if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null
+  const d = new Date(`${v}T00:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null
+}
+
+function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000)
+}
+
+const fold = (s: string | null | undefined) => (s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').trim().toLowerCase()
+
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return null
+  }
+}
+
+function outletName(article: LeadArticle): string {
+  return article.outlet?.trim() || hostOf(article.url) || 'a news report'
+}
+
+/** The article as a complete source: outlet, title, byline, address and date, and the news agency of a wire story. */
+export function articleSource(article: LeadArticle, today: string, id: string = randomUUID()): SourceInput {
+  const s = newSource({ url: article.url, headline: article.headline, outlet: article.outlet, publishedAt: article.publishedAt, wire: article.wire ?? null, leadSource: article.leadSource ?? 'news_monitor', today, id })
+  const author = article.author?.trim()
+  return author ? { ...s, author: author.slice(0, 200) } : s
+}
+
+// ---------------------------------------------------------------------------
+// Filling in what a reading lacks
+// ---------------------------------------------------------------------------
+
+/** The least harm each type of incident involves: the severity of a reading that gives none. */
+const TYPE_SEVERITY: Record<IncidentType, Severity> = { HOM: 5, MASS: 4, ASLT: 3, PLOT: 3, ARSN: 2, VAND: 2, DESC: 2, THRT: 1, HARS: 1, OFCL: 1, SCHL: 1, EMPL: 1 }
+
+export function severityFor(types: readonly IncidentType[]): Severity {
+  return types.reduce<Severity>((most, t) => (TYPE_SEVERITY[t] > most ? TYPE_SEVERITY[t] : most), 1)
+}
+
+const TYPE_PHRASE: Record<IncidentType, string> = {
+  HOM: 'a homicide',
+  ASLT: 'a physical assault',
+  THRT: 'a threat',
+  HARS: 'harassment',
+  VAND: 'vandalism',
+  ARSN: 'an arson or explosive attack',
+  DESC: 'desecration',
+  MASS: 'a mass-casualty attack',
+  PLOT: 'a disrupted plot',
+  OFCL: 'official misconduct',
+  SCHL: 'school or campus bullying',
+  EMPL: 'a workplace incident',
+}
+
+const TARGET_PHRASE: Record<TargetType, string> = {
+  individual: 'against a person',
+  multiple_individuals: 'against several people',
+  mosque_islamic_center: 'at a mosque or Islamic center',
+  school: 'at a school',
+  business: 'at a business',
+  home: 'at a home',
+  vehicle: 'involving a vehicle',
+  other: '',
+}
+
+/** A sentence for each legal status, saying "alleged" of anyone accused and naming no one. */
+const STATUS_SENTENCE: Partial<Record<LegalStatus, string>> = {
+  under_investigation: 'Authorities said they were investigating.',
+  suspect_identified: 'Authorities said they had identified an alleged perpetrator.',
+  arrested: 'An alleged perpetrator was arrested.',
+  charged: 'An alleged perpetrator was charged.',
+  in_court: 'The case against the alleged perpetrator is before a court.',
+  convicted: 'A defendant was convicted.',
+  acquitted: 'A defendant was acquitted.',
+  dismissed: 'The charges were dismissed.',
+  plea_deal: 'A defendant entered a plea agreement.',
+  deferred: 'Prosecution or judgment was deferred.',
+  sentenced: 'A defendant was sentenced.',
+  no_arrest: 'Authorities said no arrest had been made.',
+  suspect_deceased: 'The suspect died before trial.',
+  not_prosecuted: 'Prosecutors declined to bring charges.',
+}
+
+const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
+const ucfirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+function listOf(items: string[]): string {
+  return items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+}
+
+const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+const inWords = (n: number) => NUMBER_WORDS[n] ?? String(n)
+
+type Fields = { types: IncidentType[]; target: TargetType; city: string | null; stateName: string }
+
+/** A factual, name-free title from the record's fields, at most 110 characters. */
+export function fieldTitle(f: Fields): string {
+  const what = INCIDENT_TYPE_META[f.types[0]!].label
+  const place = f.city ? `${f.city}, ${f.stateName}` : f.stateName
+  const options = [`${what} ${TARGET_PHRASE[f.target]} in ${place}`, `${what} in ${place}`, `${what} in ${f.stateName}`].map(squash)
+  return options.find((s) => s.length <= 110) ?? options[2]!.slice(0, 110)
+}
+
+/** Name-free sentences from the record's fields, for a reading with no public summary. */
+export function fieldSentences(f: Fields & { date: string | null; precision: DatePrecision; outlet: string; status: LegalStatus | null; articleDate: string | null }): string[] {
+  const what = ucfirst(listOf(Array.from(new Set(f.types)).map((t) => TYPE_PHRASE[t])))
+  // "Vandalism at a mosque or Islamic center in Testville, Michigan, on October 20, 2026, was reported by …"
+  let first = `${what} ${TARGET_PHRASE[f.target]} in ${f.city ? `${f.city}, ${f.stateName},` : f.stateName}`
+  if (f.date) first += ` ${f.precision === 'day' ? 'on' : 'in'} ${formatDate(f.date, f.precision, 'long')},`
+  first = squash(`${first} was reported by ${f.outlet}.`)
+  const second = (f.status && STATUS_SENTENCE[f.status]) || (f.articleDate ? `${ucfirst(f.outlet)} published the report on ${formatDate(f.articleDate, 'day', 'long')}.` : null)
+  return second ? [first, second] : [first]
+}
+
+export type Completion = {
+  /** The reading with every field a record needs, ready for buildAutoRecord(); null without a state or an incident type. */
+  reading: StoredAssessment | null
+  /** What was filled in, and from where, in plain words for the reviewer. */
+  filled: string[]
+  /** What stops the record being approved as it is. */
+  missing: string[]
+}
+
+/** The bias indicators, with "official finding" exactly when the article says authorities found a bias motive. */
+function withOfficialFinding(bias: readonly BiasIndicator[], finding: StoredAssessment['official_finding']): BiasIndicator[] {
+  if (finding === 'hate_crime') return BIAS_INDICATORS.filter((b) => b === 'official_finding' || bias.includes(b))
+  if (finding) return bias.filter((b) => b !== 'official_finding')
+  return [...bias]
+}
+
+/**
+ * The reading, with every field a record needs. A field the reading lacks is
+ * filled from the reading itself (severity from the incident type, the
+ * "target selection" indicator from a mosque target, the date of the legal
+ * step from its dated steps), from the article (its date), or written from
+ * the fields (a title and summary that name no one). `fallback` gives the
+ * state and types of the record an article is added to.
+ */
+export function completeReading(a: StoredAssessment, ctx: { article: LeadArticle; today: string; fallback?: { stateFips: string; incidentTypes: IncidentType[] } }): Completion {
+  const filled: string[] = []
+  const missing: string[] = []
+  const articleDate = ctx.article.publishedAt ? todayIso(ctx.article.publishedAt) : null
+  const outlet = outletName(ctx.article)
+
+  // When.
+  const stated = validIso(a.incident_date)
+  let date = stated && stated <= ctx.today ? stated : null
+  let precision: DatePrecision = (date && a.date_precision) || 'day'
+  const dated = !!date
+  if (!date) {
+    date = articleDate && articleDate <= ctx.today ? articleDate : ctx.today
+    precision = 'day'
+    filled.push(
+      articleDate && date === articleDate
+        ? `Date: ${formatDate(date)}, the day the article was published; it does not say when the incident happened.`
+        : `Date: ${formatDate(date)}, the day it was read; the article gives no date.`,
+    )
+  } else if (!a.date_precision) filled.push('Date precision: the exact day, as the reading gives none.')
+  if (date < INCLUSION_START_DATE) missing.push(`It happened before ${formatDate(INCLUSION_START_DATE, 'day', 'long')}, outside the inclusion window.`)
+
+  // Where and what.
+  const state = (a.state_code ? stateByCode(a.state_code) : undefined) ?? (ctx.fallback ? stateByFips(ctx.fallback.stateFips) : undefined)
+  if (!state) missing.push('The article does not say where in the United States it happened.')
+  const types = a.incident_types.length ? a.incident_types : (ctx.fallback?.incidentTypes ?? [])
+  if (!types.length) missing.push('The article does not say what happened: no incident type.')
+  let target = a.target_type
+  if (!target) {
+    target = 'other'
+    filled.push('Target: Other, as the article does not say what was targeted.')
+  }
+  let bias = withOfficialFinding(a.bias_indicators, a.official_finding)
+  if (!bias.length && target === 'mosque_islamic_center') {
+    bias = ['target_selection']
+    filled.push('Bias indicator: target selection, as the target is a mosque or Islamic center.')
+  }
+  if (!bias.length) missing.push('The article states no anti-Muslim element (inclusion criterion 2).')
+  let severity: Severity | null = a.severity ?? null
+  if (!severity && types.length) {
+    severity = severityFor(types)
+    filled.push(`Severity: ${severity} (${SEVERITY_META[severity].label.toLowerCase()}), the usual level for ${listOf(types.map((t) => INCIDENT_TYPE_META[t].label.toLowerCase()))}; the reading gives none.`)
+  }
+
+  // The legal status, and the date of the step behind it: as stated, else its dated step, else the article's date.
+  const status = a.legal_status
+  let stepDate = a.legal_status_date ?? null
+  if (status && status !== 'unknown') {
+    const inRange = (d: string | null) => !!d && d >= date && d <= ctx.today
+    const given = validIso(stepDate)
+    const step = (a.legal_steps ?? []).map((s) => ({ type: s.event_type, date: validIso(s.date) })).find((s) => LEGAL_STATUS_EVIDENCE[status].includes(s.type) && inRange(s.date))
+    if (!inRange(given) && step) stepDate = step.date
+    else if (!inRange(given)) {
+      stepDate = articleDate && articleDate >= date && articleDate <= ctx.today ? articleDate : date
+      filled.push(
+        `Date of the legal step (${LEGAL_STATUS_META[status].label.toLowerCase()}): ${formatDate(stepDate)}, ${stepDate === articleDate ? 'the day the article was published' : 'the date of the incident'}; the article does not say when.`,
+      )
+    }
+  }
+
+  // The public text: the reading's, written to be published and naming no one; otherwise written from the fields.
+  let title = a.public_title?.trim() ?? ''
+  let sentences = publicSentences(a.public_summary)
+  if (a.person_names?.length && namesIn([title, ...sentences], a.person_names).length) {
+    title = ''
+    sentences = []
+    filled.push('Title and summary: written from the record’s fields, as the scan’s text for publishing named a person.')
+  }
+  if (!state || !types.length) return { reading: null, filled, missing }
+  const fields: Fields = { types, target, city: a.city?.trim() || null, stateName: state.name }
+  if (!title || title.length > 110) {
+    if (title) filled.push('Title: written from the record’s fields, as the scan’s title is over 110 characters.')
+    else if (!filled.some((f) => f.startsWith('Title and summary'))) filled.push('Title: written from the record’s fields; the reading has none to publish.')
+    title = fieldTitle(fields)
+  }
+  if (!sentences.length) {
+    sentences = fieldSentences({ ...fields, date: dated ? date : null, precision, outlet, status, articleDate })
+    if (!filled.some((f) => f.startsWith('Title and summary'))) filled.push('Summary: written from the record’s fields; the reading has none to publish.')
+  }
+
+  return {
+    reading: {
+      ...a,
+      incident_date: date,
+      date_precision: precision,
+      state_code: state.code,
+      incident_types: types,
+      target_type: target,
+      bias_indicators: bias,
+      severity,
+      legal_status: status,
+      legal_status_date: stepDate,
+      person_names: a.person_names ?? [],
+      public_title: title,
+      public_summary: sentences,
+    },
+    filled,
+    missing,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The rest of the reading: what an editor's record carries besides
+// ---------------------------------------------------------------------------
+
+const uniqueText = (items: readonly string[] | undefined, max: number) => {
+  const out: string[] = []
+  for (const raw of items ?? []) {
+    const v = squash(raw).slice(0, max)
+    if (v && !out.some((o) => fold(o) === fold(v))) out.push(v)
+  }
+  return out
+}
+
+const count = (n: number | null | undefined) => (typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null)
+
+const chargedOrLater = (s: LegalStatus | null | undefined) => !!s && CHARGED_OR_LATER.includes(s)
+
+type Step = { event_type: LegalEventType; date: string; description: string }
+
+/**
+ * The article's dated legal steps as legal events citing it: one per type the
+ * record does not have yet, dated no earlier than `from` and no later than
+ * today. Each step left out is said. A description that names someone
+ * gives way to the step's standard wording.
+ */
+function legalSteps(steps: readonly Step[], ctx: { sourceId: string; from: string; fromWhat: string; today: string; have: readonly LegalEventType[]; names: readonly string[]; newId: () => string }) {
+  const events: LegalEventInput[] = []
+  const left: string[] = []
+  const seen = new Set<LegalEventType>(ctx.have)
+  for (const s of steps) {
+    if (seen.has(s.event_type)) continue
+    const meta = LEGAL_EVENT_META[s.event_type]
+    const step = `The article’s legal step, “${meta.label}”, is not added`
+    const date = validIso(s.date)
+    if (!date || date > ctx.today) {
+      left.push(`${step}: the article does not say when it happened.`)
+      continue
+    }
+    if (date < ctx.from) {
+      left.push(`${step}: it is dated ${formatDate(date)}, before ${ctx.fromWhat}.`)
+      continue
+    }
+    const own = squash(s.description ?? '')
+    const description = own && !namesIn([own], ctx.names).length ? own.slice(0, 1000) : meta.description
+    const ev = legalEventInput.safeParse({ id: ctx.newId(), date, eventType: s.event_type, description, sourceId: ctx.sourceId, caseId: null })
+    if (!ev.success) {
+      left.push(`${step}: ${ev.error.issues[0]?.message ?? 'it is not valid'}.`)
+      continue
+    }
+    events.push(ev.data)
+    seen.add(s.event_type)
+  }
+  return { events, left }
+}
+
+/**
+ * The statements the article reports, citing it: officials' always; a
+ * community member's only when they speak for an organization (a private
+ * person is not named without their consent or a court record); the
+ * defense's once someone is charged. Each one left out is said.
+ */
+function statementsFrom(a: StoredAssessment, ctx: { sourceId: string; today: string; charged: boolean; have: readonly StatementInput[]; newId: () => string }) {
+  const statements: StatementInput[] = []
+  const left: string[] = []
+  const said = (s: { quote: string | null; paraphrase: string | null }) => fold(s.quote || s.paraphrase)
+  const have = new Set(ctx.have.map(said))
+  for (const s of (a.statements ?? []).slice(0, 3)) {
+    const speaker = squash(s.speaker ?? '')
+    const organization = squash(s.organization ?? '')
+    if (!speaker) continue
+    if (s.statement_type === 'community' && !organization) {
+      left.push('A statement by a community member who speaks for no organization is left out: a private person is not named without their consent or a court record.')
+      continue
+    }
+    if (s.statement_type === 'defense' && !ctx.charged) {
+      left.push('A statement by the defense is left out until someone is charged.')
+      continue
+    }
+    const words = squash(s.quote ?? '')
+    const quote = words && wordCount(words) <= 25 ? words : ''
+    const paraphrase = squash(s.paraphrase ?? '')
+    if (!quote && !paraphrase) {
+      left.push(`A statement by ${speaker} is left out: its quote is over 25 words and the reading gives no paraphrase.`)
+      continue
+    }
+    const date = validIso(s.date)
+    const st = statementInput.safeParse({
+      id: ctx.newId(),
+      speaker: speaker.slice(0, 200),
+      speakerRole: squash(s.speaker_role ?? '').slice(0, 200) || null,
+      organization: organization.slice(0, 200) || null,
+      statementType: s.statement_type,
+      date: date && date <= ctx.today ? date : null,
+      quote: quote || null,
+      paraphrase: paraphrase.slice(0, 1000) || null,
+      sourceId: ctx.sourceId,
+    })
+    if (!st.success) {
+      left.push(`A statement by ${speaker} is left out: ${st.error.issues[0]?.message ?? 'it is not valid'}`)
+      continue
+    }
+    if (have.has(said(st.data))) continue
+    have.add(said(st.data))
+    statements.push(st.data)
+  }
+  return { statements, left }
+}
+
+/** Notes for editors on what the record has no field for: what authorities say about a motive, and the county as the article names it. */
+function readingNotes(a: StoredAssessment, countyCoded: boolean): string[] {
+  const notes: string[] = []
+  if (a.official_finding && a.official_finding !== 'no_statement' && a.official_finding !== 'hate_crime') notes.push(`What authorities say about a motive, as the article reports: ${OFFICIAL_FINDING_LABELS[a.official_finding]}.`)
+  if (a.county?.trim() && !countyCoded) notes.push(`County, as the article names it: ${squash(a.county)}.`)
+  return notes
+}
+
+type Enriched = { draft: IncidentDraftInput; filled: string[]; left: string[] }
+
+/**
+ * The record built from a reading, with the rest of what the reading holds
+ * (DECISIONS.md, item 94), each part citing the article: the end date, the
+ * attributes of the person targeted, deaths and injuries, property damage,
+ * who did it and how many, the people charged (only once charged, as the
+ * methodology allows), the agencies, every dated legal step and the
+ * statements. Nothing an editor's record could not hold; what is left out is said.
+ */
+function withRestOfReading(base: IncidentDraftInput, a: StoredAssessment, ctx: { today: string; newId: () => string }): Enriched {
+  const d = structuredClone(base)
+  const filled: string[] = []
+  const left: string[] = []
+  const sourceId = d.sources[0]!.id
+  const end = validIso(a.incident_end_date)
+  if (end && end > d.dateStart && end <= ctx.today) d.dateEnd = end
+  d.targetAttributes = TARGET_ATTRIBUTES.filter((t) => a.target_attributes?.includes(t))
+  d.deaths = count(a.deaths)
+  d.injuries = count(a.injuries)
+  // Severity 5 is a death; a reading that says both is not taken at its word on the count.
+  if (d.severity === 5 && d.deaths === 0) d.deaths = null
+  d.propertyDamage = a.property_damage ?? d.propertyDamage
+  d.perpetratorType = a.perpetrator_type ?? d.perpetratorType
+  d.perpetratorCount = count(a.perpetrator_count) || null
+  d.agenciesInvolved = uniqueText(a.agencies_involved, 200).slice(0, 20)
+
+  const names = a.person_names ?? []
+  const steps = legalSteps(a.legal_steps ?? [], { sourceId, from: d.dateStart, fromWhat: 'the incident', today: ctx.today, have: d.legalEvents.map((e) => e.eventType), names, newId: ctx.newId })
+  d.legalEvents = [...d.legalEvents, ...steps.events].sort((x, y) => x.date.localeCompare(y.date))
+  left.push(...steps.left)
+
+  const charged = uniqueText(a.charged_names, 120).slice(0, 20)
+  if (charged.length && chargedOrLater(d.legalStatus)) {
+    d.perpetratorNames = charged
+    filled.push(
+      `Named as charged: ${charged.join(', ')}, as the article reports. A suspect is named only once charged and named by authorities or in court records; check that the article says so.`,
+    )
+  } else if (charged.length) left.push('The people the article names as charged are left out: the record’s legal status is not charged or later.')
+
+  const st = statementsFrom(a, { sourceId, today: ctx.today, charged: chargedOrLater(d.legalStatus), have: d.statements, newId: ctx.newId })
+  d.statements = [...d.statements, ...st.statements]
+  left.push(...st.left)
+  return { draft: d, filled, left }
+}
+
+// ---------------------------------------------------------------------------
+// Place: the project's own records of the same city
+// ---------------------------------------------------------------------------
+
+export type PlaceRow = { id: string; lat: number | null; lng: number | null; countyFips: string | null; locationPrecision: LocationPrecision }
+export type Place = { coords: { lat: number; lng: number; from: string } | null; county: { fips: string; from: string } | null }
+
+function commonest<T>(items: { key: string; value: T; from: string }[]): { value: T; from: string } | null {
+  const tally = new Map<string, { value: T; from: string; n: number }>()
+  for (const i of items) {
+    const t = tally.get(i.key)
+    if (t) t.n += 1
+    else tally.set(i.key, { value: i.value, from: i.from, n: 1 })
+  }
+  let best: { value: T; from: string; n: number } | null = null
+  for (const t of tally.values()) if (!best || t.n > best.n) best = t
+  return best ? { value: best.value, from: best.from } : null
+}
+
+/**
+ * Where the project's other records of a city put it: the commonest position
+ * among those placed at the city (its centroid), and the commonest county.
+ * `rows` are the records of the same city and state, most recent first.
+ */
+export function placeFromRecords(rows: readonly PlaceRow[]): Place {
+  const coords = commonest(
+    rows
+      .filter((r) => r.locationPrecision === 'city' && r.lat !== null && r.lng !== null)
+      .map((r) => ({ key: `${r.lat},${r.lng}`, value: { lat: r.lat!, lng: r.lng! }, from: r.id })),
+  )
+  const county = commonest(rows.filter((r) => r.countyFips).map((r) => ({ key: r.countyFips!, value: r.countyFips!, from: r.id })))
+  return { coords: coords ? { ...coords.value, from: coords.from } : null, county: county ? { fips: county.value, from: county.from } : null }
+}
+
+// ---------------------------------------------------------------------------
+// A new record
+// ---------------------------------------------------------------------------
+
+export type BuiltRecord = {
+  /** Null when the reading cannot make a record: it gives no state or no incident type. */
+  draft: IncidentDraftInput | null
+  filled: string[]
+  /** What stops it being approved as it is. */
+  missing: string[]
+  /** Fields left empty, and parts of the reading left out, each with why, so the reviewer knows. */
+  empty: string[]
+}
+
+/**
+ * The complete record for a lead, built by buildAutoRecord() from the reading
+ * completed above, with the rest of the reading, placed from the project's
+ * records of the same city, with editor notes saying where it came from.
+ */
+export function buildLeadRecord(input: {
+  reading: StoredAssessment
+  model: string | null
+  article: LeadArticle
+  leadId: string
+  today: string
+  place?: Place | null
+  newId?: () => string
+}): BuiltRecord {
+  const newId = input.newId ?? randomUUID
+  const c = completeReading(input.reading, { article: input.article, today: input.today })
+  if (!c.reading) return { draft: null, filled: c.filled, missing: c.missing, empty: [] }
+  let auto: IncidentDraftInput
+  try {
+    auto = buildAutoRecord({ assessment: c.reading, model: input.model ?? 'the model', article: input.article, leadId: input.leadId, today: input.today, newId })
+    // The article as a complete source, under the same id its legal event cites: a release or a post is not a news report.
+    auto = { ...auto, sources: [articleSource(input.article, input.today, auto.sources[0]!.id)] }
+  } catch (err) {
+    const issue = (err as { issues?: { path: PropertyKey[]; message: string }[] }).issues?.[0]
+    const why = issue ? `${issue.path.join('.')}: ${issue.message}` : (err as Error).message
+    return { draft: null, filled: c.filled, missing: [...c.missing, `The record would not pass validation (${why}).`], empty: [] }
+  }
+  const rest = withRestOfReading(auto, c.reading, { today: input.today, newId })
+  // Whatever the rest of the reading holds, the record stands without it.
+  const built = incidentDraftInput.safeParse(rest.draft).success ? rest.draft : auto
+  const filled = [...c.filled, ...(built === auto ? [] : rest.filled)]
+  const empty: string[] = built === auto ? ['The rest of the reading (casualties, agencies, legal steps, statements) could not be added; the editor can add it.'] : [...rest.left]
+  let { lat, lng, countyFips } = built
+  if (built.city) {
+    const p = input.place
+    if (p?.coords) {
+      lat = p.coords.lat
+      lng = p.coords.lng
+      filled.push(`Map position: the center of ${built.city}, as in ${p.coords.from}.`)
+    } else empty.push(`Map position: none, so the map shows it by state; no other record places ${built.city}.`)
+    if (p?.county) {
+      countyFips = p.county.fips
+      filled.push(`County: ${p.county.fips} (FIPS), as in ${p.county.from}.`)
+    } else
+      empty.push(
+        input.reading.county?.trim()
+          ? `County: none; the article names ${squash(input.reading.county)}, but no other record of ${built.city} gives its code (it is in the editor notes).`
+          : `County: none; no other record of ${built.city} gives it.`,
+      )
+  } else empty.push('City and map position: none, as the article names only the state.')
+  const notes = [
+    `Drafted from lead ${input.leadId}, from the news scan’s reading (${input.model ?? 'the model'}) of the article, for an editor to read and vote on in the leads inbox.`,
+    `Article: ${input.article.url}`,
+    `The scan’s reading, for editors: ${input.reading.summary} Why: ${input.reading.reason}`,
+    ...readingNotes(input.reading, !!countyFips),
+    filled.length ? `Filled in automatically: ${filled.join(' ')}` : null,
+  ]
+  const draft = incidentDraftInput.parse({ ...built, lat, lng, countyFips, editorNotes: notes.filter(Boolean).join('\n') })
+  return { draft, filled, missing: c.missing, empty }
+}
+
+// ---------------------------------------------------------------------------
+// The article added to a record it reports on
+// ---------------------------------------------------------------------------
+
+export type Attachment = {
+  /** The record's working copy with the article added. */
+  draft: IncidentDraftInput
+  /** What changes, in plain words; empty when the record has it all already. */
+  changes: string[]
+  /** What the article reports that is not added, and why. */
+  skipped: string[]
+  /** One line for the public change log, when the update is published. */
+  publicNote: string
+  citesArticle: boolean
+  /** The legal status moves on; the summary, which is not rewritten, may describe the earlier stage. */
+  statusChanged: boolean
+}
+
+const SOURCE_WORDS: Record<SourceInput['sourceType'], string> = {
+  news: 'a report from',
+  police: 'a statement from',
+  prosecutor: 'a statement from',
+  court_record: 'a court record from',
+  government: 'a statement from',
+  advocacy_org: 'a statement from',
+  academic: 'a report from',
+  social_media: 'a post by',
+  victim_statement: 'an account from',
+}
+
+/**
+ * The record with the article as a further source (unless it cites it
+ * already, when nothing changes: it was written from it), cited on the
+ * summary's sentences the scan found it reports (`supportedSentences`); with
+ * the dated legal steps the article reports that the record lacks, no
+ * earlier than its latest; a hate-crime charge, an official finding of bias,
+ * the agencies, the people charged, the statements, and the facts the record
+ * leaves unstated, as the article reports them; and independently reported
+ * (V2) once two independent news outlets report it, counted as the scan
+ * counts them (src/lib/news-sources.ts), as the owner decided for the scan's
+ * own additions.
+ */
+export function attachToRecord(
+  current: IncidentDraftInput,
+  input: {
+    reading: StoredAssessment
+    model: string | null
+    article: LeadArticle
+    leadId: string
+    today: string
+    newId?: () => string
+    /** The summary's sentences (1 = the first) the scan found the article also reports, when it compared them. */
+    supportedSentences?: readonly number[]
+    /** Only the source and what follows from it: the rest of the reading did not make a valid record. */
+    bare?: boolean
+  },
+): Attachment {
+  const newId = input.newId ?? randomUUID
+  const a = input.reading
+  const draft: IncidentDraftInput = structuredClone(current)
+  const changes: string[] = []
+  const skipped: string[] = []
+  const said: string[] = []
+  // A record that cites the article already was written from it: it is a duplicate, and nothing changes.
+  const key = normalizeUrl(input.article.url) ?? input.article.url
+  if (current.sources.some((s) => (normalizeUrl(s.url) ?? s.url) === key)) return { draft, changes, skipped, publicNote: '', citesArticle: true, statusChanged: false }
+  let source: SourceInput
+  try {
+    source = articleSource(input.article, input.today, newId())
+  } catch {
+    return { draft, changes, skipped: ['The article could not be made into a source.'], publicNote: '', citesArticle: false, statusChanged: false }
+  }
+  if (draft.sources.length >= 50) return { draft, changes, skipped: ['The record has 50 sources, the most it can hold.'], publicNote: '', citesArticle: false, statusChanged: false }
+
+  draft.sources = [...draft.sources, source]
+  const n = draft.sources.length
+  changes.push(`Adds the article as source [${n}]: ${source.outlet}, “${source.title}”.`)
+  said.push(`added ${SOURCE_WORDS[source.sourceType]} ${source.outlet}`)
+
+  // Cited where the scan found the article reports what the summary says; the words do not change.
+  const cited = input.supportedSentences?.length ? citeSentences(draft.summary, input.supportedSentences, n, n) : null
+  if (cited && cited !== draft.summary) {
+    const total = splitSentences(draft.summary).length
+    const which = [...new Set(input.supportedSentences)].filter((i) => Number.isInteger(i) && i >= 1 && i <= total).sort((x, y) => x - y)
+    draft.summary = cited
+    changes.push(`Cites it in the summary, on ${which.length === 1 ? `sentence ${which[0]}` : `sentences ${listOf(which.map(String))}`}, which it also reports.`)
+  }
+
+  // Legal steps the record lacks, dated and no earlier than its latest, each citing the article.
+  const status = a.legal_status && a.legal_status !== 'unknown' ? a.legal_status : null
+  const steps: Step[] = [...(a.legal_steps ?? [])]
+  if (status && !steps.some((s) => LEGAL_STATUS_EVIDENCE[status].includes(s.event_type))) steps.push({ event_type: eventFor(status), date: a.legal_status_date ?? '', description: '' })
+  const latest = current.legalEvents.reduce<string | null>((m, e) => (!m || e.date > m ? e.date : m), null)
+  // The record's own status needs nothing new from the article: its step is there already.
+  const added = legalSteps(status && status === current.legalStatus ? steps.filter((s) => !LEGAL_STATUS_EVIDENCE[status].includes(s.event_type)) : steps, {
+    sourceId: source.id,
+    from: latest ?? current.dateStart,
+    fromWhat: latest ? 'the record’s latest legal event' : 'the incident',
+    today: input.today,
+    have: current.legalEvents.map((e) => e.eventType),
+    names: a.person_names ?? [],
+    newId,
+  })
+  skipped.push(...added.left)
+  if (added.events.length) {
+    draft.legalEvents = [...draft.legalEvents, ...added.events]
+    const backing = status ? added.events.find((e) => LEGAL_STATUS_EVIDENCE[status].includes(e.eventType)) : undefined
+    for (const e of added.events) {
+      if (e === backing && status && status !== current.legalStatus) {
+        draft.legalStatus = status
+        const label = LEGAL_STATUS_META[status].label
+        changes.push(`Legal status: ${LEGAL_STATUS_META[current.legalStatus ?? 'unknown'].label} → ${label}, ${formatDate(e.date)}, citing the article.`)
+        said.push(`updated the legal status to ${label.toLowerCase()}`)
+      } else changes.push(`Adds the legal step “${LEGAL_EVENT_META[e.eventType].label}”, ${formatDate(e.date)}, citing the article.`)
+    }
+    if (added.events.some((e) => e !== backing)) said.push('added the legal steps it reports')
+  }
+
+  if (a.hate_crime_charged === 'yes' && current.hateCrimeCharged !== 'yes') {
+    draft.hateCrimeCharged = 'yes'
+    if (!draft.biasIndicators.includes('hate_crime_charge')) draft.biasIndicators = [...draft.biasIndicators, 'hate_crime_charge']
+    changes.push('Hate-crime charge: yes, as the article reports.')
+    said.push('recorded the hate-crime charge')
+  }
+  if (a.official_finding === 'hate_crime' && !draft.biasIndicators.includes('official_finding')) {
+    draft.biasIndicators = withOfficialFinding(draft.biasIndicators, 'hate_crime')
+    changes.push('Bias indicator: official finding, as the article reports that authorities say it was a hate crime.')
+    said.push('recorded the official finding of bias')
+  } else if (a.official_finding && a.official_finding !== 'no_statement' && a.official_finding !== 'hate_crime') {
+    skipped.push(`The article reports: ${OFFICIAL_FINDING_LABELS[a.official_finding]}. The record has no field for this; it is added to the editor notes.`)
+  }
+
+  const agencies = uniqueText(a.agencies_involved, 200).filter((x) => !draft.agenciesInvolved.some((h) => fold(h) === fold(x)))
+  if (agencies.length && draft.agenciesInvolved.length < 20) {
+    const add = agencies.slice(0, 20 - draft.agenciesInvolved.length)
+    draft.agenciesInvolved = [...draft.agenciesInvolved, ...add]
+    changes.push(`Agencies: adds ${listOf(add)}.`)
+  }
+
+  const charged = uniqueText(a.charged_names, 120).slice(0, 20)
+  if (charged.length && !current.perpetratorNames.length && chargedOrLater(draft.legalStatus)) {
+    draft.perpetratorNames = charged
+    changes.push(`Names as charged: ${charged.join(', ')}, as the article reports. A suspect is named only once charged and named by authorities or in court records; check that the article says so.`)
+    said.push('named the person charged')
+  }
+
+  const st = statementsFrom(a, { sourceId: source.id, today: input.today, charged: chargedOrLater(draft.legalStatus), have: draft.statements, newId })
+  if (st.statements.length) {
+    draft.statements = [...draft.statements, ...st.statements]
+    for (const s of st.statements) changes.push(`Adds a statement: ${s.speaker}${s.speakerRole ? ` (${s.speakerRole})` : ''}, ${s.quote ? `“${s.quote}”` : s.paraphrase}.`)
+    said.push(st.statements.length === 1 ? 'added a statement' : 'added statements')
+  }
+  skipped.push(...st.left)
+
+  // What the record leaves unstated, as the article states it; nothing the record states is changed.
+  const facts: string[] = []
+  const deaths = count(a.deaths)
+  const injuries = count(a.injuries)
+  if (current.deaths === null && deaths !== null && !(draft.severity === 5 && deaths === 0)) {
+    draft.deaths = deaths
+    facts.push(plural(deaths, 'death'))
+  }
+  if (current.injuries === null && injuries !== null) {
+    draft.injuries = injuries
+    facts.push(plural(injuries, 'person injured', 'people injured'))
+  }
+  if (current.propertyDamage === 'unknown' && a.property_damage && a.property_damage !== 'unknown') {
+    draft.propertyDamage = a.property_damage
+    facts.push(`property damage: ${a.property_damage}`)
+  }
+  if (current.perpetratorType === 'unknown' && a.perpetrator_type && a.perpetrator_type !== 'unknown') {
+    draft.perpetratorType = a.perpetrator_type
+    facts.push(`perpetrator: ${PERPETRATOR_TYPE_META[a.perpetrator_type].label.toLowerCase()}`)
+  }
+  const people = count(a.perpetrator_count)
+  if (current.perpetratorCount === null && people) {
+    draft.perpetratorCount = people
+    facts.push(plural(people, 'perpetrator'))
+  }
+  const attributes = TARGET_ATTRIBUTES.filter((t) => a.target_attributes?.includes(t))
+  if (!current.targetAttributes.length && attributes.length) {
+    draft.targetAttributes = attributes
+    facts.push(`targeted: ${listOf(attributes.map((t) => TARGET_ATTRIBUTE_META[t].label.toLowerCase()))}`)
+  }
+  const end = validIso(a.incident_end_date)
+  if (!current.dateEnd && end && end > current.dateStart && end <= input.today) {
+    draft.dateEnd = end
+    facts.push(`ended ${formatDate(end)}`)
+  }
+  if (facts.length) {
+    changes.push(`Fills in what the record leaves unstated, as the article reports: ${listOf(facts)}.`)
+    said.push('added details it reports')
+  }
+
+  const outlets = independentOutlets(draft.sources)
+  if ((current.verificationLevel === 'V0' || current.verificationLevel === 'V1') && outlets >= 2) {
+    draft.verificationLevel = 'V2'
+    changes.push(`Verification: ${current.verificationLevel} → V2 (independently reported), as ${inWords(outlets)} independent news outlets now report it.`)
+    said.push('marked it independently reported (V2)')
+  } else if (current.verificationLevel === 'V1' && source.sourceType === 'news' && outlets === independentOutlets(current.sources)) {
+    skipped.push('Verification stays V1: the article is from an outlet the record cites already (a wire story carried by several outlets counts once).')
+  }
+
+  // Whatever else the article holds, the article as a source stands without it.
+  if (!input.bare && !incidentDraftInput.safeParse(draft).success) {
+    const bare = attachToRecord(current, { ...input, bare: true, reading: { ...a, legal_steps: [], statements: [], charged_names: [], agencies_involved: [], legal_status: null, official_finding: 'no_statement' } })
+    return { ...bare, skipped: [...bare.skipped, 'The rest of what the article reports (legal steps, statements, agencies) could not be added; the editor can add it.'] }
+  }
+
+  const notes = [
+    changes.length ? `Lead ${input.leadId} (${input.article.url}): ${changes.join(' ')}` : null,
+    ...readingNotes(a, true).map((l) => `Lead ${input.leadId}: ${l}`),
+  ].filter((l): l is string => !!l)
+  for (const line of notes) if (draft.editorNotes.length + line.length < 19_000) draft.editorNotes = draft.editorNotes ? `${draft.editorNotes}\n${line}` : line
+  const publicNote = said.length ? `${ucfirst(listOf(said))}.`.slice(0, 300) : ''
+  return { draft, changes, skipped, publicNote, citesArticle: false, statusChanged: draft.legalStatus !== current.legalStatus }
+}
+
+// ---------------------------------------------------------------------------
+// Which of the three to propose
+// ---------------------------------------------------------------------------
+
+/** A record that may be the incident the article reports, or the case it updates. */
+export type RecordMatch = {
+  id: string
+  title: string
+  dateStart: string
+  datePrecision: DatePrecision
+  city: string | null
+  stateFips: string
+  incidentTypes: IncidentType[]
+  workflowStatus: WorkflowStatus
+  /** On the public site, in some revision. */
+  live: boolean
+  /** Its public version was published by the news scan, with no editor's review. */
+  autoPublished: boolean
+  /** It cites the lead's article already. */
+  citesArticle: boolean
+  /** Similarity of its title and summary to the reading's text, 0 to 1 (trigram). */
+  textScore: number
+}
+
+export type Suggestion =
+  | { kind: 'record'; nearby: RecordMatch[] }
+  | { kind: 'attach'; decision: 'update' | 'duplicate'; match: RecordMatch; why: string; nearby: RecordMatch[]; byScan: boolean }
+  | { kind: 'close'; reason: string }
+
+function sameCity(a: StoredAssessment, m: RecordMatch): boolean {
+  return !!a.city && !!m.city && fold(a.city) === fold(m.city) && stateByCode(a.state_code ?? '')?.fips === m.stateFips
+}
+
+const sameType = (a: StoredAssessment, m: RecordMatch) => a.incident_types.some((t) => m.incidentTypes.includes(t))
+const daysApart = (a: StoredAssessment, m: RecordMatch) => (validIso(a.incident_date) ? Math.abs(daysBetween(a.incident_date!, m.dateStart)) : null)
+
+/** Best first: cites the article, same city, same type, similar text, nearest in time. */
+export function rankMatches(a: StoredAssessment, matches: readonly RecordMatch[]): RecordMatch[] {
+  const key = (m: RecordMatch) => [m.citesArticle ? 1 : 0, sameCity(a, m) ? 1 : 0, sameType(a, m) ? 1 : 0, Math.round(m.textScore * 100), -(daysApart(a, m) ?? 9999)]
+  return [...matches].sort((x, y) => {
+    const kx = key(x)
+    const ky = key(y)
+    for (let i = 0; i < kx.length; i++) if (kx[i] !== ky[i]) return ky[i]! - kx[i]!
+    return x.id.localeCompare(y.id)
+  })
+}
+
+/** Close enough to be the same incident: same city and type within three days, or nearly the same words in the same state within a week. */
+export function sameIncident(a: StoredAssessment, m: RecordMatch): boolean {
+  if (m.citesArticle) return true
+  const days = daysApart(a, m)
+  if (days === null) return false
+  if (sameCity(a, m) && sameType(a, m) && days <= 3) return true
+  return stateByCode(a.state_code ?? '')?.fips === m.stateFips && m.textScore >= 0.45 && days <= 7
+}
+
+/** Why a record was matched, in a few words. */
+export function matchWhy(a: StoredAssessment, m: RecordMatch): string {
+  if (m.citesArticle) return 'It already cites this article.'
+  const days = daysApart(a, m)
+  const bits = [sameCity(a, m) ? 'same city' : null, sameType(a, m) ? 'same type of incident' : null, days === null ? null : days === 0 ? 'same day' : `${days} day${days === 1 ? '' : 's'} apart`, m.textScore >= 0.3 ? 'similar wording' : null].filter(Boolean)
+  return bits.length ? `${ucfirst(bits.join(', '))}.` : 'Same state.'
+}
+
+/** Why the scan's comparison chose this record, and why it did not add the article by itself. */
+function scanWhy(a: StoredAssessment): string {
+  const m = a.match
+  if (!m) return ''
+  const reason = squash(m.reason ?? '')
+  return squash(
+    `Claude compared the article with the record (${m.confidence} confidence)${reason ? `: ${reason.replace(/[.\s]+$/, '')}.` : '.'}${m.why ? ` It was not added by itself: ${squash(m.why).replace(/[.\s]+$/, '')}.` : ''}`,
+  )
+}
+
+/** The words a closed reading is closed with: why, then the scan's reason. */
+function closeText(a: Pick<StoredAssessment, 'relevance' | 'state_code' | 'reason' | 'outside_us' | 'roundup'>): string | null {
+  const why = autoCloseReason(a, { legacy: true })
+  return why ? autoClosedTriageReason(why, a.reason).slice(AUTO_CLOSED_REASON_PREFIX.length) : null
+}
+
+/**
+ * What to put to the reviewer. A reading the scan closes (not relevant, a
+ * roundup, outside the United States): close it. A record that cites the
+ * article: a duplicate. The record the scan's comparison matched it to
+ * (`matchedId`, leads.matched_incident_id): the article added to it. A case
+ * update: added to the best-matching record, or a new record of the incident
+ * when none matches. A new incident: added to a record that is the same
+ * incident (not one the scan's comparison ruled out), or a new record.
+ */
+export function suggest(a: StoredAssessment, matches: readonly RecordMatch[], opts: { matchedId?: string | null } = {}): Suggestion {
+  const close = closeText(a)
+  if (close) return { kind: 'close', reason: close }
+  const ranked = rankMatches(a, matches)
+  const others = (m: RecordMatch) => ranked.filter((r) => r.id !== m.id)
+  const decision = a.relevance === 'case_update' ? 'update' : 'duplicate'
+  const cited = ranked.find((m) => m.citesArticle)
+  if (cited) return { kind: 'attach', decision: 'duplicate', match: cited, why: matchWhy(a, cited), nearby: others(cited), byScan: false }
+  const matchedId = opts.matchedId ?? a.match?.incident_id ?? null
+  const byScan = matchedId ? ranked.find((m) => m.id === matchedId) : undefined
+  if (byScan) return { kind: 'attach', decision, match: byScan, why: scanWhy(a) || matchWhy(a, byScan), nearby: others(byScan), byScan: true }
+  if (a.relevance === 'case_update') {
+    const best = ranked[0]
+    return best ? { kind: 'attach', decision: 'update', match: best, why: matchWhy(a, best), nearby: others(best), byScan: false } : { kind: 'record', nearby: [] }
+  }
+  // Records the model read against the article and judged another incident are listed, not merged.
+  const ruledOut = new Set(a.match && !a.match.incident_id && a.match.confidence !== 'low' ? a.match.candidates : [])
+  const same = ranked.find((m) => !ruledOut.has(m.id) && sameIncident(a, m))
+  return same ? { kind: 'attach', decision: 'duplicate', match: same, why: matchWhy(a, same), nearby: others(same), byScan: false } : { kind: 'record', nearby: ranked }
+}
+
+// ---------------------------------------------------------------------------
+// What the reviewer read
+// ---------------------------------------------------------------------------
+
+/** A draft's content without its random ids, today's date or private notes: two builds that say the same thing match. */
+export function draftContent(d: IncidentDraftInput) {
+  const n = new Map(d.sources.map((s, i) => [s.id, i + 1]))
+  const { editorNotes: _notes, sources, legalEvents, statements, ...rest } = d
+  return {
+    ...rest,
+    sources: sources.map(({ id: _id, accessedDate: _accessed, ...s }) => s),
+    legalEvents: legalEvents.map(({ id: _id, sourceId, ...e }) => ({ ...e, source: n.get(sourceId) ?? null })),
+    statements: statements.map(({ id: _id, sourceId, ...s }) => ({ ...s, source: n.get(sourceId) ?? null })),
+  }
+}
+
+/** A short fingerprint of what the reviewer was shown, so a vote applies only to what they read. */
+export function fingerprint(content: unknown): string {
+  return createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 32)
+}
+
+/** The reason a rejected lead is closed with when the editor writes none: the scan's, when it reads as one the scan closes. */
+export function defaultRejectReason(a: Pick<StoredAssessment, 'relevance' | 'reason' | 'state_code' | 'outside_us' | 'roundup'>): string {
+  const close = closeText(a)
+  if (close) return close
+  return `Rejected in the leads inbox; the scan had read it as ${a.relevance === 'case_update' ? 'an update on a known case' : 'a possible new incident'}.`
+}

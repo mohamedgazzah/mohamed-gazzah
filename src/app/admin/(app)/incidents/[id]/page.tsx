@@ -8,7 +8,7 @@ import { formatTimestamp } from '@/lib/format'
 import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { incidentPath } from '@/lib/slug'
 import { caseOptions } from '@/server/admin/cases'
-import { BLOCKER_MESSAGES } from '@/server/admin/errors'
+import { BLOCKER_MESSAGES, codeMessage } from '@/server/admin/errors'
 import { loadDraft, loadWorkflowContext } from '@/server/admin/incidents'
 import { can } from '@/server/admin/permissions'
 import { requireUser } from '@/server/admin/session'
@@ -31,6 +31,19 @@ const DONE: Record<string, string> = {
   unpublished: 'Unpublished. The record is no longer public.',
   excluded: 'Marked as excluded, with the reason kept.',
   restored: 'Restored to draft.',
+  lead_drafted: 'Drafted from the lead. Read it, fix what needs fixing, then submit it for review.',
+  lead_attached: 'The lead’s article was added to this record’s working copy. Read it, then submit it for review.',
+}
+
+/** Where an approval from the leads inbox stopped (approveLead() in src/server/admin/leads.ts). */
+const STOPPED_AT: Record<string, string> = { submit: 'submitting it for review', approve: 'approving it', publish: 'publishing it' }
+
+function stoppedMessage(step: unknown, why: unknown): string {
+  const at = (typeof step === 'string' && STOPPED_AT[step]) || 'publishing it'
+  const code = typeof why === 'string' ? why : ''
+  const reason =
+    code === 'approval_blocked' || code === 'publish_blocked' ? 'It does not meet every publishing precondition yet: what is missing is listed under Workflow.' : (codeMessage(code) ?? 'Open the workflow below to continue.')
+  return `Approved in the leads inbox and saved, but it stopped before ${at}. ${reason}`
 }
 
 export default async function RecordPage(props: PageProps<'/admin/incidents/[id]'>) {
@@ -48,6 +61,7 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
   // One-editor mode: the only editor may review and publish their own work.
   const alone = ctx.soleEditorId === me.id
   const done = sp.done === 'submitted' && alone ? 'Submitted for review. You are the only editor, so you can review it yourself.' : typeof sp.done === 'string' ? DONE[sp.done] : undefined
+  const stopped = sp.done === 'lead_stopped' ? stoppedMessage(sp.step, sp.why) : undefined
 
   return (
     <>
@@ -75,6 +89,11 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
       {done ? (
         <p role="status" className="mt-3 font-semibold text-confirmed">
           {done}
+        </p>
+      ) : null}
+      {stopped ? (
+        <p role="alert" className="card mt-3 p-3 font-semibold">
+          {stopped}
         </p>
       ) : null}
       {sp.reviewed ? (
