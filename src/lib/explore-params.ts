@@ -49,6 +49,7 @@ export const KEY_FIELDS: readonly string[] = [
   'severity',
   'verification_level',
   'auto_published',
+  'single_editor_review',
   'legal_status',
   'hate_crime_charged',
   'source_count',

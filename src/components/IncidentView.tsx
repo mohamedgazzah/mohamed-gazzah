@@ -35,6 +35,7 @@ import {
 } from '@/db/enums'
 import type { PublicCase, PublicChange, PublicLegalEvent, PublicSource, PublicStatement } from '@/db/schema'
 import { formatDate, formatDateRange, formatPlace, formatTimestamp, plural } from '@/lib/format'
+import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { stateName } from '@/lib/states'
 import { DemoBadge, LegalStatusBadges, SeverityMarker, VerificationBadge, WarningBadge } from './Badges'
 import { SourceRef } from './SourceRef'
@@ -74,6 +75,8 @@ export type IncidentViewData = {
   changeLog: PublicChange[]
   isDemo: boolean
   updatedAt: string | null
+  /** Approved and published by one editor alone (one-editor mode). */
+  singleEditorReview?: boolean
 }
 
 /** What is known comes first: "1 person injured; deaths not stated". */
@@ -150,6 +153,7 @@ function RecordStatus({ data, idPrefix, nextDate }: { data: IncidentViewData; id
             )}
           </div>
           <p className="mt-2 text-sm text-muted">{VERIFICATION_META[data.verificationLevel].rule}</p>
+          {data.singleEditorReview ? <p className="mt-1 text-sm text-muted">{SINGLE_EDITOR_LABEL}</p> : null}
           <p className="mt-auto pt-2 text-sm">
             <a href={`/methodology#verification-${data.verificationLevel.toLowerCase()}`} className="arrow-link">
               How we verify <ArrowRight aria-hidden="true" size={14} />

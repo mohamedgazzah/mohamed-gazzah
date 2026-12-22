@@ -47,7 +47,8 @@ it surfaced a trade-off. Each says what was decided and why. Items marked
 9. **Two-person rule details.** The reviewer must not be the author (`created_by`, always
    the acting user, never a client value) and must not have edited the revision under
    review. If a reviewer fixes something themselves, a third editor approves. This is the
-   strict reading of "a second editor who is not the author".
+   strict reading of "a second editor who is not the author". (While the project has a
+   single editor, item 86 applies instead.)
 10. **Publish preconditions enforced in SQL** (`record.publish_blockers()`): at least one
     source; verification V1–V3; a legal status; the legal status backed by a dated legal
     event with a source ("Every status change is a dated Legal Event with a source");
@@ -254,17 +255,19 @@ state, a table beside every chart, and downloads.
 ## Morning news scan (October 27, 2026)
 
 57. **What it does** (`src/server/jobs/news/`): each morning it reads new articles from Google
-    News searches, GDELT's news index (direct article links) and CAIR's press releases (extra
-    feeds by setting), skipping any already seen, already a lead or already a record's source,
-    and the same story under another address. Claude reads each article (its text, or the
-    headline when the page cannot be read) against the inclusion criteria — the published
-    text, word for word, from `src/lib/inclusion.ts` — and returns a structured reading:
-    relevance, confidence, reason, and the date, place, types, target, legal status and a
-    neutral summary as stated. Relevant or unclear articles become leads; clearly irrelevant
-    ones are kept with the reason in the scan log, for editors to check its judgment.
+    News searches (also limited to Reuters and AP, and on Bing News when turned on: item 88),
+    GDELT's news index (direct article links) and CAIR's press releases (extra feeds by
+    setting), skipping any already seen, already a lead or already a record's source, and the
+    same story under another address. Claude reads each article (its text, or the headline
+    when the page cannot be read) against the inclusion criteria — the published text, word for
+    word, from `src/lib/inclusion.ts` — and returns a structured reading: relevance,
+    confidence, reason, and the date, place, types, target, legal status and a neutral summary
+    as stated. Relevant or unclear articles become leads; clearly irrelevant ones are kept with
+    the reason in the scan log, for editors to check its judgment.
 58. **It never publishes** (except as item 84 allows, when turned on). It only adds leads (source "news monitor" or "organization feed");
-    an editor triages each, a draft is written and reviewed, and publishing takes two people,
-    as the database enforces. The reading pre-fills triage (state, type, date, city) and is
+    an editor triages each, a draft is written and reviewed, and publishing takes two people
+    (one while the project has a single editor, item 86), as the database enforces. The
+    reading pre-fills triage (state, type, date, city) and is
     copied into the draft's private notes, marked unverified. The methodology page says an AI
     model screens articles. Lead creation is in the audit log, with no human actor.
 59. **Model and cost**: Claude Opus 5.5 by default (`NEWS_SCAN_MODEL` to change), at low effort,
@@ -428,12 +431,125 @@ and components stand.
       second editor approves, which replaces the labelled snapshot; unpublishing and excluding work
       as for any record. An "approve as is" shortcut was left out: it would let one person confirm
       machine-written text alone, where every other reviewed record has two people behind it.
+      (While the project has a single editor, item 86 lets that editor confirm such a record after
+      editing it; the record then says it was reviewed and published by one editor.)
 85. **Single-source reports show by default** (owner's choice, December 22, 2026, so the record
     is not empty while editors verify): lists, the map, charts and exports include V1 by default,
     each record labelled, and visitors can switch V1 off. The home page's headline numbers stay
     verified-only (V2 and V3) and say so. A URL without `v` now means V1, V2 and V3; the change
     was made before any record was published, so no cited address changed meaning
     (`DEFAULT_EXPLORE_LEVELS` in `src/db/enums.ts`).
+
+## One editor, for now (December 22, 2026)
+
+86. **One-editor mode: while the project has a single editor, that editor may review and
+    publish their own work.** Every record a person publishes needed a second editor's
+    approval, and the owner was the only editor, so nothing could be published except the news
+    scan's labelled records. The owner decided on December 22, 2026: "Allow it to be just me for now.
+    We can add ambassadors later who can approve these things. Since I'm the only one now it's
+    fine." It overrides item 9, and the two-person sentences of items 58 and 84, only while it
+    lasts.
+    - **When it applies** (`record.sole_editor()`, `drizzle/0007_single_editor_rules.sql`): exactly
+      one active account, the news scan's aside, has a role that may review (editor, senior
+      editor or admin), and that role may also publish (senior editor or admin). Contributors and
+      deactivated accounts do not count.
+    - **How it ends**: by itself, the moment a second such account is active, even an editor who
+      cannot publish (two-person review is then possible), with no setting to switch. Every rule of
+      item 9 then applies unchanged: the author and anyone who edited a revision cannot approve it.
+      An approval the only editor gave their own work can no longer be published; withdrawing the
+      record and submitting it again puts it before the second editor. If the project is ever back
+      to one senior editor or admin, the mode starts again by itself.
+    - **What the only editor may do**: approve or return a record they wrote, or a revision they
+      edited (a record the news scan published included, once they have edited it), and publish it.
+      Nothing else changes: the checklist, the publish preconditions, publishing by a senior editor
+      or admin, and the news scan's own path (`record.autopublish_incident()`, item 84).
+    - **Marked by the database, never the app**: every review the only editor gives with no
+      second person behind it is marked `single_editor_review`: their own work, and also a
+      revision the news scan wrote that no other person edited (an editor can approve one
+      unedited by unpublishing it and submitting it again, a path the two-person rule allows with
+      any number of editors). The published snapshot takes the mark from its review and the
+      publish trigger checks the two agree; the public view (last column) and every download
+      carry it; the record page says "Reviewed and published by one editor." beside the
+      verification; the audit log entries for the review and the publication say so. An approval
+      marked this way publishes only while its reviewer is still the only editor, and only by
+      them. A record keeps the mark until a later revision is approved by a second editor and
+      published.
+    - **Public wording** that says two people review every record (home, methodology, report
+      form, about) was left to the rewrite of those pages under way, so it holds in both states.
+87. **Planned, not built: reviewers who sign up and vote.** The owner described the next step on
+    December 22, 2026: "We will then have a system where people sign up to review these inputs
+    and vote to pass it or not. It needs two votes of yes minimum to pass. If it gets 3 Nos then
+    it gets put aside but not deleted. I still wanna store it as "weak" or not highly
+    "reliable"". That is:
+    - people sign up as reviewers, and each votes to pass a record or not;
+    - at least two yes votes pass it;
+    - three no votes set it aside: it is kept, never deleted, and stored as weak, of low
+      reliability.
+
+    Nothing of it exists yet; it needs answers first (also under Open questions):
+    - **Who may sign up, and how reviewers are vetted**: identity, conflicts of interest, training
+      in the standards, two-factor sign-in, and how a reviewer is removed.
+    - **Whether set-aside records are public**: labelled as weak (as single-source reports are), or
+      kept internal; and whether "weak" is a verification level, a flag or a workflow status.
+    - **Whether votes apply to leads, to drafted records, or both**: before an editor drafts a
+      record, or in place of (or before) an editor's review of one.
+    - **How editors and votes interact**: whether two yes votes publish by themselves or let an
+      editor publish; what wins when a record has two yes and three no votes; whether a change to
+      the record voids its votes, as it voids an approval now; whether an editor can overrule a
+      set-aside; and whether a signed-up reviewer ends one-editor mode (item 86).
+
+## News sources (December 22, 2026)
+
+88. **Searches that give the article's own address, read first; Bing News built but off.** Two
+    production passes found 71 articles, all through Google News, and could publish none: a
+    Google News link is a redirect through Google that the scan cannot follow, so Claude saw only
+    headlines, and nothing is published from a headline (item 84). GDELT, the only search giving
+    the article's address, failed both times from Vercel (HTTP 429, then a timeout).
+    - **GDELT** may take 30 s a request (other sources 12 s) and is asked again after a timeout as
+      well as after a 429, after 6, 12 and 20 s, but only while a whole further try would end
+      within 90 s of its first request, so the feed stage leaves at least three minutes of a
+      270-second pass for reading.
+    - **Reuters and the Associated Press** (owner's request, December 22, 2026), with no paid API:
+      a second GDELT query with the same terms limited to reuters.com and apnews.com (not limited
+      to US outlets, so Reuters counts however GDELT files it), asked 6 s after the first, since
+      GDELT allows one request every 5 seconds, within the same 90 s; and the eight Google News
+      searches again with `site:reuters.com OR site:apnews.com`, so their reports are not crowded
+      out of a busy day's results. A Reuters or AP page that refuses automated reading leaves its
+      item headline-only, like any other.
+    - **Read order**: waiting articles with their own address (GDELT, organization feeds, and Bing
+      when on) are read before Google News links, oldest first within each, so a busy morning's
+      time and daily lead limit go first to the articles that could be published. Google News
+      headlines still become leads, later.
+    - **Bing News RSS** (`bing.com/news/search?q=…&format=rss&setlang=en-US&cc=US`) is built but
+      **off** (owner's decision, December 22, 2026), pending a legal review of Bing's terms for its
+      feeds (see the open questions): only `NEWS_SCAN_BING=on` turns it on, and otherwise no
+      request goes to Bing. It runs the same eight searches as Google News, free, with no account.
+      Each item links to Bing's click-through page, whose `url` parameter holds the article's
+      address; the scan decodes it from the link and never asks Bing for an article, leaves out an
+      item whose address is not a public web address or leads back to Bing, and leaves out items
+      older than 36 hours (GDELT's window), since the search address carries no date. Bing items
+      are treated like GDELT's: "news monitor" leads, kept over a Google News redirect for the same
+      story, read at the publisher, and eligible for publishing under item 84.
+    - A reply that is not a feed, or Bing items whose links hold no article address, count as that
+      source failing (in the job's `feedErrors` and in Vercel's logs), so a change on a source's
+      side shows on the first morning it happens. As with the other sources (item 61), GDELT and
+      Bing could not be reached from the build environment; their formats are tested with samples.
+89. **A refused API key stops the pass, and leads it sent on unread are read again** (December
+    22, 2026). With an invalid key in production, every model call failed with HTTP 401, which the
+    scan took for a fault of each article: 77 articles went to the inbox as leads whose only note
+    was the error, with no reading, and would never have been read. Now a 401 (key), 403
+    (permission) or 404 (unknown model) means the setup is wrong, not the article: the pass starts
+    no more model calls, puts back each article it had taken, unread and without using up a try,
+    makes no lead, and the job answers 502 with `ok: false` and `aiError` (the API's own words, for
+    example "authentication_error: Invalid bearer token"), also in Vercel's logs; the job's route
+    (`src/app/api/jobs/news-scan/route.ts`) answers 502 whenever the scan reports `ok: false`.
+    Every pass with a model first puts back the articles sent on unread that way (no reading, and
+    a note starting "401" or "403" or naming authentication_error or permission_error), if no
+    editor has triaged their lead, and those given up on for that reason. Once read, the lead an
+    article already has gets the reading, whatever it says, or is published from it through the
+    usual checks (item 84), instead of a second lead; it does not count against the daily lead
+    limit again, which now counts leads by when they were made. A lead an editor has triaged is
+    left as it is.
 
 ## Open questions (**Ask**)
 
@@ -445,3 +561,12 @@ and components stand.
   counts and the default views, until an editor reviews them (item 84, the current rule), or count
   as V2 at once. Making them V2 needs a migration (the database allows only V1) and would put
   records no editor has read into the counts the site calls verified.
+- The reviewer voting system (item 87): who may sign up and how reviewers are vetted; whether
+  set-aside records are public; whether votes apply to leads or to drafted records; how editors
+  and votes interact.
+- Bing's terms for its news RSS, before `NEWS_SCAN_BING` is turned on (item 88): its feeds have
+  carried a copyright notice allowing the results only to be shown in an RSS reader for personal,
+  non-commercial use (not checked from the build environment, which cannot reach Bing). The scan
+  would use them only to find articles, which it reads and cites at the publisher; Bing's pages
+  and snippets are never published. Whether that is within the notice, and the same question for
+  Google News's feeds, is for the media lawyer.

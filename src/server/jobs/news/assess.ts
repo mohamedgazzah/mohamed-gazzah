@@ -98,7 +98,24 @@ export function articleMessage(a: ArticleInput): string {
 
 export type AssessResult =
   | { ok: true; assessment: NewsAssessment; model: string; usage: NewsUsage }
-  | { ok: false; error: string; retry: boolean; usage?: NewsUsage }
+  | {
+      ok: false
+      error: string
+      retry: boolean
+      usage?: NewsUsage
+      /** The API refused the key (401), its permissions (403) or the model (404): every article would fail alike, so the scan stops. */
+      setup?: true
+    }
+
+/** The API's own words for an error, like "authentication_error: Invalid bearer token", or the SDK's message. */
+export function apiErrorText(err: unknown): string {
+  type Detail = { type?: unknown; message?: unknown; error?: unknown }
+  const body = (err as { error?: unknown } | null)?.error
+  const outer = body && typeof body === 'object' ? (body as Detail) : null
+  const detail = outer?.error && typeof outer.error === 'object' ? (outer.error as Detail) : outer
+  const text = typeof detail?.type === 'string' && typeof detail.message === 'string' ? `${detail.type}: ${detail.message}` : (err as Error)?.message || String(err)
+  return text.slice(0, 300)
+}
 
 /** The part of the SDK client this uses, so tests can pass a stand-in. */
 export type ScanClient = { beta: { messages: { parse: Anthropic['beta']['messages']['parse'] } } }
@@ -131,6 +148,8 @@ export async function assessArticle(client: ScanClient, model: string, input: Ar
     )
   } catch (err) {
     const status = (err as { status?: number }).status
+    // A refused key, missing permission or unknown model is the setup, not the article: no article can be read until it is fixed.
+    if (status === 401 || status === 403 || status === 404) return { ok: false, error: apiErrorText(err), retry: false, setup: true }
     // Rate limits, overloads and network errors are worth another pass; bad requests are not.
     return { ok: false, error: (err as Error).message.slice(0, 300), retry: status === undefined || status === 408 || status === 429 || status >= 500 }
   }

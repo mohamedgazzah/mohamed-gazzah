@@ -271,21 +271,23 @@ export default function MethodologyPage() {
 
           <Section id="process" title="How a record is made">
             <p>
-              Every record an editor publishes takes two people: one editor drafts the record, and a second editor, who did not write or edit that
-              version, approves it. The database itself refuses to publish a record without that approval. Automation finds leads and keeps cases
+              Every record an editor publishes is approved first. Whenever the project has two or more editors, the approval comes from a second
+              editor who did not write or edit that version; while it has only one, that editor approves and publishes alone, and the record says
+              “Reviewed and published by one editor.” The database itself refuses to publish a record without an approval that meets these rules. Automation finds leads and keeps cases
               current; the only records it publishes itself are the labelled records from news reports described{' '}
               <a href="#news-records">below</a>.
             </p>
             <ol className="steps" role="list">
               <li>
                 Leads come from public submissions, news monitoring, organization and agency press releases, and court dockets. Every morning an
-                automated scan reads news searches and press releases, and an AI model (Claude, by Anthropic) checks each article against the
+                automated scan reads news searches (Google News and the GDELT news index, including searches of Reuters and the Associated Press)
+                and press releases, and an AI model (Claude, by Anthropic) checks each article against the
                 inclusion criteria above. It suggests leads, and an editor reads every article it passes on.
               </li>
               <li>An editor triages each lead: new incident, update to an existing record, duplicate, or out of scope (with a reason). Possible duplicates are suggested by date (within three days), city and similar text.</li>
               <li>The editor drafts the record, attaches every source and writes the summary, then sets the verification level. For single-source reports the editor tries to reach a second source.</li>
               <li>
-                A second editor checks a fixed list before approving:
+                The reviewing editor (a second editor, whenever the project has more than one) checks a fixed list before approving:
                 <ul className="mt-1 list-disc space-y-1 ps-6">
                   {REVIEW_CHECKLIST.map((c) => (
                     <li key={c.key}>{c.label}</li>
@@ -302,8 +304,9 @@ export default function MethodologyPage() {
               the type of incident, what was targeted and an <span className="whitespace-nowrap">anti-Muslim</span> element, with no similar record
               already here. Such a record cites only that article, names no one (not victims, witnesses, suspects or officials), says “allegedly” for
               anyone not convicted, and is a single-source (V1) report, so it is left out of the verified counts. Only a few are published a day.
-              Each is labelled “{AUTO_PUBLISHED_LABEL.replace(/\.$/, '')}” until an editor has checked it against the article and a second editor
-              has approved it.
+              Each is labelled “{AUTO_PUBLISHED_LABEL.replace(/\.$/, '')}” until an editor has checked it against the article and it has been
+              approved: by a second editor, or, while the project has only one editor, by that editor, and then the record says “Reviewed and
+              published by one editor.”
               Editors can correct or remove it at any time, and its change log shows that it was first published automatically.
             </p>
           </Section>

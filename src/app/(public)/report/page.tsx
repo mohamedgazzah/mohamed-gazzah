@@ -36,7 +36,7 @@ export default async function ReportPage(props: PageProps<'/report'>) {
     : [
         'Editors read every submission.',
         'They look for public sources: news reports, police statements, court records.',
-        'A second editor reviews a record before it is published.',
+        'An editor reviews a record before it is published (a second editor, whenever the project has more than one).',
         'If you leave an email, an editor may write to you.',
       ]
   const title = isCorrection ? 'Request a correction' : 'Report an incident'
@@ -95,7 +95,7 @@ export default async function ReportPage(props: PageProps<'/report'>) {
               <li className="flex gap-3">
                 <EyeOff aria-hidden="true" size={18} className="mt-0.5 shrink-0 text-accent" />
                 <span>
-                  Submissions are reviewed by editors and are not published automatically. A published record never includes your name, contact
+                  Submissions are reviewed by an editor and are not published automatically. A published record never includes your name, contact
                   details or exact address.
                 </span>
               </li>
