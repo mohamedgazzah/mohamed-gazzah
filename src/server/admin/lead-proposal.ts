@@ -184,6 +184,8 @@ const STATUS_SENTENCE: Partial<Record<LegalStatus, string>> = {
 
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 const ucfirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+/** Ends the text with one full stop, unless it already ends a sentence ("…as heroes." stays as it is). */
+const asSentence = (s: string) => (/[.!?…]["”’)]*$/.test(s.trimEnd()) ? s.trimEnd() : `${s.trimEnd()}.`)
 
 function listOf(items: string[]): string {
   return items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
@@ -909,7 +911,7 @@ export function attachToRecord(
     ...readingNotes(a, true).map((l) => `Lead ${input.leadId}: ${l}`),
   ].filter((l): l is string => !!l)
   for (const line of notes) if (draft.editorNotes.length + line.length < 19_000) draft.editorNotes = draft.editorNotes ? `${draft.editorNotes}\n${line}` : line
-  const publicNote = said.length ? `${ucfirst(listOf(said))}.`.slice(0, 300) : ''
+  const publicNote = said.length ? asSentence(ucfirst(listOf(said))).slice(0, 300) : ''
   return { draft, changes, skipped, publicNote, citesArticle: false, statusChanged: draft.legalStatus !== current.legalStatus }
 }
 
