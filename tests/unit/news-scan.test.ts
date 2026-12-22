@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { INCLUSION_CRITERIA, INCLUSION_EXCLUSIONS } from '@/lib/inclusion'
 import { NewsAssessmentSchema } from '@/lib/news-assessment'
 import { SYSTEM_PROMPT, articleMessage, assessArticle, type ScanClient } from '@/server/jobs/news/assess'
-import { dedupe, readArticle, sources, type FeedItem } from '@/server/jobs/news/feeds'
+import { dedupe, fetchFeeds, readArticle, sources, type FeedItem } from '@/server/jobs/news/feeds'
 import { articleText, decodeEntities, headlineKey, isGoogleNewsLink, isPublicWebAddress, normalizeUrl, parseFeed, parseGdelt } from '@/server/jobs/news/parse'
 import { keywordMatch } from '@/server/jobs/news/scan'
 
@@ -144,6 +144,33 @@ describe('sources', () => {
     expect(list.filter((s) => s.kind === 'google').length).toBeGreaterThanOrEqual(5)
     expect(list.some((s) => s.kind === 'gdelt')).toBe(true)
     expect(list.filter((s) => s.id.startsWith('extra-')).map((s) => (s as { url: string }).url)).toEqual(['https://a.example/feed', 'https://b.example/rss'])
+  })
+
+  it('asks GDELT again after a 429, and reports it only if it keeps refusing', async () => {
+    const gdeltBody = JSON.stringify({ articles: [{ url: 'https://local.example/a', title: 'Mosque vandalized', domain: 'local.example', seendate: '20261222T100000Z' }] })
+    const fakeFetch = (refusals: number) => {
+      let gdeltCalls = 0
+      const impl = (async (input: string | URL | Request) => {
+        const url = String(input)
+        if (url.includes('api.gdeltproject.org')) {
+          gdeltCalls++
+          return gdeltCalls <= refusals ? new Response('Too Many Requests', { status: 429 }) : new Response(gdeltBody, { status: 200 })
+        }
+        return new Response('<rss><channel></channel></rss>', { status: 200 })
+      }) as typeof fetch
+      return { impl, calls: () => gdeltCalls }
+    }
+    const env = {} as NodeJS.ProcessEnv
+    const twice = fakeFetch(2)
+    const ok = await fetchFeeds(twice.impl, env, [0, 0, 0])
+    expect(twice.calls()).toBe(3)
+    expect(ok.errors).toEqual([])
+    expect(ok.items.map((i) => i.url)).toContain('https://local.example/a')
+
+    const always = fakeFetch(99)
+    const failed = await fetchFeeds(always.impl, env, [0, 0, 0])
+    expect(always.calls()).toBe(4)
+    expect(failed.errors).toEqual([{ feed: 'gdelt', error: 'HTTP 429' }])
   })
 
   it('without a model, makes a lead only when a Muslim target and an incident are both named', () => {

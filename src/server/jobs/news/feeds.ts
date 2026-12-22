@@ -54,6 +54,25 @@ async function get(fetchImpl: typeof fetch, url: string, timeoutMs = 12_000): Pr
   return text.length > 3_000_000 ? text.slice(0, 3_000_000) : text
 }
 
+/**
+ * Waits before asking GDELT again after a 429. GDELT limits requests by network
+ * address, and hosting providers share theirs, so a refusal is usually someone
+ * else's traffic; a short wait clears it. About 40 seconds in all, well inside a pass.
+ */
+export const GDELT_RETRY_WAITS_MS = [6_000, 12_000, 20_000] as const
+
+async function getSource(fetchImpl: typeof fetch, s: Source, waits: readonly number[]): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await get(fetchImpl, sourceUrl(s))
+    } catch (err) {
+      const tooMany = s.kind === 'gdelt' && (err as Error).message === 'HTTP 429'
+      if (!tooMany || attempt >= waits.length) throw err
+      await new Promise((resolve) => setTimeout(resolve, waits[attempt]))
+    }
+  }
+}
+
 function sourceUrl(s: Source): string {
   if (s.kind === 'google') return `https://news.google.com/rss/search?q=${encodeURIComponent(`${s.query} when:1d`)}&hl=en-US&gl=US&ceid=US:en`
   if (s.kind === 'gdelt')
@@ -66,12 +85,16 @@ function sourceUrl(s: Source): string {
  * headline from several sources kept once (preferring a direct link over a
  * Google News redirect). One failing source does not stop the others.
  */
-export async function fetchFeeds(fetchImpl: typeof fetch = fetch, env: NodeJS.ProcessEnv = process.env) {
+export async function fetchFeeds(
+  fetchImpl: typeof fetch = fetch,
+  env: NodeJS.ProcessEnv = process.env,
+  gdeltWaits: readonly number[] = GDELT_RETRY_WAITS_MS,
+) {
   const errors: { feed: string; error: string }[] = []
   const lists = await Promise.all(
     sources(env).map(async (s) => {
       try {
-        const body = await get(fetchImpl, sourceUrl(s))
+        const body = await getSource(fetchImpl, s, gdeltWaits)
         const raw = s.kind === 'gdelt' ? parseGdelt(JSON.parse(body)) : parseFeed(body)
         return raw.map(
           (r): FeedItem => ({
