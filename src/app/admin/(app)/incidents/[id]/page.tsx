@@ -7,7 +7,7 @@ import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { formatTimestamp } from '@/lib/format'
 import { incidentPath } from '@/lib/slug'
 import { caseOptions } from '@/server/admin/cases'
-import { BLOCKER_MESSAGES } from '@/server/admin/errors'
+import { BLOCKER_MESSAGES, NEWS_SCAN_TEXT_UNEDITED } from '@/server/admin/errors'
 import { loadDraft, loadWorkflowContext } from '@/server/admin/incidents'
 import { can } from '@/server/admin/permissions'
 import { requireUser } from '@/server/admin/session'
@@ -107,6 +107,9 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
         ) : (
           <p className="text-base text-confirmed">Meets every publishing precondition checked by the database.</p>
         )}
+        {ctx.newsScanTextUnedited && ['draft', 'returned', 'unpublished', 'in_review', 'approved'].includes(status) ? (
+          <p className="text-base">{NEWS_SCAN_TEXT_UNEDITED}</p>
+        ) : null}
         {status === 'excluded' ? <p className="text-base">Excluded: {inc.exclusionReason}</p> : null}
 
         <div className="flex flex-wrap gap-6">

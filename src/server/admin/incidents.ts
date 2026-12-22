@@ -7,6 +7,7 @@ import 'server-only'
 import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm'
 import { adminDb, withActor, type AdminTx } from '@/db/admin'
 import {
+  NEWS_SCAN_ACTOR_ID,
   cases,
   changeLog,
   incidentCases,
@@ -453,6 +454,9 @@ export async function loadWorkflowContext(id: string) {
     publications: pubRows,
     changeLog: logRows,
     editorsOfRevision: editors,
+    // The news scan wrote the working revision and no person has edited it since, so no one may approve
+    // it as it stands (drizzle/0006_news_scan_two_person_rule.sql).
+    newsScanTextUnedited: editors.some((e) => e.actorId === NEWS_SCAN_ACTOR_ID) && editors.every((e) => e.actorId === NEWS_SCAN_ACTOR_ID),
     live: live[0] ?? null,
     authorName: author[0]?.name ?? 'Unknown',
     blockers,

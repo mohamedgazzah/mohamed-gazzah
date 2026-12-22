@@ -311,6 +311,57 @@ describe('what editors do with it', () => {
     expect(snap?.approvedReviewId).not.toBeNull()
   })
 
+  it('cannot confirm it as it stands: no one approves the news scan’s text until a person has edited it', async () => {
+    const { id } = await publishOne()
+    // The path one senior editor could once take alone: unpublish, submit, approve unedited, publish.
+    await wf.unpublishIncident(t.senior, id, 'Taken down to be confirmed.')
+    await wf.submitForReview(t.senior, id)
+    expect(await rejectionCode(wf.reviewIncident(t.senior, id, 'approved', CHECKLIST_ALL, ''))).toBe('news_scan_revision_unedited')
+    // Nor any other editor: until a person edits it, no one has taken on the text.
+    expect(await rejectionCode(wf.reviewIncident(t.reviewer, id, 'approved', CHECKLIST_ALL, ''))).toBe('news_scan_revision_unedited')
+    // Only approval is refused: returning it with comments still works.
+    await wf.reviewIncident(t.reviewer, id, 'returned', CHECKLIST_ALL, 'Check the date against the article.')
+    expect(await getIncident(id)).toBeNull()
+
+    // Allowed: one editor edits it and a second approves it, here the senior editor who took it down.
+    const { draft } = (await wf.loadDraft(id))!
+    await wf.saveIncident(t.author, { ...draft, lat: 44.26, lng: -72.58 }, 'checked against the article; placed on the map')
+    await wf.submitForReview(t.author, id)
+    await wf.reviewIncident(t.senior, id, 'approved', CHECKLIST_ALL, '')
+    await wf.publishIncident(t.senior, id, 'Reviewed by an editor; map position added.')
+    const pub = (await getIncident(id))!
+    expect(pub.autoPublished).toBe(false)
+    expect(pub.changeLog.at(-1)?.note).toBe('Reviewed by an editor; map position added.')
+  })
+
+  it('will not publish it on an approval given before that rule, without a person’s edit', async () => {
+    const { id } = await publishOne()
+    await wf.unpublishIncident(t.senior, id, 'Taken down to be confirmed.')
+    await wf.submitForReview(t.senior, id)
+    // An approval of the unedited text, as one given before the rule existed: written past the review trigger by the schema owner.
+    await asOwner(async (c) => {
+      await c.query('BEGIN')
+      try {
+        await c.query('ALTER TABLE record.reviews DISABLE TRIGGER reviews_before_insert')
+        await c.query(`SELECT set_config('app.actor_id', $1, true)`, [t.senior.id])
+        await c.query(
+          `INSERT INTO record.reviews (incident_id, revision, reviewer_id, decision, chk_sources_cited, chk_allegations_labelled, chk_victim_privacy, chk_location_precision, chk_taxonomy_correct)
+           SELECT id, revision, $2, 'approved', true, true, true, true, true FROM record.incidents WHERE id = $1`,
+          [id, t.senior.id],
+        )
+        await c.query('ALTER TABLE record.reviews ENABLE TRIGGER reviews_before_insert')
+        await c.query('COMMIT')
+      } catch (e) {
+        await c.query('ROLLBACK')
+        throw e
+      }
+    })
+    const [inc] = await adminDb().select({ status: incidents.workflowStatus }).from(incidents).where(eq(incidents.id, id))
+    expect(inc?.status).toBe('approved')
+    expect(await rejectionCode(wf.publishIncident(t.senior, id, 'Confirmed.'))).toBe('news_scan_revision_unedited')
+    expect(await getIncident(id)).toBeNull()
+  })
+
   it('unpublish it at once, then exclude it', async () => {
     const { id } = await publishOne()
     await wf.unpublishIncident(t.senior, id, 'Not an anti-Muslim incident, on a closer reading.')

@@ -427,7 +427,14 @@ and components stand.
     - **Editors stay in charge**: confirming a record takes the usual path, an editor edits and a
       second editor approves, which replaces the labelled snapshot; unpublishing and excluding work
       as for any record. An "approve as is" shortcut was left out: it would let one person confirm
-      machine-written text alone, where every other reviewed record has two people behind it.
+      machine-written text alone, where every other reviewed record has two people behind it. The
+      database enforces this since the owner's decision of December 22, 2026
+      (`drizzle/0006_news_scan_two_person_rule.sql`): no one may approve a revision the news scan wrote
+      until a person other than the reviewer has edited it, and no new snapshot is published on such an
+      approval, while returning it with comments still works. Until then the database checked only that
+      the reviewer was neither the author, here the scan's account, nor an editor of the revision, so
+      one senior editor could unpublish such a record, submit it, approve it unedited and publish it
+      again as a reviewed record, alone.
 85. **Single-source reports show by default** (owner's choice, December 22, 2026, so the record
     is not empty while editors verify): lists, the map, charts and exports include V1 by default,
     each record labelled, and visitors can switch V1 off. The home page's headline numbers stay

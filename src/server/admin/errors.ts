@@ -2,10 +2,16 @@
  * Database rule violations arrive as exceptions whose message starts with a
  * stable code (see drizzle/0002_rules.sql). This maps them to plain language.
  */
+
+/** news_scan_revision_unedited (drizzle/0006_news_scan_two_person_rule.sql), also shown on the record and review pages. */
+export const NEWS_SCAN_TEXT_UNEDITED =
+  'The news scan wrote this revision and no editor has changed it, so no one can approve it as it stands. An editor checks it against the article and edits it, and a second editor approves it.'
+
 const MESSAGES: Record<string, string> = {
   actor_required: 'This change is not attributed to a signed-in user.',
   reviewer_is_author: 'You wrote this record. A second editor who is not the author must review it.',
   reviewer_edited_revision: 'You edited this revision, so you cannot approve it. Return it with comments instead, or ask another editor.',
+  news_scan_revision_unedited: NEWS_SCAN_TEXT_UNEDITED,
   review_requires_editor_role: 'Only editors and senior editors can review records.',
   review_requires_in_review_status: 'This record is not waiting for review.',
   review_actor_mismatch: 'Reviews must be recorded by the signed-in reviewer.',

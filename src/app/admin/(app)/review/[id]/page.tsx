@@ -6,7 +6,7 @@ import { REVIEW_CHECKLIST } from '@/db/enums'
 import { draftToView } from '@/lib/draft-view'
 import { lintSummary } from '@/lib/summary'
 import { caseOptions } from '@/server/admin/cases'
-import { BLOCKER_MESSAGES } from '@/server/admin/errors'
+import { BLOCKER_MESSAGES, NEWS_SCAN_TEXT_UNEDITED } from '@/server/admin/errors'
 import { loadDraft, loadWorkflowContext } from '@/server/admin/incidents'
 import { requireUser } from '@/server/admin/session'
 import { reviewAction } from '../../../_actions/records'
@@ -70,6 +70,7 @@ export default async function ReviewPage(props: PageProps<'/admin/review/[id]'>)
           ) : (
             <div className="card p-4">
               <h2 className="mb-3 text-xl">Checklist</h2>
+              {ctx.newsScanTextUnedited ? <p className="mb-3 text-base">{NEWS_SCAN_TEXT_UNEDITED} You can still return it with comments.</p> : null}
               <ActionForm action={reviewAction} submitLabel="Record decision" className="space-y-3">
                 <input type="hidden" name="id" value={inc.id} />
                 <fieldset className="space-y-1">
@@ -83,11 +84,13 @@ export default async function ReviewPage(props: PageProps<'/admin/review/[id]'>)
                 </fieldset>
                 <fieldset>
                   <legend className="label">Decision</legend>
+                  {ctx.newsScanTextUnedited ? null : (
+                    <label className="flex min-h-9 items-center gap-2 text-base">
+                      <input type="radio" name="decision" value="approved" required className="h-4 w-4 accent-accent" /> Approve (every box must be ticked)
+                    </label>
+                  )}
                   <label className="flex min-h-9 items-center gap-2 text-base">
-                    <input type="radio" name="decision" value="approved" required className="h-4 w-4 accent-accent" /> Approve (every box must be ticked)
-                  </label>
-                  <label className="flex min-h-9 items-center gap-2 text-base">
-                    <input type="radio" name="decision" value="returned" className="h-4 w-4 accent-accent" /> Return to the author with comments
+                    <input type="radio" name="decision" value="returned" required={ctx.newsScanTextUnedited} className="h-4 w-4 accent-accent" /> Return to the author with comments
                   </label>
                 </fieldset>
                 <div>

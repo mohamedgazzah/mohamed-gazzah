@@ -41,7 +41,11 @@ December 22, 2026 there is one opt-in exception (`NEWS_AUTOPUBLISH=on`,
 DECISIONS.md item 84): the news scan's own account may publish a single-source
 record it drafted, labelled as not yet reviewed. `tests/db/news-autopublish.test.ts`
 proves the database allows nothing else: not for a person, not for a record a
-person drafted or edited, not twice, not above V1, not written directly.
+person drafted or edited, not twice, not above V1, not written directly. It also
+proves that confirming such a record takes two people: no one may approve the
+scan's text until a person other than the reviewer has edited it, so a senior
+editor alone can no longer unpublish, submit, approve and republish it, and an
+approval of the unedited text given before that rule cannot publish it.
 
 **2. V0 records and editor notes never appear in any public page, API response,
 sitemap, or download.** **Pass** for every public surface that exists in Phase 1.
