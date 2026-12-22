@@ -100,6 +100,9 @@ export type BackfillResult = {
     skipped: number
     failed: number
     retrying: number
+    /** Articles that joined another article's lead as reports of its incident, and Google News items read at their publisher's own address. */
+    grouped: number
+    resolved: number
     stoppedAt: ScanResult['stoppedAt'] | 'collecting'
     feedErrors: { feed: string; error: string }[]
   }
@@ -169,7 +172,7 @@ async function articlesRead(id: string): Promise<number> {
   return row?.n ?? 0
 }
 
-type Counter = 'windows' | 'found' | 'added' | 'read' | 'leads' | 'published' | 'attached' | 'closed' | 'skipped' | 'failed'
+type Counter = 'windows' | 'found' | 'added' | 'read' | 'leads' | 'published' | 'attached' | 'closed' | 'skipped' | 'failed' | 'grouped' | 'resolved'
 const add = (stats: BackfillStats, key: Counter, n: number) => {
   stats[key] = (stats[key] ?? 0) + n
 }
@@ -196,6 +199,8 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
     skipped: 0,
     failed: 0,
     retrying: 0,
+    grouped: 0,
+    resolved: 0,
     stoppedAt: 'collecting',
     feedErrors: [],
   }
@@ -345,6 +350,8 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
         limits: opts.limits ?? BACKFILL_CALL_LIMITS,
         // Every article's page and calls end by the chunk's answer, so the call through Cloudflare gets it.
         endBy: deadline,
+        // A Google News headline's lookup in GDELT keeps to the backfill's own pace there.
+        lookupGapMs: opts.gdelt?.gapMs,
         auto: { enabled: autoEnabled, cap: { max: run.maxPublish, counted: (db) => publishedByBackfill(run.id, db), reason: 'the backfill’s publishing limit (NEWS_BACKFILL_MAX_PUBLISH) reached' } },
         budget: { leads: Number.POSITIVE_INFINITY, articles: Math.max(0, run.maxArticles - already) },
         result: scan,
@@ -358,12 +365,14 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
         skipped: scan.skipped,
         failed: scan.failed,
         retrying: scan.retrying,
+        grouped: scan.grouped,
+        resolved: scan.resolved,
         stoppedAt: scan.stoppedAt,
       })
       result.aiError = scan.aiError
       result.publishedRecords = scan.publishedRecords
       result.updatedRecords = scan.updatedRecords
-      for (const k of ['read', 'leads', 'closed', 'attached', 'published', 'skipped', 'failed'] as const) add(stats, k, chunk[k])
+      for (const k of ['read', 'leads', 'closed', 'attached', 'published', 'skipped', 'failed', 'grouped', 'resolved'] as const) add(stats, k, chunk[k])
       const waiting = await waitingCount(scope)
       if (scan.stoppedAt === 'article_limit' || (!waiting && scan.stoppedAt === 'done')) {
         // The cost cap is reached, or nothing is left: articles not read are kept, unread, in the scan log.

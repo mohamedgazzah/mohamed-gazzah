@@ -8,10 +8,12 @@
  * review to publication in one step; with two or more editors it goes to the
  * review queue. Leads with no reading are triaged by hand: a new incident
  * (creating a V0 draft), an update to a record, a duplicate, or out of scope
- * with a reason.
+ * with a reason. A lead stands for one incident: when the scan linked several
+ * articles to it as reports of that incident (item 98), the record put to the
+ * vote is built from all of them (./lead-group.ts).
  */
 import 'server-only'
-import { and, count, desc, eq, exists, inArray, ne, or, sql } from 'drizzle-orm'
+import { and, count, desc, eq, exists, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/admin'
 import { NEWS_SCAN_ACTOR_ID, incidents, leads, newsCandidates, publishedIncidents, sources, submissionFiles, submissionPrivate, submissions } from '@/db/schema'
 import { INCIDENT_TYPES, REVIEW_CHECKLIST, type IncidentType, type LeadSource, type LeadStatus } from '@/db/enums'
@@ -20,6 +22,7 @@ import { stateByCode, stateByFips } from '@/lib/states'
 import { decryptText } from '@/lib/crypto'
 import { isRecordId } from '@/lib/slug'
 import { todayIso } from '@/lib/format'
+import { rankMembers, readInFull } from '@/server/jobs/news/groups'
 import { normalizeUrl } from '@/server/jobs/news/parse'
 import { audit } from './audit'
 import { dbErrorCode } from './errors'
@@ -34,20 +37,8 @@ import {
   submitForReview,
   type Checklist,
 } from './incidents'
-import {
-  attachToRecord,
-  buildLeadRecord,
-  defaultRejectReason,
-  draftContent,
-  fingerprint,
-  placeFromRecords,
-  suggest,
-  type Attachment,
-  type BuiltRecord,
-  type LeadArticle,
-  type Place,
-  type RecordMatch,
-} from './lead-proposal'
+import { attachGroup, buildGroupRecord, type GroupRecord, type LeadReport, type ReportAdded } from './lead-group'
+import { defaultRejectReason, draftContent, fingerprint, placeFromRecords, suggest, type Attachment, type LeadArticle, type Place, type RecordMatch } from './lead-proposal'
 import { can } from './permissions'
 import type { SessionUser } from './session'
 
@@ -66,9 +57,11 @@ const autoClosed = sql<boolean>`(${leads.status} IN ('out_of_scope', 'duplicate'
 /** A status, every lead (`all`), or the leads the scan closed by itself (`auto_closed`), which no other view lists. */
 export type LeadFilter = LeadStatus | 'all' | 'auto_closed'
 
+/** One row per lead, with the scan's reading of its best-informed article and how many reports of its incident it has. */
 export async function listLeads(filter: LeadFilter = 'new') {
   const where = filter === 'auto_closed' ? autoClosed : and(filter === 'all' ? undefined : eq(leads.status, filter), sql`NOT ${autoClosed}`)
-  return adminDb()
+  const db = adminDb()
+  const rows = await db
     .select({
       id: leads.id,
       source: leads.source,
@@ -83,15 +76,25 @@ export async function listLeads(filter: LeadFilter = 'new') {
       createdAt: leads.createdAt,
       city: submissions.city,
       stateFips: submissions.stateFips,
-      scan: newsCandidates.assessment,
-      scanNote: newsCandidates.note,
     })
     .from(leads)
     .leftJoin(submissions, eq(submissions.id, leads.submissionId))
-    .leftJoin(newsCandidates, eq(newsCandidates.leadId, leads.id))
     .where(where)
     .orderBy(desc(leads.createdAt))
     .limit(200)
+  const linked = rows.length
+    ? await db
+        .select({ id: newsCandidates.id, leadId: newsCandidates.leadId, url: newsCandidates.url, status: newsCandidates.status, assessment: newsCandidates.assessment, note: newsCandidates.note, createdAt: newsCandidates.createdAt })
+        .from(newsCandidates)
+        .where(inArray(newsCandidates.leadId, rows.map((r) => r.id)))
+    : []
+  return rows.map((r) => {
+    const mine = linked.filter((c) => c.leadId === r.id)
+    const reports = mine.filter((c) => c.status === 'lead' && c.assessment)
+    const read = reports.length ? reports : mine.filter((c) => c.assessment)
+    const primary = rankMembers(read)[0] ?? mine[0]
+    return { ...r, scan: primary?.assessment ?? null, scanNote: primary?.note ?? null, reports: reports.length }
+  })
 }
 
 /** How many leads the news scan has closed by itself. */
@@ -156,8 +159,9 @@ export async function triageLead(
 
   if (decision === 'new_incident') {
     const sub = lead.submissionId ? (await db.select().from(submissions).where(eq(submissions.id, lead.submissionId)))[0] : undefined
-    // From the morning scan: its reading of the article, unverified.
-    const scan = (await db.select({ a: newsCandidates.assessment, model: newsCandidates.model }).from(newsCandidates).where(eq(newsCandidates.leadId, lead.id)).limit(1))[0]
+    // From the morning scan: its reading of the best-informed report, unverified.
+    const reports = await leadReports(lead)
+    const scan = reports[0] ? { a: reports[0].reading, model: reports[0].model } : undefined
     const a = scan?.a ?? null
     const scanDate = a?.incident_date && /^\d{4}-\d{2}-\d{2}$/.test(a.incident_date) && a.incident_date >= '2020-01-01' && a.incident_date <= todayIso() ? a.incident_date : null
     const draft = emptyDraft()
@@ -173,6 +177,7 @@ export async function triageLead(
       `Created from lead ${lead.id} (${lead.source}).`,
       sub ? `Submission says: ${sub.whatHappened}` : null,
       lead.url ? `Lead link: ${lead.url}` : null,
+      reports.length > 1 ? `Reports of this incident the scan linked to the lead: ${reports.map((r) => `${r.article.url}${r.readInFull ? '' : ' (headline only)'}`).join(' ')}` : null,
       a ? `Morning scan (${scan?.model ?? 'model'}), unverified: ${a.summary} Why: ${a.reason}` : null,
       sub?.links.length ? `Links given: ${sub.links.join(' ')}` : null,
     ]
@@ -222,14 +227,14 @@ const isoDay = (v: string | null | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.tes
  * no city on either side), and for a case update those of the same city or
  * with similar wording at any date.
  */
-async function recordMatches(a: StoredAssessment, article: LeadArticle, today: string, matchedId: string | null): Promise<RecordMatch[]> {
+async function recordMatches(a: StoredAssessment, article: LeadArticle, today: string, matchedId: string | null, more: readonly (string | null | undefined)[] = []): Promise<RecordMatch[]> {
   const db = adminDb()
   const state = a.state_code ? stateByCode(a.state_code) : undefined
   const city = a.city?.trim() || null
   const day = isoDay(a.incident_date) ?? (article.publishedAt ? todayIso(article.publishedAt) : today)
   const text = [a.public_title, ...(a.public_summary ?? []), a.summary].filter(Boolean).join(' ').slice(0, 2000)
   const urls = Array.from(new Set([article.url, normalizeUrl(article.url)].filter((u): u is string => !!u)))
-  const ids = Array.from(new Set([matchedId, a.match?.incident_id, ...a.possible_duplicates].filter((v): v is string => !!v && isRecordId(v))))
+  const ids = Array.from(new Set([matchedId, a.match?.incident_id, ...a.possible_duplicates, ...more].filter((v): v is string => !!v && isRecordId(v))))
   const similarity = sql<number>`similarity(${incidents.title} || ' ' || ${incidents.summary}, ${text})`
 
   const conds = [exists(db.select({ one: sql`1` }).from(sources).where(and(eq(sources.incidentId, incidents.id), inArray(sources.url, urls))))]
@@ -279,17 +284,30 @@ async function placeFor(a: StoredAssessment): Promise<Place | null> {
 }
 
 export type Proposal =
-  /** A new record, built from the reading. */
-  | { kind: 'record'; built: BuiltRecord; nearby: RecordMatch[] }
-  /** The article added to the record it reports on. `built` is the new record it would make instead. */
-  | { kind: 'attach'; decision: 'update' | 'duplicate'; match: RecordMatch; why: string; nearby: RecordMatch[]; byScan: boolean; attachment: Attachment; revision: number; built: BuiltRecord }
+  /** A new record, built from the reading (from every report of the incident). */
+  | { kind: 'record'; built: GroupRecord; nearby: RecordMatch[] }
+  /** The article (every report of the incident) added to the record it reports on. `built` is the new record it would make instead. */
+  | {
+      kind: 'attach'
+      decision: 'update' | 'duplicate'
+      match: RecordMatch
+      why: string
+      nearby: RecordMatch[]
+      byScan: boolean
+      attachment: Attachment & { reports: ReportAdded[] }
+      revision: number
+      built: GroupRecord
+    }
   /** Closing the lead with the scan's reason. `built` is the record it would make, if any. */
-  | { kind: 'close'; reason: string; built: BuiltRecord | null }
+  | { kind: 'close'; reason: string; built: GroupRecord | null }
 
 export type LeadProposal = {
+  /** The reading of the best-informed report, which the proposal follows. */
   reading: StoredAssessment
   model: string | null
   article: LeadArticle
+  /** Every report of the lead's incident the scan read, the best-informed first (`article` is the first's). */
+  reports: LeadReport[]
   proposal: Proposal
   /** What Approve would do, fingerprinted: the vote is refused if it changed since the page was read. */
   fingerprint: string
@@ -323,28 +341,48 @@ function leadArticle(scan: typeof newsCandidates.$inferSelect, lead: Lead): Lead
   }
 }
 
-/** The summary's sentences the scan found the article reports, when it compared the article with this record. */
-const supportedSentences = (a: StoredAssessment, recordId: string) => (a.match?.incident_id === recordId ? a.match.supported_sentences : undefined)
+/**
+ * The reports of the lead's incident the scan read, the best-informed first
+ * (as the scan ranks them): the articles linked to it as its reports, else,
+ * for a lead closed with its article, whatever it read.
+ */
+export async function leadReports(lead: Lead): Promise<LeadReport[]> {
+  const rows = await adminDb()
+    .select()
+    .from(newsCandidates)
+    .where(and(eq(newsCandidates.leadId, lead.id), isNotNull(newsCandidates.assessment)))
+  const reports = rows.filter((r) => r.status === 'lead')
+  return rankMembers(reports.length ? reports : rows).map((scan) => ({
+    id: scan.id,
+    reading: scan.assessment!,
+    model: scan.model,
+    article: leadArticle(scan, lead),
+    readInFull: readInFull(scan),
+    foundVia: scan.assessment!.article?.found_via ?? null,
+  }))
+}
 
 /** What the inbox puts to the editor for a lead the scan has read; null for a lead with no reading. */
 export async function leadProposal(user: SessionUser, lead: Lead): Promise<LeadProposal | null> {
-  const [scan] = await adminDb().select().from(newsCandidates).where(eq(newsCandidates.leadId, lead.id)).limit(1)
-  const reading = scan?.assessment
-  if (!scan || !reading) return null
-  const article = leadArticle(scan, lead)
+  const reports = await leadReports(lead)
+  const primary = reports[0]
+  if (!primary) return null
+  const { reading, article } = primary
   const today = todayIso()
   const matchedId = lead.matchedIncidentId ?? reading.match?.incident_id ?? null
-  const [matches, place, sole] = await Promise.all([recordMatches(reading, article, today, matchedId), placeFor(reading), soleEditorId()])
-  const build = () => buildLeadRecord({ reading, model: scan.model, article, leadId: lead.id, today, place })
+  // The records the other reports were found to report, or found near, are listed too.
+  const more = reports.slice(1).flatMap((r) => [r.reading.match?.incident_id, ...r.reading.possible_duplicates])
+  const [matches, place, sole] = await Promise.all([recordMatches(reading, article, today, matchedId, more), placeFor(reading), soleEditorId()])
+  const build = () => buildGroupRecord({ reports, leadId: lead.id, today, place })
   const s = suggest(reading, matches, { matchedId })
   let proposal: Proposal
   const loaded = s.kind === 'attach' ? await loadDraft(s.match.id) : null
   if (s.kind === 'attach' && loaded) {
-    const attachment = attachToRecord(loaded.draft, { reading, model: scan.model, article, leadId: lead.id, today, supportedSentences: supportedSentences(reading, s.match.id) })
+    const attachment = attachGroup(loaded.draft, { reports, recordId: s.match.id, leadId: lead.id, today })
     proposal = { ...s, attachment, revision: loaded.incident.revision, built: build() }
   } else if (s.kind === 'close') proposal = { ...s, built: reading.incident_types.length ? build() : null }
   else proposal = { kind: 'record', built: build(), nearby: s.kind === 'record' ? s.nearby : matches }
-  return { reading, model: scan.model, article, proposal, fingerprint: fingerprint(voteContent(proposal)), oneEditor: !!sole && sole === user.id }
+  return { reading, model: primary.model, article, reports, proposal, fingerprint: fingerprint(voteContent(proposal)), oneEditor: !!sole && sole === user.id }
 }
 
 export type VoteResult = {
@@ -456,8 +494,7 @@ export async function approveLead(user: SessionUser, leadId: string, shown: stri
 /** The Reject vote: out of scope, with the editor's note, else the scan's reason when it judged the article not relevant. */
 export async function rejectLead(user: SessionUser, leadId: string, note: string) {
   const lead = await openLead(user, leadId)
-  const [scan] = await adminDb().select({ a: newsCandidates.assessment }).from(newsCandidates).where(eq(newsCandidates.leadId, lead.id)).limit(1)
-  const a = scan?.a ?? null
+  const a = (await leadReports(lead))[0]?.reading ?? null
   const reason = note.replace(/\s+/g, ' ').trim().slice(0, 300) || (a ? defaultRejectReason(a) : '')
   if (!reason) throw new WorkflowError('Give the reason it is out of scope.')
   await settleLead(user, lead, 'out_of_scope', null, reason, { via: 'inbox_vote' })
@@ -485,7 +522,7 @@ export async function editLeadFirst(user: SessionUser, leadId: string, mode: 're
   if (!target) throw new WorkflowError('Choose one of the records listed on the lead.')
   const loaded = await loadDraft(target.id)
   if (!loaded) throw new WorkflowError('Record not found.')
-  const att = attachToRecord(loaded.draft, { reading: view.reading, model: view.model, article: view.article, leadId: lead.id, today: todayIso(), supportedSentences: supportedSentences(view.reading, target.id) })
+  const att = attachGroup(loaded.draft, { reports: view.reports, recordId: target.id, leadId: lead.id, today: todayIso() })
   const newSourceIds = att.changes.length ? (await saveIncident(user, att.draft, `Added a news report from lead ${lead.id}, to edit before approving`)).newSourceIds : []
   const decision = !att.changes.length ? 'duplicate' : view.reading.relevance === 'case_update' ? 'update' : 'duplicate'
   await settleLead(user, lead, decision, target.id, `Added in the leads inbox to ${target.id}, to edit before approving.`, { via: 'inbox_edit', changes: att.changes })

@@ -24,17 +24,19 @@ import {
 } from '@/db/enums'
 import { NEWS_SCAN_ACTOR_ID } from '@/db/schema'
 import { draftToView, type CaseOption } from '@/lib/draft-view'
-import { formatDate, formatDateRange, formatPlace, plural } from '@/lib/format'
+import { formatDate, formatDateRange, formatPlace, plural, todayIso } from '@/lib/format'
 import { AUTO_CLOSED_REASON_PREFIX, OFFICIAL_FINDING_LABELS, RELEVANCE_LABELS, isAutoClosedLead, type StoredAssessment } from '@/lib/news-assessment'
 import { US_STATES, stateByCode, stateByFips } from '@/lib/states'
 import { lintSummary } from '@/lib/summary'
 import type { IncidentDraftInput } from '@/lib/validation'
 import { caseOptions } from '@/server/admin/cases'
 import { findDuplicates } from '@/server/admin/incidents'
+import type { LeadReport, ReportAdded } from '@/server/admin/lead-group'
 import { defaultRejectReason, type BuiltRecord, type RecordMatch } from '@/server/admin/lead-proposal'
-import { getLead, leadProposal, type LeadProposal } from '@/server/admin/leads'
+import { getLead, leadProposal, leadReports, type LeadProposal } from '@/server/admin/leads'
 import { scanReadingForLead } from '@/server/admin/news'
 import { requireUser } from '@/server/admin/session'
+import { groupKey } from '@/server/jobs/news/groups'
 import { approveLeadAction, editLeadAction, rejectLeadAction, triageAction } from '../../../_actions/manage'
 
 export const metadata = { title: 'Lead' }
@@ -64,6 +66,7 @@ export default async function LeadPage(props: PageProps<'/admin/leads/[id]'>) {
   const a = scan?.assessment ?? null
   const view = a && lead.status === 'new' ? await leadProposal(me, lead) : null
   const cases = view?.proposal.kind === 'attach' ? await caseOptions() : []
+  const reports = view ? view.reports : scan ? await leadReports(lead) : []
 
   return (
     <>
@@ -83,7 +86,7 @@ export default async function LeadPage(props: PageProps<'/admin/leads/[id]'>) {
       </p>
       {isAutoClosedLead(lead, NEWS_SCAN_ACTOR_ID) ? (
         <p role="note" className="card mt-3 p-3 text-base">
-          <span className="font-semibold">Closed automatically by the news scan.</span> {lead.triageReason!.slice(AUTO_CLOSED_REASON_PREFIX.length)}
+          <span className="font-semibold">Closed automatically by the news scan.</span> {withLeadLinks(lead.triageReason!.slice(AUTO_CLOSED_REASON_PREFIX.length))}
         </p>
       ) : lead.triagedBy === NEWS_SCAN_ACTOR_ID && lead.status === 'update' && lead.incidentId ? (
         <p role="note" className="card mt-3 p-3 text-base">
@@ -94,9 +97,78 @@ export default async function LeadPage(props: PageProps<'/admin/leads/[id]'>) {
       {view ? (
         <Vote leadId={lead.id} view={view} cases={cases} />
       ) : (
-        <Manual lead={lead} sub={sub} reading={a} model={scan?.model ?? null} note={scan?.note ?? null} />
+        <Manual lead={lead} sub={sub} reading={a} model={scan?.model ?? null} note={scan?.note ?? null} reports={reports} />
       )}
     </>
+  )
+}
+
+const LEAD_ID = /\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/
+
+/** A reason the scan gave, with the leads it names linked. */
+function withLeadLinks(text: string): ReactNode {
+  return text.split(LEAD_ID).map((part, i) =>
+    i % 2 ? (
+      <Link key={i} href={`/admin/leads/${part}`}>
+        {groupKey(part)}
+      </Link>
+    ) : (
+      part
+    ),
+  )
+}
+
+/**
+ * Every article the scan linked to the lead as a report of its incident, the
+ * best-informed first: outlet, headline (linked), date, whether it was read in
+ * full, and, beside a record, the source it is there and what it adds.
+ */
+function Reports({ reports, added }: { reports: readonly LeadReport[]; added?: readonly ReportAdded[] }) {
+  const by = new Map((added ?? []).map((x) => [x.id, x]))
+  // In the record's source order when it cites them; those it does not, after.
+  const listed = [...reports].sort((x, y) => (by.get(x.id)?.source ?? Number.MAX_SAFE_INTEGER) - (by.get(y.id)?.source ?? Number.MAX_SAFE_INTEGER))
+  return (
+    <section aria-labelledby="reports-h" className="card p-4">
+      <h2 id="reports-h" className="text-lg">
+        Reports of this incident ({reports.length})
+      </h2>
+      <p className="hint mt-1">
+        The news scan linked these articles to this lead as reports of one incident.{added ? ' The record above cites each one it could add, with the source number shown.' : ''}
+      </p>
+      <ol className="mt-3 space-y-3 text-base">
+        {listed.map((r) => {
+          const x = by.get(r.id)
+          const date = r.article.publishedAt ? formatDate(todayIso(r.article.publishedAt)) : 'undated'
+          return (
+            <li key={r.id} className="border-t border-rule pt-3 first:border-t-0 first:pt-0">
+              <p>
+                {x?.source ? <span className="tabular">[{x.source}] </span> : null}
+                <a href={r.article.url} target="_blank" rel="noopener noreferrer nofollow" className="break-words">
+                  {r.article.headline}
+                </a>
+              </p>
+              <p className="text-sm text-muted">
+                {[
+                  r.article.outlet ?? 'outlet not given',
+                  date,
+                  r.readInFull ? 'read in full' : 'headline only, not read in full',
+                  r.foundVia ? 'found through Google News; the publisher’s own address came from GDELT' : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+              {x && x.source !== 1 && x.changes.length ? (
+                <ul className="mt-1 list-disc ps-5 text-sm">
+                  {x.changes.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
   )
 }
 
@@ -227,13 +299,18 @@ function Vote({ leadId, view, cases }: { leadId: string; view: LeadProposal; cas
           </section>
         ) : null}
 
-        <p className="text-base">
-          Article:{' '}
-          <a href={view.article.url} target="_blank" rel="noopener noreferrer nofollow" className="break-all">
-            {view.article.headline}
-          </a>
-          {view.article.outlet ? <span className="text-muted"> · {view.article.outlet}</span> : null}
-        </p>
+        {view.reports.length > 1 ? (
+          <Reports reports={view.reports} added={p.kind === 'attach' ? p.attachment.reports : p.built?.reports} />
+        ) : (
+          <p className="text-base">
+            Article:{' '}
+            <a href={view.article.url} target="_blank" rel="noopener noreferrer nofollow" className="break-all">
+              {view.article.headline}
+            </a>
+            {view.article.outlet ? <span className="text-muted"> · {view.article.outlet}</span> : null}
+            {view.reports[0] && !view.reports[0].readInFull ? <span className="text-muted"> · headline only, not read in full</span> : null}
+          </p>
+        )}
 
         {nearby.length ? (
           <section aria-labelledby="nearby-h" className="card p-4">
@@ -534,16 +611,34 @@ function ScanReadingList({ a, model }: { a: StoredAssessment; model: string | nu
               ))
             : 'None in the same place within a week'}
         </dd>
+        {a.possible_groups?.length ? (
+          <>
+            <dt className="font-semibold">Leads nearby</dt>
+            <dd>
+              {a.possible_groups.map((g, i) => (
+                <span key={g}>
+                  {i ? ', ' : ''}
+                  <Link href={`/admin/leads/${g}`}>{groupKey(g)}</Link>
+                </span>
+              ))}
+              : other leads in the same place within a week, which other articles reported
+            </dd>
+          </>
+        ) : null}
         {m ? (
           <>
-            <dt className="font-semibold">Compared with records</dt>
+            <dt className="font-semibold">{m.groups?.length ? 'Compared with records and leads' : 'Compared with records'}</dt>
             <dd>
               {m.incident_id ? (
                 <>
                   The same incident as <Link href={`/admin/incidents/${m.incident_id}`}>{m.incident_id}</Link>
                 </>
+              ) : m.lead_id ? (
+                <>
+                  The same incident as lead <Link href={`/admin/leads/${m.lead_id}`}>{groupKey(m.lead_id)}</Link>, which other articles reported
+                </>
               ) : (
-                `None of ${m.candidates.join(', ') || 'the records nearby'}`
+                `None of ${[...m.candidates, ...(m.groups ?? []).map((g) => `lead ${groupKey(g)}`)].join(', ') || 'the records nearby'}`
               )}{' '}
               ({m.confidence} confidence): {m.reason}
               {m.supported_sentences.length ? ` It reports sentence${m.supported_sentences.length === 1 ? '' : 's'} ${m.supported_sentences.join(', ')} of its summary.` : ''}
@@ -564,7 +659,21 @@ function ScanReadingList({ a, model }: { a: StoredAssessment; model: string | nu
 
 type LeadData = NonNullable<Awaited<ReturnType<typeof getLead>>>
 
-async function Manual({ lead, sub, reading: a, model, note }: { lead: LeadData['lead']; sub: LeadData['sub']; reading: StoredAssessment | null; model: string | null; note: string | null }) {
+async function Manual({
+  lead,
+  sub,
+  reading: a,
+  model,
+  note,
+  reports,
+}: {
+  lead: LeadData['lead']
+  sub: LeadData['sub']
+  reading: StoredAssessment | null
+  model: string | null
+  note: string | null
+  reports: readonly LeadReport[]
+}) {
   const s = sub?.submission
   const suggestedFips = a?.state_code ? stateByCode(a.state_code)?.fips : undefined
   const scanDay = a?.incident_date && /^\d{4}-\d{2}-\d{2}$/.test(a.incident_date) ? a.incident_date : null
@@ -583,6 +692,7 @@ async function Manual({ lead, sub, reading: a, model, note }: { lead: LeadData['
             {a ? <ScanReadingList a={a} model={model} /> : <p className="mt-2">{note}</p>}
           </section>
         ) : null}
+        {reports.length > 1 ? <Reports reports={reports} /> : null}
         {lead.url ? (
           <p>
             Link:{' '}
