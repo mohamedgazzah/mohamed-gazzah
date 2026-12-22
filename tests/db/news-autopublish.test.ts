@@ -158,7 +158,7 @@ describe('publishing from news reports', () => {
     // Single-source: listed with V1 included, outside the verified (default) views.
     const all = await searchIncidents({ ...EMPTY_FILTERS, v: ['V1', 'V2', 'V3'] }, { sort: 'newest', page: 1, pageSize: 1000 })
     expect(all.rows.find((r) => r.id === id)?.autoPublished).toBe(true)
-    const verified = await searchIncidents(EMPTY_FILTERS, { sort: 'newest', page: 1, pageSize: 1000 })
+    const verified = await searchIncidents({ ...EMPTY_FILTERS, v: ['V2', 'V3'] }, { sort: 'newest', page: 1, pageSize: 1000 })
     expect(verified.rows.map((r) => r.id)).not.toContain(id)
 
     // No review behind it, and the news scan's account named as publisher, in the snapshot, the change log and the audit log.

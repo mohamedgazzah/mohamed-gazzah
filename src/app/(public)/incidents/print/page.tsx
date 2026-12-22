@@ -150,7 +150,7 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
         </p>
         <p className="mt-3 text-base">
           <span className="font-semibold">Filters: </span>
-          {active.length ? active.map((c) => c.label).join(' · ') : 'none (all published records, verification levels V2 and V3)'}
+          {active.length ? active.map((c) => c.label).join(' · ') : 'none (all published records, verification levels V1, V2 and V3)'}
         </p>
       </header>
 

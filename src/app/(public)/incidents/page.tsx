@@ -13,7 +13,7 @@ import { ExploreToolbar } from '@/components/explore/ExploreToolbar'
 import { FilterDrawer, FilterSheet } from '@/components/explore/FilterDrawer'
 import { FilterRail } from '@/components/explore/FilterRail'
 import { ResultsBar } from '@/components/explore/ResultsBar'
-import { DEFAULT_VERIFICATION_LEVELS } from '@/db/enums'
+import { DEFAULT_EXPLORE_LEVELS } from '@/db/enums'
 import {
   PAGE_SIZE,
   SORTS,
@@ -102,8 +102,8 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
   // The empty panel's heading says what to change; the count above it already says there is nothing.
   const datesSet = !!(filters.from || filters.to)
   const othersSet = active.some((c) => c.key !== 'dates')
-  // With no filter set, the list holds V2 and V3 only: single-source (V1) records may still exist.
-  const tryInstead = datesSet ? (othersSet ? 'Try other dates or fewer filters' : 'Try other dates') : othersSet ? 'Try fewer filters' : 'No verified records yet'
+  // With no filter set, the list holds every published record, single-source (V1) reports included.
+  const tryInstead = datesSet ? (othersSet ? 'Try other dates or fewer filters' : 'Try other dates') : othersSet ? 'Try fewer filters' : 'No records yet'
 
   // Each link's full name starts with its visible words, so speech input can say what it sees.
   const downloads = [
@@ -212,7 +212,7 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
             </ResultsBar>
 
             <p className="print-only mt-3 text-xs">
-              <strong>Filters:</strong> {active.length ? active.map((c) => c.label).join(' · ') : 'none (all published records, V2 and V3)'}
+              <strong>Filters:</strong> {active.length ? active.map((c) => c.label).join(' · ') : 'none (all published records)'}
             </p>
             {/* The page's own header and footer replace the browser's, which would carry the address and date. */}
             <p className="print-only mt-1 text-xs text-muted">
@@ -408,8 +408,8 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
 
                 <Pagination page={result.page} pages={result.pages} hrefFor={(n) => explorePath(filters, { ...vs, page: n })} />
                 <p className="mt-8 max-w-[80ch] text-sm text-muted">
-                  {PAGE_SIZE} records per page, in a stable order, so a page number can be cited. Counts include V2 and V3 records unless V1 is
-                  selected. The CSV and the printable version include every matching record, not just this page.
+                  {PAGE_SIZE} records per page, in a stable order, so a page number can be cited. Counts include single-source (V1) reports, each
+                  labelled, unless V1 is switched off. The CSV and the printable version include every matching record, not just this page.
                 </p>
               </section>
             ) : null}
@@ -459,7 +459,7 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
             ) : null}
             {!includesV1 ? (
               <li>
-                <Link href={explorePath({ ...filters, v: ['V1', ...DEFAULT_VERIFICATION_LEVELS] }, base)} className="btn btn-secondary btn-sm">
+                <Link href={explorePath({ ...filters, v: [...DEFAULT_EXPLORE_LEVELS] }, base)} className="btn btn-secondary btn-sm">
                   Include single-source (V1) reports
                 </Link>
               </li>

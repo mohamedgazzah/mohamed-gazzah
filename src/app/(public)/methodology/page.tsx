@@ -383,8 +383,8 @@ export default function MethodologyPage() {
               from=2026-01-01
             </code>
             <p>
-              An address without a <code>v</code> parameter means verification levels V2 and V3; without <code>sort</code>, newest first. These
-              defaults will not change, so a cited address keeps its meaning. Lists are paginated in a stable order rather than scrolled endlessly,
+              An address without a <code>v</code> parameter means verification levels V1, V2 and V3 (since 22 December 2026, before any record
+              was published); without <code>sort</code>, newest first. These defaults will not change again, so a cited address keeps its meaning. Lists are paginated in a stable order rather than scrolled endlessly,
               so page numbers can be cited too.
             </p>
             <p>Record ids such as <code>US-2026-0412</code> are permanent. If a record’s title changes, its old address redirects to the new one.</p>

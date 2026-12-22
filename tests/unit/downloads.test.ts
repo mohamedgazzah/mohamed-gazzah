@@ -6,7 +6,7 @@ const scope = (qs: string) => downloadScope(parseFilters(new URLSearchParams(qs)
 
 describe('download file names', () => {
   it('say which records a file holds, in the words the Data page labels use', () => {
-    expect(scope('')).toBe('verified')
+    expect(scope('')).toBe('all')
     expect(scope('v=2,3')).toBe('verified')
     expect(scope('v=1,2,3')).toBe('all')
   })

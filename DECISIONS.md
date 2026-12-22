@@ -428,6 +428,12 @@ and components stand.
       second editor approves, which replaces the labelled snapshot; unpublishing and excluding work
       as for any record. An "approve as is" shortcut was left out: it would let one person confirm
       machine-written text alone, where every other reviewed record has two people behind it.
+85. **Single-source reports show by default** (owner's choice, December 22, 2026, so the record
+    is not empty while editors verify): lists, the map, charts and exports include V1 by default,
+    each record labelled, and visitors can switch V1 off. The home page's headline numbers stay
+    verified-only (V2 and V3) and say so. A URL without `v` now means V1, V2 and V3; the change
+    was made before any record was published, so no cited address changed meaning
+    (`DEFAULT_EXPLORE_LEVELS` in `src/db/enums.ts`).
 
 ## Open questions (**Ask**)
 
