@@ -542,6 +542,13 @@ export const reviews = recordSchema.table(
     chkVictimPrivacy: boolean('chk_victim_privacy').notNull().default(false),
     chkLocationPrecision: boolean('chk_location_precision').notNull().default(false),
     chkTaxonomyCorrect: boolean('chk_taxonomy_correct').notNull().default(false),
+    /**
+     * Set by trigger, never by the app: the only editor gave this review with no
+     * second person behind it (they wrote or edited the revision, or it came from
+     * the news scan and no other person edited it). Possible only while the
+     * project has one editor (one-editor mode, drizzle/0007_single_editor_rules.sql).
+     */
+    singleEditorReview: boolean('single_editor_review').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -642,7 +649,11 @@ export const publishedIncidents = recordSchema.table(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
-    /** The second editor's approval. Empty only on an auto-published snapshot (see the checks below). */
+    /**
+     * The approval it was published on: a second editor's, or in one-editor mode
+     * the only editor's own (single_editor_review). Empty only on an
+     * auto-published snapshot (see the checks below).
+     */
     approvedReviewId: uuid('approved_review_id').references(() => reviews.id),
     publishedBy: uuid('published_by')
       .notNull()
@@ -653,6 +664,13 @@ export const publishedIncidents = recordSchema.table(
      * not yet reviewed by an editor." until a reviewed version replaces it.
      */
     autoPublished: boolean('auto_published').notNull().default(false),
+    /**
+     * Approved and published by one editor alone, while the project had one
+     * editor (one-editor mode). Copied from the approving review by
+     * record.publish_incident(); the publish trigger checks it. Public, and
+     * shown as "Reviewed and published by one editor."
+     */
+    singleEditorReview: boolean('single_editor_review').notNull().default(false),
     searchText: text('search_text').notNull(),
     searchDocument: tsvector('search_document').generatedAlwaysAs(
       sql`to_tsvector('english'::regconfig, search_text)`,
@@ -664,10 +682,12 @@ export const publishedIncidents = recordSchema.table(
   (t) => [
     check('published_not_v0', sql`${t.verificationLevel} <> 'V0'`),
     check('published_has_sources', sql`${t.sourceCount} >= 1`),
-    // Every snapshot carries a second editor's approval, except one the news scan published by itself…
+    // Every snapshot carries an editor's approval, except one the news scan published by itself…
     check('published_review_or_auto', sql`(${t.approvedReviewId} IS NULL) = ${t.autoPublished}`),
     // …which is always a single-source report, outside the verified (V2, V3) counts.
     check('published_auto_single_source', sql`NOT ${t.autoPublished} OR ${t.verificationLevel} = 'V1'`),
+    // A record reviewed by one editor still has that editor's approval: it is never one the news scan published.
+    check('published_single_editor_reviewed', sql`NOT ${t.singleEditorReview} OR ${t.approvedReviewId} IS NOT NULL`),
     index('published_date_idx').on(t.dateStart, t.id),
     index('published_state_idx').on(t.stateCode),
     index('published_search_idx').using('gin', t.searchDocument),
@@ -799,6 +819,7 @@ export const publicIncidents = recordPublicSchema
     publishedAt: timestamp('published_at', { withTimezone: true, mode: 'string' }).notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
     autoPublished: boolean('auto_published').notNull(),
+    singleEditorReview: boolean('single_editor_review').notNull(),
     searchText: text('search_text').notNull(),
     searchDocument: tsvector('search_document').notNull(),
   })
@@ -998,7 +1019,13 @@ export const PUBLIC_FIELD_DOCS: Record<keyof PublicIncident, FieldDoc> = {
   autoPublished: {
     type: 'boolean',
     description:
-      'True when this version was published automatically by the news scan from one news report, before any editor reviewed it. Such a record is labelled “From news reports; not yet reviewed by an editor.”, is always V1, cites only that report and names no one. False for every record published after two-person review, including a former auto-published record once its reviewed version is published. See /methodology#news-records.',
+      'True when this version was published automatically by the news scan from one news report, before any editor reviewed it. Such a record is labelled “From news reports; not yet reviewed by an editor.”, is always V1, cites only that report and names no one. False for every record published after review by an editor (see `single_editor_review`), including a former auto-published record once its reviewed version is published. See /methodology#news-records.',
+    exported: true,
+  },
+  singleEditorReview: {
+    type: 'boolean',
+    description:
+      'True when one editor alone approved and published this version, while the project had a single editor (one-editor mode): they wrote or edited it, or it came from the news scan and no other person edited it. Such a record says “Reviewed and published by one editor.” False for every other record, including those the news scan published by itself (`auto_published`); with two or more editors, no record is published this way. See /methodology#process.',
     exported: true,
   },
   searchText: { type: 'text', description: 'Internal: text indexed for search.', exported: false },

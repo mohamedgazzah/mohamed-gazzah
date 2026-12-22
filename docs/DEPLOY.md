@@ -191,6 +191,14 @@ account exists; you can then delete `ADMIN_SETUP_TOKEN` from Vercel. Add the oth
 From a terminal instead: `npm run admin:create -- --email you@example.org --name "Your Name"`
 with `DATABASE_URL` and `DATABASE_CA_CERT` set prints a one-time temporary password.
 
+**While yours is the only account that can review** (no other active editor, senior editor or
+admin), you can approve and publish your own records: one-editor mode (DECISIONS.md, item 86).
+Each record published that way says "Reviewed and published by one editor." on its page and is
+marked `single_editor_review` in the data; **Users** shows whether the mode is on. Adding a second
+editor, senior editor or admin ends it at once, with nothing to switch: from then on every record
+needs a second editor's approval again, and an approval you gave your own work before then no
+longer publishes it (withdraw the record from review and submit it again for the second editor).
+
 ## 8. Scheduled jobs and backups (GitHub)
 
 The repository is public, so GitHub Actions costs nothing. Vercel's cron already runs the
@@ -268,8 +276,9 @@ after each save.
       reviewed by an editor."**, the downloads mark it `auto_published`, and its page is kept out
       of search engines. Editors find these records under **Records → Published from
       news, not reviewed** (also a tile on the dashboard). To confirm one, check it against the
-      article, fix what needs fixing (at least the map position), save and submit it; once a
-      second editor approves it and it is published, the label goes away. A senior editor can
+      article, fix what needs fixing (at least the map position), save and submit it; once it is
+      approved (by a second editor, or by you while you are the only editor, step 7) and
+      published, the label goes away. A senior editor can
       unpublish it at once, then exclude it, like any record. Turning the setting off stops new
       publications; records already published keep their label until reviewed.
    5. After the first morning, open **Admin → Leads → Morning news scan**: what it found, the
@@ -289,7 +298,8 @@ checklist below is done, set `SITE_INDEXING=on` in Vercel and redeploy.
 - [ ] About page and privacy policy completed and reviewed by counsel (and the IRB, if a
       university hosts the project).
 - [ ] A media lawyer has reviewed the editorial standards and 10 sample records.
-- [ ] 50 seed records drafted, reviewed by a second editor and published.
+- [ ] 50 seed records drafted, reviewed and published: approved by a second editor, or, while
+      there is only one editor, by that editor and marked "Reviewed and published by one editor."
 - [ ] Every editor has two-factor authentication (Users shows "on").
 - [ ] A backup has been restored into a scratch project once.
 - [ ] Turnstile, the scheduled jobs and the Cloudflare rules are in place.
