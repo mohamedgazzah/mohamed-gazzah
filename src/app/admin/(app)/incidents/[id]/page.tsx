@@ -41,7 +41,7 @@ const DONE: Record<string, string> = {
 const COMBINE_DONE: Record<string, (other: string) => string> = {
   combined: (other) => `Combined. ${other} now leads to this record, and the combined record is public.`,
   combine_submitted: (other) =>
-    `The combined record is saved and waiting for a second editor’s review. Once it is published, approve the combination again to retire ${other}.`,
+    `The combined record is saved and waiting for a second editor’s review. Once they approve it, approve the combination again to publish it and retire ${other}.`,
   not_same: (other) => `Noted: ${other} is not the same incident. The pair will not be proposed again.`,
 }
 
@@ -180,7 +180,14 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
                   <span className="min-w-0">
                     <Link href={`/admin/incidents/${d.id}`}>{d.id}</Link> — {d.title}
                     <span className="block text-sm text-muted">
-                      {placeLine(d)} · {pairWhy({ days: d.days, sameCity: d.sameCity, cityMissing: d.cityMissing ? (d.city ? inc.id : d.id) : null, textScore: d.textScore, km: d.km })}
+                      {placeLine(d)} · {pairWhy({
+                        days: d.days,
+                        sameState: d.stateFips === inc.stateFips,
+                        sameCity: d.sameCity,
+                        cityMissing: d.cityMissing ? (d.city ? inc.id : d.id) : null,
+                        textScore: d.textScore,
+                        km: d.km,
+                      })}
                     </span>
                   </span>
                   {pair ? (

@@ -11,7 +11,7 @@
  * with a reason.
  */
 import 'server-only'
-import { and, count, desc, eq, exists, inArray, ne, or, sql } from 'drizzle-orm'
+import { and, count, desc, eq, exists, inArray, isNull, ne, or, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/admin'
 import { NEWS_SCAN_ACTOR_ID, incidents, leads, newsCandidates, publishedIncidents, sources, submissionFiles, submissionPrivate, submissions } from '@/db/schema'
 import { INCIDENT_TYPES, REVIEW_CHECKLIST, type IncidentType, type LeadSource, type LeadStatus } from '@/db/enums'
@@ -255,7 +255,8 @@ async function recordMatches(a: StoredAssessment, article: LeadArticle, today: s
     })
     .from(incidents)
     .leftJoin(publishedIncidents, eq(publishedIncidents.id, incidents.id))
-    .where(and(ne(incidents.workflowStatus, 'excluded'), or(...conds)))
+    // A record combined into another is never a match: the record it was combined into cites all it did (DECISIONS.md, item 99).
+    .where(and(ne(incidents.workflowStatus, 'excluded'), isNull(incidents.combinedInto), or(...conds)))
     .orderBy(desc(similarity), desc(incidents.dateStart))
     .limit(10)
   if (!rows.length) return []

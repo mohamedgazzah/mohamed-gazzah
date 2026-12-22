@@ -159,7 +159,8 @@ changed. The audit log, reviews, change log and publications are append-only.
   validation, sources with link auto-fill, legal events, statements, cases,
   live preview of the public page, summary checks and a side-by-side
   duplicate finder; review queue with the checklist; publish, unpublish,
-  exclude; leads inbox where each article the morning scan read is put to the
+  exclude; combining two published records of one incident in one vote, the
+  other's address redirecting to the one kept (DECISIONS.md, item 99); leads inbox where each article the morning scan read is put to the
   editor as the complete record built from it (or the record it adds to), to
   approve or reject, with leads the scan closed by itself listed apart;
   the scan log (every article read, including skipped ones, with tokens and
@@ -193,7 +194,7 @@ Phase 2 and 3 items from the specification, not built yet:
 - Trends and State pages, Cases page.
 - Public API v1 (`/api/v1/incidents`, `/cases`, `/stats`) with OpenAPI docs and API keys.
 - The FBI/CAIR context figures (needs the first annual reconciliation).
-- Docket monitors feeding the Leads inbox; record merge.
+- Docket monitors feeding the Leads inbox.
 - Arabic and Spanish translations; partner logins; embeddable charts.
 - Sentry error tracking (optional; not added to avoid a new third-party service without approval).
 

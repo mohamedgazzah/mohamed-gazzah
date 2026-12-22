@@ -75,12 +75,12 @@ describe('the record page', () => {
 })
 
 describe('downloads and the data dictionary', () => {
-  it('document single_editor_review as a column every download carries, before the official finding added after it', () => {
-    expect(EXPORT_FIELDS.at(-3)?.column).toBe('single_editor_review')
+  it('document single_editor_review as a column every download carries, before the official finding and combined_ids added after it', () => {
+    expect(EXPORT_FIELDS.at(-4)?.column).toBe('single_editor_review')
     expect(PUBLIC_FIELD_DOCS.singleEditorReview).toMatchObject({ type: 'boolean', exported: true })
     expect(PUBLIC_FIELD_DOCS.singleEditorReview.description).toContain(SINGLE_EDITOR_LABEL)
     expect(dictionaryMarkdown()).toContain('| `single_editor_review` | boolean |')
-    expect(columnsSheet(EXPORT_FIELDS).rows.at(-3)?.[0]).toBe('single_editor_review')
+    expect(columnsSheet(EXPORT_FIELDS).rows.at(-4)?.[0]).toBe('single_editor_review')
   })
 
   it('write it like any other column', () => {

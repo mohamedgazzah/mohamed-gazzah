@@ -11,6 +11,9 @@ import { can } from '@/server/admin/permissions'
 import { requireUser } from '@/server/admin/session'
 import { addLeadAction } from '../../_actions/manage'
 
+/** Possible duplicate pairs listed at the top of the inbox, the most recent first. */
+const PAIRS_SHOWN = 20
+
 export const metadata = { title: 'Leads' }
 
 /** What a vote on a lead did (approveLeadAction, rejectLeadAction). */
@@ -40,7 +43,12 @@ export default async function LeadsPage(props: PageProps<'/admin/leads'>) {
   const filter: LeadFilter =
     typeof sp.status === 'string' && (LEAD_STATUSES as readonly string[]).includes(sp.status) ? (sp.status as LeadStatus) : sp.status === 'all' ? 'all' : sp.status === 'auto_closed' ? 'auto_closed' : 'new'
   // Published records that may be one incident, for those who may combine them (senior editors; in one-editor mode, the only editor).
-  const [rows, autoClosed, pairs] = await Promise.all([listLeads(filter), autoClosedCount(), can.publish(me.role) ? openDuplicatePairs() : []])
+  // One more pair than is shown, to say when there are more (each one combined or set aside makes room for the next).
+  const [rows, autoClosed, pairs] = await Promise.all([
+    listLeads(filter),
+    autoClosedCount(),
+    can.publish(me.role) ? openDuplicatePairs({ limit: PAIRS_SHOWN + 1 }) : [],
+  ])
   const record = typeof sp.record === 'string' && isRecordId(sp.record) ? sp.record : null
   const done = outcome(sp.done, record)
   const tabs: { value: LeadFilter; label: string }[] = [
@@ -72,14 +80,15 @@ export default async function LeadsPage(props: PageProps<'/admin/leads'>) {
       {pairs.length ? (
         <section aria-labelledby="pairs-h" className="card mt-4 p-4">
           <h2 id="pairs-h" className="text-lg">
-            Possible duplicates: {plural(pairs.length, 'pair')} of published records
+            Possible duplicates: {pairs.length > PAIRS_SHOWN ? `the ${PAIRS_SHOWN} most recent of more than ${PAIRS_SHOWN} pairs` : plural(pairs.length, 'pair')} of
+            published records
           </h2>
           <p className="hint mt-1">
             Two published records that may describe the same incident. Open a pair to read both records and the combined one, then approve it, or say they are
             not the same incident.
           </p>
           <ul className="mt-2 space-y-3 text-base">
-            {pairs.map((p) => (
+            {pairs.slice(0, PAIRS_SHOWN).map((p) => (
               <li key={`${p.keep.id}-${p.retire.id}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule pt-3">
                 <span className="min-w-0">
                   {[p.keep, p.retire].map((r) => (

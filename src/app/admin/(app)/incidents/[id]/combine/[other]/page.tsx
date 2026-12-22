@@ -235,11 +235,11 @@ function Vote({ view }: { view: CombineView }) {
       ? `The combined record is saved (${status}). Approve publishes it and retires ${retire.id}. You are the only editor, so your vote is its review (one-editor mode).`
       : state.status === 'approved'
         ? `The combined record is saved and approved. Approve publishes it and retires ${retire.id}.`
-        : `The combined record is saved (${status}). A second editor must approve it in the review queue before it is published; then approve here again to retire ${retire.id}.`
+        : `The combined record is saved (${status}). A second editor must approve it in the review queue; then approve here again to publish it and retire ${retire.id}.`
   } else {
     approveText = oneEditor
       ? `Approve saves the combined record as ${keep.id}’s next revision, publishes it with the note “Combined with ${retire.id}, which described the same incident.”, and retires ${retire.id}: it is unpublished, and its address leads to ${keep.id}. You are the only editor, so your vote is its review (one-editor mode).`
-      : `Approve saves the combined record as ${keep.id}’s next revision and sends it to the review queue. Once a second editor approves it and it is published, approve here again to retire ${retire.id}.`
+      : `Approve saves the combined record as ${keep.id}’s next revision and sends it to the review queue. Once a second editor approves it there, approve here again to publish it and retire ${retire.id}.`
   }
   const canApprove = state.kind === 'ready' || state.kind === 'proposal' || (state.kind === 'in_progress' && (oneEditor || state.status === 'approved'))
 

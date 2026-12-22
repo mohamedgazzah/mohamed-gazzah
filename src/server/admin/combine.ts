@@ -271,6 +271,7 @@ export async function chooseCombinedText(keep: CombineSideView, retire: CombineS
 // ---------------------------------------------------------------------------
 
 export type PairMatch = {
+  sameState: boolean
   days: number
   sameCity: boolean
   cityMissing: string | null
@@ -303,6 +304,7 @@ async function pairMatch(keep: CombineSideView, retire: CombineSideView): Promis
   const res = await adminDb().execute<{ score: number }>(sql`select similarity(${`${k.title} ${k.summary}`}, ${`${r.title} ${r.summary}`}) as score`)
   const days = Math.abs(Math.round((Date.parse(k.dateStart) - Date.parse(r.dateStart)) / 86_400_000))
   return {
+    sameState: k.stateFips === r.stateFips,
     days,
     sameCity: !!k.city && !!r.city && k.city.toLowerCase() === r.city.toLowerCase() && k.stateFips === r.stateFips,
     cityMissing: !k.city && r.city ? keep.id : k.city && !r.city ? retire.id : null,
@@ -761,13 +763,13 @@ export async function orientPairs(id: string, others: string[]): Promise<Map<str
 export const STAGE_LABEL: Record<DuplicatePair['stage'], string> = { proposal: 'Combine', in_progress: 'Continue combining', ready: 'Finish combining' }
 
 /** Why a pair looks like one incident, in a line. */
-export function pairWhy(p: { days: number; sameCity: boolean; cityMissing: string | null; textScore: number; km?: number | null }): string {
+export function pairWhy(p: { days: number; sameCity: boolean; cityMissing: string | null; textScore: number; km?: number | null; sameState?: boolean }): string {
   const parts = [p.days === 0 ? 'the same day' : `${p.days} ${p.days === 1 ? 'day' : 'days'} apart`]
   if (p.sameCity) parts.push('the same city')
   else if (p.cityMissing) parts.push(`${p.cityMissing} gives no city`)
   else if (p.km !== null && p.km !== undefined) parts.push(`${p.km} km apart`)
   if (p.textScore >= 0.1) parts.push(`similar text (${Math.round(p.textScore * 100)}%)`)
-  return `Same state, ${parts.join(', ')}.`
+  return `${p.sameState === false ? 'Different states' : 'Same state'}, ${parts.join(', ')}.`
 }
 
 /** The records combined into this one, with the date, for the record's admin page. */
