@@ -36,6 +36,7 @@ const MESSAGES: Record<string, string> = {
   append_only: 'This history cannot be changed or deleted.',
   incident_not_found: 'Record not found.',
   cannot_submit_from_draft: 'This record cannot be submitted from its current status.',
+  news_scan_account_is_fixed: 'The news scan’s account cannot be changed or removed.',
 }
 
 export const BLOCKER_MESSAGES: Record<string, string> = {

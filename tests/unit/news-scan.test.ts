@@ -179,9 +179,14 @@ const ASSESSMENT = NewsAssessmentSchema.parse({
   incident_types: ['VAND'],
   target_type: 'mosque_islamic_center',
   bias_indicators: ['slur'],
+  severity: 2,
   legal_status: 'under_investigation',
+  legal_status_date: '2026-10-26',
   hate_crime_charged: 'unknown',
   summary: 'A mosque in Testville was spray-painted with an anti-Muslim slur.',
+  person_names: [],
+  public_title: 'Mosque in Testville, Michigan, spray-painted with an anti-Muslim slur',
+  public_summary: ['A mosque in Testville was spray-painted overnight with an anti-Muslim slur, police said.', 'Police said they are investigating.'],
 })
 
 function fakeClient(reply: (params: Record<string, unknown>) => unknown): ScanClient & { calls: Record<string, unknown>[] } {

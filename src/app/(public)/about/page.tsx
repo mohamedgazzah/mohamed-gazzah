@@ -204,8 +204,8 @@ export default function AboutPage() {
               <dt>Who sees it</dt>
               <dd>
                 Only the project’s editors, after signing in with two-factor authentication. Nothing you send is published automatically. A
-                record is published only after editors verify it against public sources, and it never includes your name, contact details or
-                exact address.
+                record made from what you send is published only after editors verify it against public sources, and it never includes your
+                name, contact details or exact address.
               </dd>
             </div>
             <div>

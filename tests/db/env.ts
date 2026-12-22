@@ -7,4 +7,7 @@ process.env.PUBLIC_DATABASE_URL = testUrls.public
 process.env.APP_ENV = 'test'
 process.env.STORAGE_DRIVER = 'local'
 process.env.STORAGE_LOCAL_DIR = '.data/test-uploads'
+// Publishing from news reports is off unless a test turns it on (tests/db/news-autopublish.test.ts), whatever .env says.
+delete process.env.NEWS_AUTOPUBLISH
+delete process.env.NEWS_AUTOPUBLISH_MAX_PER_DAY
 Object.assign(process.env, TEST_KEYS)

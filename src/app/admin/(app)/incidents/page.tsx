@@ -16,7 +16,8 @@ export default async function RecordsPage(props: PageProps<'/admin/incidents'>) 
   const sp = await props.searchParams
   const status = typeof sp.status === 'string' && (WORKFLOW_STATUSES as readonly string[]).includes(sp.status) ? (sp.status as WorkflowStatus) : undefined
   const q = typeof sp.q === 'string' ? sp.q.slice(0, 100) : undefined
-  let rows = await listIncidents({ status, q, mine: sp.mine ? me.id : undefined })
+  const auto = sp.auto === '1'
+  let rows = await listIncidents({ status, q, mine: sp.mine ? me.id : undefined, auto })
   if (sp.due) {
     const due = new Set(
       (await adminDb().select({ id: incidents.id }).from(incidents).where(and(isNotNull(incidents.nextReviewDue), lte(incidents.nextReviewDue, todayIso())))).map((r) => r.id),
@@ -55,6 +56,10 @@ export default async function RecordsPage(props: PageProps<'/admin/incidents'>) 
             ))}
           </select>
         </div>
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" name="auto" value="1" defaultChecked={auto} />
+          Published from news, not reviewed
+        </label>
         <button type="submit" className="btn btn-secondary">
           Filter
         </button>
@@ -90,7 +95,7 @@ export default async function RecordsPage(props: PageProps<'/admin/incidents'>) 
                 <td className="whitespace-nowrap tabular">{formatDate(r.dateStart)}</td>
                 <td className="whitespace-nowrap">{formatPlace(r.city, stateByFips(r.stateFips)?.code)}</td>
                 <td>
-                  <StatusPill status={r.workflowStatus} live={r.liveRevision} />
+                  <StatusPill status={r.workflowStatus} live={r.liveRevision} auto={r.autoPublished} />
                 </td>
                 <td className="num">{r.revision}</td>
                 <td>{r.author}</td>

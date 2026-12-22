@@ -25,14 +25,14 @@ describe('URL filters', () => {
   })
 
   it('writes one canonical form: fixed key order, taxonomy order, defaults omitted', () => {
-    const a = serializeFilters(parse('v=3,2&type=VAND&type=THRT&from=2026-01-01&state=mi'))
+    const a = serializeFilters(parse('v=3,2,1&type=VAND&type=THRT&from=2026-01-01&state=mi'))
     const b = serializeFilters(parse('state=MI&from=2026-01-01&type=THRT,VAND'))
     expect(a).toBe('from=2026-01-01&state=MI&type=THRT,VAND')
     expect(b).toBe(a)
   })
 
   it('round-trips every filter', () => {
-    const qs = 'q=mosque%20fire&from=2025-01-01&to=2026-06-30&state=CA,MI&city=Dearborn&type=ARSN&target=mosque_islamic_center&sev=4,5&v=1,2,3&status=charged,in_court&perp=individual&src=police&hc=yes'
+    const qs = 'q=mosque%20fire&from=2025-01-01&to=2026-06-30&state=CA,MI&city=Dearborn&type=ARSN&target=mosque_islamic_center&sev=4,5&v=2,3&status=charged,in_court&perp=individual&src=police&hc=yes'
     const f = parse(qs)
     expect(serializeFilters(f)).toBe(qs)
     expect(parse(serializeFilters(f))).toEqual(f)

@@ -10,10 +10,10 @@
  * the canonical form, so one view has exactly one URL.
  *
  * Stability contract (documented on /methodology): a URL without `v` means
- * verification levels V2 and V3, and without `sort` means newest first.
+ * verification levels V1, V2 and V3, and without `sort` means newest first.
  */
 import {
-  DEFAULT_VERIFICATION_LEVELS,
+  DEFAULT_EXPLORE_LEVELS,
   INCIDENT_TYPES,
   INCIDENT_TYPE_META,
   LEGAL_STATUSES,
@@ -84,7 +84,7 @@ export const EMPTY_FILTERS: Filters = {
   type: [],
   target: [],
   severity: [],
-  v: [...DEFAULT_VERIFICATION_LEVELS],
+  v: [...DEFAULT_EXPLORE_LEVELS],
   status: [],
   perp: [],
   source: [],
@@ -141,7 +141,7 @@ export function parseFilters(params: RawParams): Filters {
   const vRaw = getAll(params, 'v')
   const v = vRaw.length
     ? pick(vRaw, PUBLIC_VERIFICATION_LEVELS, (x) => (x.toUpperCase().startsWith('V') ? x.toUpperCase() : `V${x}`))
-    : [...DEFAULT_VERIFICATION_LEVELS]
+    : [...DEFAULT_EXPLORE_LEVELS]
 
   const city = cleanText(getRaw(params, 'city'), 100)
 
@@ -154,7 +154,7 @@ export function parseFilters(params: RawParams): Filters {
     type: pick(getAll(params, 'type'), INCIDENT_TYPES, (x) => x.toUpperCase()),
     target: pick(getAll(params, 'target'), TARGET_TYPES),
     severity: pick(getAll(params, 'sev'), SEVERITIES),
-    v: v.length ? v : [...DEFAULT_VERIFICATION_LEVELS],
+    v: v.length ? v : [...DEFAULT_EXPLORE_LEVELS],
     status: pick(getAll(params, 'status'), LEGAL_STATUSES),
     perp: pick(getAll(params, 'perp'), PERPETRATOR_TYPES),
     source: pick(getAll(params, 'src'), SOURCE_TYPES),
@@ -171,7 +171,7 @@ export function parseViewState(params: RawParams): ViewState {
 }
 
 function isDefaultV(v: readonly string[]): boolean {
-  return v.length === DEFAULT_VERIFICATION_LEVELS.length && DEFAULT_VERIFICATION_LEVELS.every((x) => v.includes(x))
+  return v.length === DEFAULT_EXPLORE_LEVELS.length && DEFAULT_EXPLORE_LEVELS.every((x) => v.includes(x))
 }
 
 /** Canonical query string (no leading "?"). Empty string when nothing is set. */
@@ -248,7 +248,7 @@ export function chips(f: Filters, view: Partial<ViewState> = {}, today?: string)
       list.push({
         key: `v-${v}`,
         label: VERIFICATION_META[v].label,
-        removeHref: without({ v: f.v.length > 1 ? f.v.filter((x) => x !== v) : [...DEFAULT_VERIFICATION_LEVELS] }),
+        removeHref: without({ v: f.v.length > 1 ? f.v.filter((x) => x !== v) : [...DEFAULT_EXPLORE_LEVELS] }),
       })
   }
   for (const s of f.status)

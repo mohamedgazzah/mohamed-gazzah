@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { ActionForm } from '@/components/admin/ActionForm'
 import { RecordEditor } from '@/components/admin/RecordEditor'
 import { StatusPill } from '@/components/admin/StatusPill'
+import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { formatTimestamp } from '@/lib/format'
 import { incidentPath } from '@/lib/slug'
 import { caseOptions } from '@/server/admin/cases'
@@ -52,7 +53,7 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
       <h1 className="mt-1 text-2xl">{inc.title}</h1>
       <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
         <span className="tabular">{inc.id}</span>
-        <StatusPill status={status} live={ctx.live?.revision} />
+        <StatusPill status={status} live={ctx.live?.revision} auto={ctx.live?.autoPublished} />
         <span>Working revision {inc.revision}</span>
         <span>Author: {ctx.authorName}</span>
         <span>Edited this revision: {ctx.editorsOfRevision.map((e) => e.name).join(', ') || '—'}</span>
@@ -82,6 +83,13 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
         <h2 id="wf-h" className="text-xl">
           Workflow
         </h2>
+        {ctx.live?.autoPublished ? (
+          <p className="text-base">
+            <strong>Published automatically by the news scan</strong> from one news article, with no editor’s review. The public page says{' '}
+            <q>{AUTO_PUBLISHED_LABEL}</q> To confirm it, check every fact against the article, fix what needs fixing (at least the map position),
+            save and submit it: once a second editor approves it and it is published, the label goes away. If it should not be public, unpublish it.
+          </p>
+        ) : null}
         {ctx.live && !liveIsCurrent ? (
           <p className="text-base">
             The public page shows revision {ctx.live.revision}. Changes in revision {inc.revision} are not public until reviewed and published.

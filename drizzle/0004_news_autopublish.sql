@@ -1,0 +1,4 @@
+ALTER TABLE "record"."published_incidents" ALTER COLUMN "approved_review_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "record"."published_incidents" ADD COLUMN "auto_published" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "record"."published_incidents" ADD CONSTRAINT "published_review_or_auto" CHECK (("record"."published_incidents"."approved_review_id" IS NULL) = "record"."published_incidents"."auto_published");--> statement-breakpoint
+ALTER TABLE "record"."published_incidents" ADD CONSTRAINT "published_auto_single_source" CHECK (NOT "record"."published_incidents"."auto_published" OR "record"."published_incidents"."verification_level" = 'V1');

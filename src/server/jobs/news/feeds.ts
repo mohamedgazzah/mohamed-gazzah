@@ -132,15 +132,22 @@ async function getArticle(fetchImpl: typeof fetch, url: string): Promise<string>
   throw new Error('Too many redirects')
 }
 
-/** The article's text for the model, or the feed's snippet when the page cannot be read. */
-export async function readArticle(fetchImpl: typeof fetch, item: { url: string; snippet: string | null }): Promise<string> {
+/**
+ * The article's text for the model, or the feed's snippet when the page cannot
+ * be read. `fromPage` says which: a record is never published from a snippet.
+ */
+export async function readArticleText(fetchImpl: typeof fetch, item: { url: string; snippet: string | null }): Promise<{ text: string; fromPage: boolean }> {
   if (!isGoogleNewsLink(item.url)) {
     try {
       const text = articleText(await getArticle(fetchImpl, item.url))
-      if (text.length > 200) return text
+      if (text.length > 200) return { text, fromPage: true }
     } catch {
       // Fall through to the snippet: paywalls and blocks are common.
     }
   }
-  return item.snippet ?? ''
+  return { text: item.snippet ?? '', fromPage: false }
+}
+
+export async function readArticle(fetchImpl: typeof fetch, item: { url: string; snippet: string | null }): Promise<string> {
+  return (await readArticleText(fetchImpl, item)).text
 }
