@@ -373,11 +373,16 @@ describe('the record built from everything the reading holds', () => {
     // Authorities say it was a hate crime: the "official finding" indicator, in the order the record lists them.
     expect(d.biasIndicators).toEqual(['slur', 'official_finding'])
     // The charge's date comes from its dated step, not the article's date; the undated step is left out, and said.
+    // The finding, which the article does not date, is dated the day it was published, and that is said (item 97).
     expect(d.legalEvents.map((e) => [e.eventType, e.date, e.sourceId])).toEqual([
       ['arrested', '2026-10-25', sid],
       ['charged', '2026-10-26', sid],
+      ['finding_hate_crime', '2026-10-26', sid],
     ])
     expect(built.filled).not.toContain(expect.stringContaining('Date of the legal step'))
+    expect(built.filled).toContain(
+      'Date of the official finding (hate crime): Oct 26, 2026, the day the article was published; the article does not say when authorities said it.',
+    )
     expect(built.empty).toContain('The article’s legal step, “Arraignment”, is not added: the article does not say when it happened.')
     // An official's statement and an organization's are kept; a private person's is not.
     expect(d.statements.map((s) => [s.speaker, s.statementType, s.quote ?? s.paraphrase, s.sourceId])).toEqual([
@@ -418,10 +423,14 @@ describe('the record built from everything the reading holds', () => {
     )
   })
 
-  it('keeps what authorities say about a motive in the notes when it is not a finding of bias', () => {
+  it('records what authorities say about a motive as a dated official finding, without the "official finding" indicator when it is not a finding of bias', () => {
     const built = build(rich({ official_finding: 'not_hate_crime', bias_indicators: ['slur', 'official_finding'] }))
-    expect(built.draft!.biasIndicators).toEqual(['slur'])
-    expect(built.draft!.editorNotes).toContain('What authorities say about a motive, as the article reports: Authorities say it was not a hate crime.')
+    const d = built.draft!
+    expect(d.biasIndicators).toEqual(['slur'])
+    expect(d.legalEvents.filter((e) => e.eventType.startsWith('finding_')).map((e) => [e.eventType, e.date, e.sourceId])).toEqual([
+      ['finding_not_hate_crime', '2026-10-26', d.sources[0]!.id],
+    ])
+    expect(d.editorNotes).not.toContain('What authorities say about a motive')
   })
 
   it('files a release or a post as what it is, with the byline and the news agency of a wire story', () => {
@@ -468,7 +477,10 @@ describe('the article added to a record, counted as the scan counts outlets', ()
     const att = attachToRecord(r, { reading: rich({ relevance: 'case_update', legal_status_date: '2026-10-26' }), model: 'm', article: ARTICLE, leadId: 'l', today: TODAY, newId: ids() })
     const d = att.draft
     const sid = d.sources[1]!.id
-    expect(d.legalEvents.slice(1).map((e) => [e.eventType, e.date, e.sourceId])).toEqual([['charged', '2026-10-26', sid]])
+    expect(d.legalEvents.slice(1).map((e) => [e.eventType, e.date, e.sourceId])).toEqual([
+      ['charged', '2026-10-26', sid],
+      ['finding_hate_crime', '2026-10-26', sid],
+    ])
     // The arrest is dated before the record's latest legal event (Oct 26): left out, and said.
     expect(att.skipped).toContain('The article’s legal step, “Arrest”, is not added: it is dated Oct 25, 2026, before the record’s latest legal event.')
     expect(d).toMatchObject({ legalStatus: 'charged', perpetratorNames: ['John Roe'], agenciesInvolved: ['Testville Police Department', 'FBI'], injuries: 2, deaths: 0, propertyDamage: 'yes' })
@@ -477,8 +489,10 @@ describe('the article added to a record, counted as the scan counts outlets', ()
     expect(att.changes).toEqual(
       expect.arrayContaining([
         'Legal status: Under investigation → Charged, Oct 26, 2026, citing the article.',
-        'Agencies: adds Testville Police Department and FBI.',
-        'Bias indicator: official finding, as the article reports that authorities say it was a hate crime.',
+        'Investigating agency: adds Testville Police Department and FBI.',
+        'Adds the official finding (hate crime), Oct 26, 2026 (the day the article was published; it does not say when authorities said it), citing the article.',
+        'Official bias finding: No statement → Hate crime.',
+        'Bias indicator: adds official finding, as authorities say it was a hate crime.',
         'Adds a statement: Chief Ann Smith (police chief), “We will not tolerate this.”.',
         expect.stringMatching(/^Fills in what the record leaves unstated, as the article reports: 0 deaths, property damage: yes/),
       ]),

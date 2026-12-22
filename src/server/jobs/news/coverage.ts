@@ -12,7 +12,11 @@
  *    which allows nothing but new sources, their markers and the level. With
  *    two or more independent news outlets among its sources it becomes V2
  *    (independently reported), still labelled "From news reports; not yet
- *    reviewed by an editor." (src/lib/news-sources.ts).
+ *    reviewed by an editor." (src/lib/news-sources.ts). When the only thing
+ *    new in a news report is an official finding, the finding is added too,
+ *    as a dated legal event citing it (findingUpdate() in ./autopublish.ts;
+ *    migration 0011, DECISIONS.md, item 97); anything else new is for an
+ *    editor, as before.
  *  - Any other record (one a person has reviewed or edited, or a draft): the
  *    scan never changes it. The article becomes an update lead for the
  *    editors, with the record named on the lead (matched_incident_id).
@@ -22,9 +26,22 @@
 import 'server-only'
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { randomUUID } from 'node:crypto'
 import { withActor, type AdminTx } from '@/db/admin'
-import { NEWS_SCAN_ACTOR_ID, incidentEdits, incidents, leads, newsCandidates, publications, publishedIncidents, reviews, sources } from '@/db/schema'
-import { INCIDENT_TYPE_META, METHODOLOGY_VERSION, TARGET_TYPE_META, type IncidentType, type TargetType } from '@/db/enums'
+import { NEWS_SCAN_ACTOR_ID, incidentEdits, incidents, leads, legalEvents, newsCandidates, publications, publishedIncidents, reviews, sources } from '@/db/schema'
+import {
+  INCIDENT_TYPE_META,
+  LEGAL_EVENT_META,
+  METHODOLOGY_VERSION,
+  OFFICIAL_FINDING_META,
+  TARGET_TYPE_META,
+  type BiasIndicator,
+  type IncidentType,
+  type LegalEventType,
+  type LegalStatus,
+  type TargetType,
+  type YesNoUnknown,
+} from '@/db/enums'
 import { autoUpdatedChangeNote } from '@/lib/auto-publish'
 import type { NewsUsage, StoredAssessment } from '@/lib/news-assessment'
 import { independentOutlets, levelFromNews } from '@/lib/news-sources'
@@ -33,7 +50,8 @@ import { splitSentences } from '@/lib/summary'
 import { audit } from '@/server/admin/audit'
 import { revalidateRecord } from '@/server/shared/revalidate'
 import { compareWithRecords, type ArticleInput, type CallLimits, type MatchResult, type ScanClient } from './assess'
-import { citeSentences, type newSource } from './autopublish'
+import { withOfficialFinding } from '@/lib/official-finding'
+import { citeSentences, findingUpdate, type newSource } from './autopublish'
 import { normalizeUrl } from './parse'
 
 type Candidate = typeof newsCandidates.$inferSelect
@@ -54,6 +72,11 @@ export type MatchTarget = {
   /** Live as the news scan published it, and never edited, reviewed or published by a person: the scan may add sources to it. */
   scanOwned: boolean
   sourceCount: number
+  /** What an official finding is checked against (findingUpdate()): the public version's when live, else the working copy's (no events). */
+  legalStatus: LegalStatus | null
+  hateCrimeCharged: YesNoUnknown
+  biasIndicators: BiasIndicator[]
+  events: { date: string; event_type: LegalEventType }[]
 }
 
 /** Each listed record (excluded ones aside), with what the scan may do with it. */
@@ -71,6 +94,9 @@ export async function loadMatchTargets(db: NodePgDatabase | AdminTx, ids: readon
       stateFips: incidents.stateFips,
       incidentTypes: incidents.incidentTypes,
       targetType: incidents.targetType,
+      legalStatus: incidents.legalStatus,
+      hateCrimeCharged: incidents.hateCrimeCharged,
+      biasIndicators: incidents.biasIndicators,
       workflowStatus: incidents.workflowStatus,
       createdBy: incidents.createdBy,
       live: {
@@ -83,6 +109,10 @@ export async function loadMatchTargets(db: NodePgDatabase | AdminTx, ids: readon
         stateFips: publishedIncidents.stateFips,
         incidentTypes: publishedIncidents.incidentTypes,
         targetType: publishedIncidents.targetType,
+        legalStatus: publishedIncidents.legalStatus,
+        hateCrimeCharged: publishedIncidents.hateCrimeCharged,
+        biasIndicators: publishedIncidents.biasIndicators,
+        legalEvents: publishedIncidents.legalEvents,
         autoPublished: publishedIncidents.autoPublished,
       },
       personEdits: sql<number>`(select count(*)::int from ${incidentEdits} e where e.incident_id = ${incidents.id} and e.actor_id <> ${NEWS_SCAN_ACTOR_ID})`,
@@ -115,6 +145,10 @@ export async function loadMatchTargets(db: NodePgDatabase | AdminTx, ids: readon
         Number(r.reviews) === 0 &&
         Number(r.otherPublications) === 0,
       sourceCount: Number(r.sourceCount),
+      legalStatus: pub ? pub.legalStatus : r.legalStatus,
+      hateCrimeCharged: pub?.hateCrimeCharged ?? r.hateCrimeCharged,
+      biasIndicators: pub?.biasIndicators ?? r.biasIndicators,
+      events: (pub?.legalEvents ?? []).map((e) => ({ date: e.date, event_type: e.event_type })),
     }
   })
 }
@@ -191,6 +225,11 @@ export async function attachToRecord(a: AttachArgs): Promise<Attached> {
       const url = normalizeUrl(source.url)
       if (existing.some((s) => normalizeUrl(s.url) === url)) return { ok: false, reason: 'the article is already one of its sources' }
 
+      // An official finding the article reports, when that is all it adds: checked again under the lock.
+      const found = findingUpdate(a.reading.assessment, fresh, { today: source.accessedDate, sourceType: source.sourceType })
+      if (found && !found.ok) return { ok: false, reason: found.reasons.join('; ') }
+      const findings = found?.ok ? found.update : null
+
       const n = existing.length + 1
       await tx.insert(sources).values({
         id: source.id,
@@ -206,20 +245,50 @@ export async function attachToRecord(a: AttachArgs): Promise<Attached> {
         claimAttribution: source.claimAttribution,
         createdBy: NEWS_SCAN_ACTOR_ID,
       })
+      if (findings) {
+        await tx.insert(legalEvents).values(
+          findings.steps.map((f) => ({
+            id: randomUUID(),
+            incidentId: inc.id,
+            date: f.date,
+            eventType: f.event_type,
+            description: LEGAL_EVENT_META[f.event_type].description,
+            sourceId: source.id,
+            caseId: null,
+            agency: f.agency,
+          })),
+        )
+      }
       const all = [...existing, { url: source.url, sourceType: source.sourceType, claimAttribution: source.claimAttribution }]
       // V2 once two or more independent news outlets report it; never back down from V2.
       const level = inc.verificationLevel === 'V2' ? 'V2' : levelFromNews(all)
       const summary = citeSentences(inc.summary, a.supportedSentences, n, n) ?? inc.summary
       const outlets = independentOutlets(all)
+      const findingWords = findings
+        ? ` It reports ${findings.steps.map((f) => `${LEGAL_EVENT_META[f.event_type].label.toLowerCase()} (${f.date}${f.agency ? `, ${f.agency}` : ''})`).join(' and ')}, added as ${findings.steps.length === 1 ? 'a dated legal event' : 'dated legal events'}.`
+        : ''
       const notes = [
         inc.editorNotes,
         `Source [${n}] added automatically by the news scan (${a.reading.model}) on ${source.accessedDate}: ${source.url}. ` +
-          `It reports the same incident (${a.reading.assessment.match?.reason ?? 'matched'}). Independent news outlets now: ${outlets}.`,
+          `It reports the same incident (${a.reading.assessment.match?.reason ?? 'matched'}). Independent news outlets now: ${outlets}.${findingWords}`,
       ]
         .filter(Boolean)
         .join('\n')
-      await tx.update(incidents).set({ verificationLevel: level, summary, editorNotes: notes.slice(-20_000) }).where(eq(incidents.id, inc.id))
-      const note = autoUpdatedChangeNote({ sourceType: source.sourceType as 'news' | 'advocacy_org' | 'social_media', nowV2: level === 'V2' && inc.verificationLevel !== 'V2' })
+      await tx
+        .update(incidents)
+        .set({
+          verificationLevel: level,
+          summary,
+          editorNotes: notes.slice(-20_000),
+          // "Official finding" follows a finding that authorities say it was a hate crime (record.autopublish_update() allows only this change).
+          ...(findings?.addIndicator ? { biasIndicators: withOfficialFinding(inc.biasIndicators, 'hate_crime') } : {}),
+        })
+        .where(eq(incidents.id, inc.id))
+      const note = autoUpdatedChangeNote({
+        sourceType: source.sourceType as 'news' | 'advocacy_org' | 'social_media',
+        nowV2: level === 'V2' && inc.verificationLevel !== 'V2',
+        finding: findings?.finding ?? null,
+      })
       await tx.execute(sql`select record.autopublish_update(${inc.id}, ${note}, ${METHODOLOGY_VERSION})`)
 
       await tx
@@ -227,7 +296,7 @@ export async function attachToRecord(a: AttachArgs): Promise<Attached> {
         .set({
           ...a.reading,
           status: 'attached',
-          note: `Added as source [${n}] of ${inc.id}${level === 'V2' && inc.verificationLevel !== 'V2' ? ', now independently reported (V2)' : ''}.`,
+          note: `Added as source [${n}] of ${inc.id}${findings ? `, with the official finding (${OFFICIAL_FINDING_META[findings.finding].label.toLowerCase()})` : ''}${level === 'V2' && inc.verificationLevel !== 'V2' ? ', now independently reported (V2)' : ''}.`,
           claimedAt: null,
           assessedAt: new Date(),
         })
@@ -248,6 +317,7 @@ export async function attachToRecord(a: AttachArgs): Promise<Attached> {
         source_type: source.sourceType,
         verification_level: level,
         independent_outlets: outlets,
+        ...(findings ? { official_finding: findings.finding, findings: findings.steps } : {}),
       })
       return { ok: true, id: inc.id, slug: inc.slug, sourceId: source.id, n, level }
     })

@@ -135,7 +135,8 @@ describe('with one editor', () => {
     expect(rows.find((r) => r.id === id)?.single_editor_review).toBe(true)
     const nightly = await exportRows(null)
     expect(nightly.find((r) => r.id === id)?.single_editor_review).toBe(true)
-    expect(rowsToCsv(nightly).split('\r\n')[0]!.split(',').at(-1)).toBe('single_editor_review')
+    // Columns are added to the end; the official finding came after it (DECISIONS.md, item 97).
+    expect(rowsToCsv(nightly).split('\r\n')[0]!.split(',').slice(-3)).toEqual(['single_editor_review', 'official_finding', 'official_finding_date'])
   })
 
   it('lets them approve a revision they edited, but a contributor’s record they only reviewed is ordinary two-person review', async () => {
@@ -204,13 +205,13 @@ describe('with one editor', () => {
     expect((await getIncident(id))?.singleEditorReview).toBe(true)
   })
 
-  it('puts single_editor_review last in the public view', async () => {
+  it('puts single_editor_review after auto_published in the public view, and the official finding after it, last', async () => {
     const res = await asPublic((c) =>
       c.query<{ column_name: string }>(
         `select column_name from information_schema.columns where table_schema = 'record_public' and table_name = 'incidents' order by ordinal_position`,
       ),
     )
-    expect(res.rows.map((r) => r.column_name).slice(-2)).toEqual(['auto_published', 'single_editor_review'])
+    expect(res.rows.map((r) => r.column_name).slice(-4)).toEqual(['auto_published', 'single_editor_review', 'official_finding', 'official_finding_date'])
   })
 })
 

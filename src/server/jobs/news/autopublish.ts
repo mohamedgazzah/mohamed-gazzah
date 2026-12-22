@@ -17,23 +17,38 @@
  * newSource() the source it becomes, and citeSentences() adds its number to
  * the summary sentences it also reports. With two or more independent news
  * outlets the record becomes V2 (src/lib/news-sources.ts).
+ *
+ * The investigating agencies and the official bias finding (DECISIONS.md,
+ * item 97) come from the reading too: agencyName() is what an agency's name
+ * must be to be published, readingFindings() the dated findings a reading
+ * reports, and findingUpdate() the findings a later report adds to such a
+ * record, when that is all it adds.
  */
 import { randomUUID } from 'node:crypto'
 import {
   ALLEGATION_STATUSES,
   BIAS_INDICATORS,
+  FINDING_OF_EVENT,
   INCIDENT_TYPES,
   INCLUSION_START_DATE,
   LEGAL_EVENT_META,
   LEGAL_STATUS_EVIDENCE,
+  OFFICIAL_FINDING_META,
   SEVERITIES,
+  isFindingEvent,
+  type BiasIndicator,
+  type FindingEventType,
   type LeadSource,
   type LegalEventType,
   type LegalStatus,
+  type OfficialFinding,
+  type StatedFinding,
+  type YesNoUnknown,
 } from '@/db/enums'
 import { AUTO_PUBLISHED_VERIFICATION_LEVEL } from '@/lib/auto-publish'
 import { todayIso } from '@/lib/format'
 import type { StoredAssessment } from '@/lib/news-assessment'
+import { latestFinding, officialFinding, withOfficialFinding } from '@/lib/official-finding'
 import { stateByCode } from '@/lib/states'
 import { lintSummary, splitSentences } from '@/lib/summary'
 import { incidentDraftInput, sourceInput, type IncidentDraftInput } from '@/lib/validation'
@@ -150,6 +165,19 @@ export function autopublishGate(g: GateInput): GateResult {
     if (!stepDate) why.push('legal step without a date')
     else if ((date && stepDate < date) || stepDate > g.today) why.push('legal step date out of range')
   }
+  if (!withOfficialFinding(BIAS_INDICATORS.filter((b) => a.bias_indicators.includes(b)), a.official_finding).length && a.bias_indicators.length) {
+    why.push('no anti-Muslim element once the official finding is applied')
+  }
+  // The official finding is published as dated events; it must be dated, and agree with them.
+  // A dated hate-crime charge states one by itself (a hate crime), whatever the reading's finding field says.
+  if (date) {
+    const stated = a.official_finding && a.official_finding !== 'no_statement' ? a.official_finding : null
+    const findings = readingFindings(a, { from: date, today: g.today })
+    const dated = latestFinding([...findings, ...chargeSteps(a, { from: date, today: g.today })]).finding
+    if (stated && dated === 'no_statement') why.push('official finding without a date')
+    else if (stated ? dated !== stated : findings.length > 0) why.push('the official finding and its dated steps disagree')
+  }
+  if (agencyNamesOf(a).some((n) => namesPerson(n, a.person_names ?? []))) why.push('an agency name names a person')
 
   // The text that would be published.
   const title = a.public_title?.trim() ?? ''
@@ -218,6 +246,12 @@ export function buildAutoRecord(input: AutoRecordInput): IncidentDraftInput {
   const status: LegalStatus = a.legal_status ?? 'unknown'
   const eventType = status === 'unknown' ? null : eventFor(status)
   const city = a.city?.trim() || null
+  const names = a.person_names ?? []
+  // The step behind the status, then a dated hate-crime charge and the dated official findings, each citing the article.
+  const statusEvent = eventType ? { date: a.legal_status_date ?? '', event_type: eventType, agency: stepAgency(a, eventType, a.legal_status_date, names) } : null
+  const charges = chargeSteps(a, { from: a.incident_date ?? '', today: input.today }).filter((c) => !(statusEvent && c.event_type === statusEvent.event_type && c.date === statusEvent.date))
+  const have = [...(statusEvent ? [statusEvent] : []), ...charges]
+  const steps = [...have, ...readingFindings(a, { from: a.incident_date ?? '', today: input.today, have })]
   return incidentDraftInput.parse({
     id: null,
     title: a.public_title?.trim() ?? '',
@@ -244,11 +278,11 @@ export function buildAutoRecord(input: AutoRecordInput): IncidentDraftInput {
     perpetratorType: 'unknown',
     perpetratorCount: null,
     perpetratorNames: [],
-    biasIndicators: BIAS_INDICATORS.filter((b) => a.bias_indicators.includes(b)),
+    biasIndicators: withOfficialFinding(BIAS_INDICATORS.filter((b) => a.bias_indicators.includes(b)), a.official_finding),
     verificationLevel: AUTO_PUBLISHED_VERIFICATION_LEVEL,
     legalStatus: status,
     hateCrimeCharged: a.hate_crime_charged,
-    agenciesInvolved: [],
+    agenciesInvolved: agencyList(a.agencies_involved, names),
     relatedIncidentIds: [],
     tags: [],
     caseIds: [],
@@ -272,11 +306,147 @@ export function buildAutoRecord(input: AutoRecordInput): IncidentDraftInput {
         claimAttribution: article.wire ?? null,
       },
     ],
-    legalEvents: eventType
-      ? [{ id: newId(), date: a.legal_status_date, eventType, description: LEGAL_EVENT_META[eventType].description, sourceId, caseId: null }]
-      : [],
+    legalEvents: steps
+      .map((e) => ({ id: newId(), date: e.date, eventType: e.event_type, description: LEGAL_EVENT_META[e.event_type].description, sourceId, caseId: null, agency: e.agency }))
+      .sort((x, y) => x.date.localeCompare(y.date)),
     statements: [],
   })
+}
+
+// ---------------------------------------------------------------------------
+// Investigating agencies and official findings (DECISIONS.md, item 97)
+// ---------------------------------------------------------------------------
+
+/** A dated step as a record's legal event takes it, with the agency that took it. */
+export type DatedStep = { event_type: LegalEventType; date: string; agency: string | null }
+
+/**
+ * An agency's name as a record publishes it: whitespace collapsed, at most
+ * 200 characters; null when there is none, or when it names a person (one
+ * the article names, or anyone by title), which the record never does.
+ */
+export function agencyName(raw: string | null | undefined, personNames: readonly string[]): string | null {
+  const name = (raw ?? '').replace(/\s+/g, ' ').trim()
+  return name && name.length <= 200 && !namesPerson(name, personNames) ? name : null
+}
+
+/** A title that begins an office's name, not a person's: "Sheriff Office", "Detective Bureau". */
+const TITLED_OFFICE = /\b(?:Sheriff|Detective|Officer|Commissioner|Judge)s?\s+(?=(?:Office|Department|Dept|Bureau|Division|Unit|Squad|Section|Services?)\b)/g
+
+/** Whether an agency's name names a person: one the article names, or anyone by title. */
+export function namesPerson(name: string, personNames: readonly string[]): boolean {
+  return namesIn([name], personNames).length > 0 || TITLED_NAME.test(name.replace(TITLED_OFFICE, ''))
+}
+
+/** Every agency a reading names: those it lists, and those on its legal steps. */
+export function agencyNamesOf(a: StoredAssessment): string[] {
+  return [...(a.agencies_involved ?? []), ...(a.legal_steps ?? []).map((s) => s.agency ?? '')].filter((n) => n.trim())
+}
+
+/** The agencies a reading lists, as a record holds them: each once whatever its case, none naming a person, at most 20. */
+export function agencyList(items: readonly string[] | undefined, personNames: readonly string[]): string[] {
+  const out: string[] = []
+  for (const raw of items ?? []) {
+    const name = agencyName(raw, personNames)
+    if (name && !out.some((o) => o.toLowerCase() === name.toLowerCase())) out.push(name)
+  }
+  return out.slice(0, 20)
+}
+
+/** The agency of the reading's step of this type (on this date, when there are several), if it names one that may be published. */
+function stepAgency(a: StoredAssessment, type: LegalEventType, date: string | null | undefined, personNames: readonly string[]): string | null {
+  const same = (a.legal_steps ?? []).filter((s) => s.event_type === type)
+  const step = same.find((s) => s.date === date) ?? same[0]
+  return agencyName(step?.agency, personNames)
+}
+
+const inRange = (d: string | null, from: string, today: string): d is string => !!d && d >= from && d <= today
+
+/** The reading's hate-crime charge, dated between `from` and today, when it reports one: a legal step that also states a finding. */
+export function chargeSteps(a: StoredAssessment, opts: { from: string; today: string }): DatedStep[] {
+  if (a.hate_crime_charged !== 'yes') return []
+  const names = a.person_names ?? []
+  const step = (a.legal_steps ?? []).find((s) => s.event_type === 'hate_crime_charge_filed' && inRange(isoDate(s.date), opts.from, opts.today))
+  return step ? [{ event_type: 'hate_crime_charge_filed', date: step.date, agency: agencyName(step.agency, names) }] : []
+}
+
+/**
+ * The official findings a reading dates, as legal events: each dated between
+ * `from` and today, oldest first, and only where the finding changes. A step
+ * that says what was in effect already, on the events in `have` or on an
+ * earlier step, is no change and is left out.
+ */
+export function readingFindings(
+  a: StoredAssessment,
+  opts: { from: string; today: string; have?: readonly { date: string; event_type: LegalEventType }[] },
+): (DatedStep & { event_type: FindingEventType })[] {
+  const names = a.person_names ?? []
+  const steps = (a.legal_steps ?? [])
+    .filter((s): s is typeof s & { event_type: FindingEventType } => isFindingEvent(s.event_type))
+    .map((s) => ({ event_type: s.event_type, date: isoDate(s.date), agency: agencyName(s.agency, names) }))
+    .filter((s): s is DatedStep & { event_type: FindingEventType } => inRange(s.date, opts.from, opts.today))
+    .sort((x, y) => x.date.localeCompare(y.date))
+  const out: (DatedStep & { event_type: FindingEventType })[] = []
+  for (const s of steps) {
+    const before = [...(opts.have ?? []), ...out].filter((e) => e.date <= s.date)
+    if (latestFinding(before).finding !== FINDING_OF_EVENT[s.event_type]) out.push(s)
+  }
+  return out
+}
+
+/** A record the scan published, as findingUpdate() needs it. */
+export type FindingRecord = {
+  dateStart: string
+  legalStatus: LegalStatus | null
+  hateCrimeCharged: YesNoUnknown
+  biasIndicators: readonly BiasIndicator[]
+  /** Its legal events, as published. */
+  events: readonly { date: string; event_type: LegalEventType }[]
+}
+
+export type FindingUpdate = {
+  /** The findings to add, oldest first, each citing the new article. */
+  steps: (DatedStep & { event_type: FindingEventType })[]
+  /** The record's finding once they are added. */
+  finding: StatedFinding
+  /** Whether the "official finding" bias indicator is added with them. */
+  addIndicator: boolean
+}
+
+/**
+ * What a later report adds to a record the scan published, when the only
+ * thing new is an official finding: the dated findings it reports that change
+ * what the record says. Null when it reports no new finding. Not allowed by
+ * itself (`reasons`), and so for an editor: a finding it does not date, one
+ * from anything but a news report, any other new legal step or a hate-crime
+ * charge, an agency naming a person, and a finding that reverses an official
+ * finding of bias (the record's "official finding" indicator), which an
+ * editor reviews. record.autopublish_update() checks the same in the database.
+ */
+export function findingUpdate(
+  a: StoredAssessment,
+  record: FindingRecord,
+  opts: { today: string; sourceType: string },
+): { ok: true; update: FindingUpdate } | { ok: false; reasons: string[] } | null {
+  const steps = readingFindings(a, { from: record.dateStart, today: opts.today, have: record.events })
+  const current = officialFinding(record.events, record)
+  const stated: OfficialFinding = a.official_finding ?? 'no_statement'
+  const after = steps.length ? latestFinding([...record.events, ...steps]).finding : current.finding
+  if (!steps.length && (stated === 'no_statement' || stated === current.finding)) return null
+  const why: string[] = []
+  if (stated !== 'no_statement' && after !== stated) {
+    why.push(`it reports an official finding (${OFFICIAL_FINDING_META[stated].label.toLowerCase()}) without a date, for an editor to add`)
+  }
+  if (!steps.length) return { ok: false, reasons: why }
+  if (opts.sourceType !== 'news') why.push('only a news report adds an official finding by itself')
+  const status = a.legal_status && a.legal_status !== 'unknown' ? a.legal_status : null
+  if (status && status !== record.legalStatus) why.push('it reports a new legal step, for an editor to add')
+  if (a.hate_crime_charged === 'yes' && record.hateCrimeCharged !== 'yes') why.push('it reports a hate-crime charge, for an editor to add')
+  if (agencyNamesOf(a).some((n) => namesPerson(n, a.person_names ?? []))) why.push('an agency name names a person')
+  const hadIndicator = record.biasIndicators.includes('official_finding')
+  if (hadIndicator && after !== 'hate_crime') why.push('it reverses an official finding of bias, for an editor to review')
+  if (why.length) return { ok: false, reasons: why }
+  return { ok: true, update: { steps, finding: after as StatedFinding, addIndicator: after === 'hate_crime' && !hadIndicator } }
 }
 
 // ---------------------------------------------------------------------------
@@ -303,6 +473,8 @@ export type AttachInput = {
   match: { confidence: string; sameRecord: boolean }
   /** The record's sources so far. */
   sourceCount: number
+  /** What findingUpdate() makes of the article's official findings against the record: null for nothing new. */
+  findings?: ReturnType<typeof findingUpdate>
 }
 
 /**
@@ -315,7 +487,10 @@ export function attachGate(g: AttachInput): GateResult {
   if (!g.model) why.push('not read by the model')
   if (!g.match.sameRecord) why.push('not matched to the record')
   else if (g.match.confidence !== 'high') why.push(`the match is ${g.match.confidence} confidence`)
-  if (a.relevance !== 'new_incident') why.push(a.relevance === 'case_update' ? 'it reports a new development in the case, for an editor to add' : `relevance is ${a.relevance}`)
+  // A new development is for an editor, unless all it adds is an official finding the scan may add itself.
+  const findingOnly = a.relevance === 'case_update' && !!g.findings?.ok
+  if (a.relevance !== 'new_incident' && !findingOnly) why.push(a.relevance === 'case_update' ? 'it reports a new development in the case, for an editor to add' : `relevance is ${a.relevance}`)
+  if (g.findings && !g.findings.ok) why.push(...g.findings.reasons.filter((r) => !why.includes(r)))
   if (!g.article.fullText) why.push('only the feed snippet could be read, not the article')
   if (!isWebAddress(g.article.url) || /^https:\/\/news\.google\.com\//.test(g.article.url)) why.push('no article address')
   // The source's outlet, title and address are published: they must name no one either.

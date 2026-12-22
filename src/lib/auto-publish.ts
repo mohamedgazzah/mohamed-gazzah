@@ -8,6 +8,8 @@
  * everything else stays a lead for the editors.
  */
 
+import { OFFICIAL_FINDING_META, type StatedFinding } from '@/db/enums'
+
 /** Shown on the record page and in every list until an editor's reviewed version replaces it. */
 export const AUTO_PUBLISHED_LABEL = 'From news reports; not yet reviewed by an editor.'
 
@@ -26,17 +28,19 @@ export const AUTO_PUBLISHED_VERIFICATION_LEVEL = 'V1'
 
 /**
  * The public change-log entry when the scan adds a further report to such a
- * record, and says when it is now independently reported.
+ * record, and says when it is now independently reported, and the official
+ * finding it reports when it adds one (DECISIONS.md, item 97).
  */
-export function autoUpdatedChangeNote(opts: { sourceType: 'news' | 'advocacy_org' | 'social_media'; nowV2: boolean }): string {
+export function autoUpdatedChangeNote(opts: { sourceType: 'news' | 'advocacy_org' | 'social_media'; nowV2: boolean; finding?: StatedFinding | null }): string {
   const what =
     opts.sourceType === 'social_media'
       ? 'A public statement on social media was added as a source'
       : opts.sourceType === 'advocacy_org'
         ? 'An organization’s release was added as a source'
         : 'A further news report was added as a source'
+  const finding = opts.finding ? `, with the official bias finding it reports (${OFFICIAL_FINDING_META[opts.finding].label.toLowerCase()})` : ''
   const level = opts.nowV2 ? '; with two or more independent news outlets among its sources, the record is now independently reported (V2)' : ''
-  return `Updated automatically: ${what}${level}. Not yet reviewed by an editor.`
+  return `Updated automatically: ${what}${finding}${level}. Not yet reviewed by an editor.`
 }
 
 export const DEFAULT_AUTOPUBLISH_MAX_PER_DAY = 10

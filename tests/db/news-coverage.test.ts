@@ -4,14 +4,17 @@
  * reports of an incident the scan published are added to it (V2 with two
  * independent outlets), records a person reviewed get an update lead instead,
  * the database allows nothing else, readings that are not relevant are closed
- * without an editor, and the backfill runs in chunks under its own limits.
+ * without an editor, and the backfill runs in chunks under its own limits. A
+ * later report that dates an official finding adds it to such a record, and
+ * nothing else new (DECISIONS.md, item 97).
  */
 import { randomUUID } from 'node:crypto'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { adminDb, withActor } from '@/db/admin'
-import { NEWS_SCAN_ACTOR_ID, auditLog, incidents, leads, newsBackfills, newsCandidates, publications, publishedIncidents, sources } from '@/db/schema'
-import { AUTO_PUBLISHED_CHANGE_NOTE } from '@/lib/auto-publish'
+import { NEWS_SCAN_ACTOR_ID, auditLog, incidents, leads, legalEvents, newsBackfills, newsCandidates, publications, publishedIncidents, sources } from '@/db/schema'
+import { LEGAL_EVENT_META, type LegalEventType } from '@/db/enums'
+import { AUTO_PUBLISHED_CHANGE_NOTE, autoUpdatedChangeNote } from '@/lib/auto-publish'
 import { todayIso } from '@/lib/format'
 import { AUTO_CLOSED_REASON_PREFIX, type NewsAssessment, type StoredAssessment } from '@/lib/news-assessment'
 import { independentOutlets, sourcePublisher } from '@/lib/news-sources'
@@ -342,6 +345,78 @@ describe('adding further reports to a record the scan published', () => {
   })
 })
 
+describe('an official finding a later report gives (DECISIONS.md, item 97)', () => {
+  const step = (event_type: LegalEventType, date: string, agency = '') => ({ event_type, date, agency, description: '' })
+  /** A later report of the incident in `place` that says what authorities found, and nothing else new. */
+  const findingReport = (place: string, over: Partial<NewsAssessment>) =>
+    publishable(place, '2026-09-10', { relevance: 'case_update', ...over })
+
+  it('is added to the record the scan published, dated, with its agency, citing the report, and the indicator follows', async () => {
+    const place = town()
+    const id = await publishOne(place)
+    world = [
+      {
+        key: 'fbi',
+        title: `FBI investigating mosque vandalism as a hate crime ${run}`,
+        host: 'outlet-b.example',
+        reading: findingReport(place, { official_finding: 'hate_crime', agencies_involved: ['FBI'], legal_steps: [step('finding_hate_crime', '2026-09-12', 'FBI')] }),
+        page: page({ site: 'Outlet B News' }),
+      },
+    ]
+    sameIncident = () => same(id, { new_information: true, supported_sentences: [] })
+    const res = await scan()
+    expect(res).toMatchObject({ attached: 1, published: 0, leads: 0 })
+    expect((await candidate('fbi')).note).toBe(`Added as source [2] of ${id}, with the official finding (hate crime), now independently reported (V2).`)
+
+    const pub = (await getIncident(id))!
+    expect(pub).toMatchObject({ autoPublished: true, verificationLevel: 'V2', officialFinding: 'hate_crime', officialFindingDate: '2026-09-12' })
+    expect(pub.legalEvents.at(-1)).toEqual({ date: '2026-09-12', event_type: 'finding_hate_crime', description: LEGAL_EVENT_META.finding_hate_crime.description, case_id: null, source_n: 2, agency: 'FBI' })
+    expect(pub.biasIndicators).toEqual(['slur', 'official_finding'])
+    // The agency comes with its event; the record's own list is as the scan published it.
+    expect(pub.agenciesInvolved).toEqual(['FBI'])
+    expect(pub.changeLog.at(-1)?.note).toBe(autoUpdatedChangeNote({ sourceType: 'news', nowV2: true, finding: 'hate_crime' }))
+    expect(pub.changeLog.at(-1)?.changed_fields).toEqual(expect.arrayContaining(['bias_indicators', 'legal_events', 'sources', 'verification_level']))
+    const [inc] = await adminDb().select().from(incidents).where(eq(incidents.id, id))
+    expect(inc!.editorNotes).toContain('It reports official finding: hate crime (2026-09-12, FBI), added as a dated legal event.')
+
+    // Said again by another report, it adds the report alone.
+    world = [{ key: 'again', title: `Hate crime probe at mosque ${run}`, host: 'outlet-c.example', reading: findingReport(place, { official_finding: 'hate_crime', legal_steps: [step('finding_hate_crime', '2026-09-13', 'FBI')] }) }]
+    sameIncident = () => same(id, { supported_sentences: [] })
+    expect(await scan()).toMatchObject({ attached: 0, leads: 1 })
+    expect((await candidate('again')).note).toContain('new development in the case')
+    expect((await getIncident(id))?.legalEvents.filter((e) => e.event_type === 'finding_hate_crime')).toHaveLength(1)
+  })
+
+  it('goes to the editors as an update lead when it is undated, comes with another step, or reverses a finding of bias', async () => {
+    const place = town()
+    const id = await publishOne(place)
+    world = [
+      { key: 'undated', title: `Police say mosque graffiti not a hate crime ${run}`, host: 'b.example', reading: findingReport(place, { official_finding: 'not_hate_crime' }) },
+      {
+        key: 'arrest',
+        title: `Arrest made, police call mosque graffiti a hate crime ${run}`,
+        host: 'c.example',
+        reading: findingReport(place, { official_finding: 'hate_crime', legal_status: 'arrested', legal_status_date: '2026-09-12', legal_steps: [step('finding_hate_crime', '2026-09-12', 'Covertown Police Department')] }),
+      },
+    ]
+    sameIncident = () => same(id, { new_information: true })
+    expect(await scan()).toMatchObject({ attached: 0, leads: 2 })
+    expect((await candidate('undated')).note).toContain('an official finding (not a hate crime) without a date, for an editor to add')
+    expect((await candidate('arrest')).note).toContain('it reports a new legal step, for an editor to add')
+    expect(await getIncident(id)).toMatchObject({ sourceCount: 1, officialFinding: 'no_statement' })
+
+    // A finding of bias, then one that says otherwise: the reversal waits for an editor.
+    world = [{ key: 'yes', title: `FBI calls mosque graffiti a hate crime ${run}`, host: 'd.example', reading: findingReport(place, { official_finding: 'hate_crime', legal_steps: [step('finding_hate_crime', '2026-09-12', 'FBI')] }) }]
+    expect(await scan()).toMatchObject({ attached: 1 })
+    world = [{ key: 'no', title: `FBI finds no bias in mosque graffiti ${run}`, host: 'e.example', reading: findingReport(place, { official_finding: 'not_hate_crime', legal_steps: [step('finding_not_hate_crime', '2026-09-20', 'FBI')] }) }]
+    expect(await scan()).toMatchObject({ attached: 0, leads: 1 })
+    expect((await candidate('no')).note).toContain('it reverses an official finding of bias, for an editor to review')
+    const [lead] = await adminDb().select().from(leads).where(eq(leads.id, (await candidate('no')).leadId!))
+    expect(lead).toMatchObject({ status: 'new', matchedIncidentId: id })
+    expect(await getIncident(id)).toMatchObject({ sourceCount: 2, officialFinding: 'hate_crime', officialFindingDate: '2026-09-12' })
+  })
+})
+
 describe('what the database allows', () => {
   /** A scan-published record, and a change to it made as the news scan, then republished through the scan's path. */
   const update = (id: string, change: (tx: Parameters<Parameters<typeof withActor>[2]>[0]) => Promise<unknown>, actor = NEWS_SCAN_ACTOR_ID) =>
@@ -413,6 +488,87 @@ describe('what the database allows', () => {
     await wf.reviewIncident(t.reviewer, theirs, 'approved', CHECKLIST_ALL, '')
     await wf.publishIncident(t.senior, theirs, 'x')
     expect(await rejectionCode(update(theirs, addSource(theirs, 'x.example')))).toBe('autopublish_own_drafts_only')
+  })
+
+  describe('an official finding added by the news scan (migration 0011)', () => {
+    type Tx = Parameters<Parameters<typeof withActor>[2]>[0]
+    /** A new news report as source [2], and a legal event citing it. */
+    const reported = (id: string, ev: Partial<typeof legalEvents.$inferInsert> = {}, sourceType: 'news' | 'advocacy_org' = 'news') => async (tx: Tx) => {
+      const [src] = await tx
+        .insert(sources)
+        .values({ incidentId: id, position: 2, url: `https://outlet-f.example/${randomUUID()}`, outlet: 'outlet-f.example', title: 'A report', sourceType, createdBy: NEWS_SCAN_ACTOR_ID })
+        .returning()
+      await tx.insert(legalEvents).values({
+        incidentId: id,
+        date: '2026-09-12',
+        eventType: 'finding_under_review',
+        description: LEGAL_EVENT_META.finding_under_review.description,
+        sourceId: src!.id,
+        agency: 'Covertown Police Department',
+        ...ev,
+      })
+    }
+    const setBias = (id: string, bias: (typeof incidents.$inferSelect)['biasIndicators']) => (tx: Tx) => tx.update(incidents).set({ biasIndicators: bias }).where(eq(incidents.id, id))
+    const both = (...steps: ((tx: Tx) => Promise<unknown>)[]) => async (tx: Tx) => {
+      for (const s of steps) await s(tx)
+    }
+
+    it('lets it add one, dated and citing a news report it adds, with the standard words', async () => {
+      const id = await publishOne(town())
+      await update(id, reported(id))
+      expect(await getIncident(id)).toMatchObject({ officialFinding: 'under_review', officialFindingDate: '2026-09-12', agenciesInvolved: ['Covertown Police Department'] })
+    })
+
+    it.each([
+      ['another kind of event', { eventType: 'arrested' as const, description: LEGAL_EVENT_META.arrested.description }],
+      ['words of its own', { description: 'The police said a great many things.' }],
+      ['a date before the incident', { date: '2026-09-01' }],
+    ])('refuses %s', async (_name, ev) => {
+      const id = await publishOne(town())
+      expect(await rejectionCode(update(id, reported(id, ev)))).toBe('autopublish_update_events')
+    })
+
+    it('refuses one citing a source published before, or anything but a news report', async () => {
+      const id = await publishOne(town())
+      const [first] = await adminDb().select().from(sources).where(eq(sources.incidentId, id))
+      const onFirst = async (tx: Tx) => {
+        await addSource(id, 'outlet-g.example')(tx)
+        await tx.insert(legalEvents).values({ incidentId: id, date: '2026-09-12', eventType: 'finding_under_review', description: LEGAL_EVENT_META.finding_under_review.description, sourceId: first!.id })
+      }
+      expect(await rejectionCode(update(id, onFirst))).toBe('autopublish_update_events')
+      expect(await rejectionCode(update(id, reported(id, {}, 'advocacy_org')))).toBe('autopublish_update_events')
+    })
+
+    it('keeps the "official finding" indicator in step: added with a finding of a hate crime, never otherwise', async () => {
+      const id = await publishOne(town())
+      const hate = { eventType: 'finding_hate_crime' as const, description: LEGAL_EVENT_META.finding_hate_crime.description }
+      expect(await rejectionCode(update(id, reported(id, hate)))).toBe('autopublish_update_finding')
+      // Another indicator, or one without a finding, is refused.
+      expect(await rejectionCode(update(id, both(addSource(id, 'outlet-h.example'), setBias(id, ['slur', 'official_finding']))))).toBe('autopublish_update_sources_only')
+      expect(await rejectionCode(update(id, both(reported(id, hate), setBias(id, ['slur', 'symbol', 'official_finding']))))).toBe('autopublish_update_sources_only')
+      await update(id, both(reported(id, hate), setBias(id, ['slur', 'official_finding'])))
+      expect(await getIncident(id)).toMatchObject({ officialFinding: 'hate_crime', biasIndicators: ['slur', 'official_finding'] })
+      // A finding that says otherwise cannot keep the indicator, nor drop it: it waits for an editor.
+      const not = (position: number) => async (tx: Tx) => {
+        const [src] = await tx
+          .insert(sources)
+          .values({ incidentId: id, position, url: `https://outlet-i.example/${randomUUID()}`, outlet: 'outlet-i.example', title: 'A report', sourceType: 'news', createdBy: NEWS_SCAN_ACTOR_ID })
+          .returning()
+        await tx.insert(legalEvents).values({ incidentId: id, date: '2026-09-20', eventType: 'finding_not_hate_crime', description: LEGAL_EVENT_META.finding_not_hate_crime.description, sourceId: src!.id })
+      }
+      expect(await rejectionCode(update(id, not(3)))).toBe('autopublish_update_finding')
+      expect(await rejectionCode(update(id, both(not(3), setBias(id, ['slur']))))).toBe('autopublish_update_sources_only')
+    })
+
+    it('keeps every published event as it was, and the agencies the record lists', async () => {
+      const id = await publishOne(town())
+      const changed = (patch: Partial<typeof legalEvents.$inferInsert>) => both(addSource(id, 'outlet-j.example'), (tx: Tx) => tx.update(legalEvents).set(patch).where(eq(legalEvents.incidentId, id)))
+      expect(await rejectionCode(update(id, changed({ agency: 'Covertown Police Department' })))).toBe('autopublish_update_sources_only')
+      expect(await rejectionCode(update(id, changed({ description: 'Other words.' })))).toBe('autopublish_update_sources_only')
+      expect(await rejectionCode(update(id, both(addSource(id, 'outlet-k.example'), (tx: Tx) => tx.update(incidents).set({ agenciesInvolved: ['FBI'] }).where(eq(incidents.id, id)))))).toBe(
+        'autopublish_update_sources_only',
+      )
+    })
   })
 
   it('counts publishers in SQL exactly as the app does', async () => {

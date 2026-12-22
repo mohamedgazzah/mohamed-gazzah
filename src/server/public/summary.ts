@@ -50,6 +50,8 @@ function valueOf(key: GroupKey): SQL {
       return sql`${pi.legalStatus}`
     case 'hc':
       return sql`${pi.hateCrimeCharged}`
+    case 'finding':
+      return sql`${pi.officialFinding}`
     case 'perp':
       return sql`${pi.perpetratorType}`
     default:

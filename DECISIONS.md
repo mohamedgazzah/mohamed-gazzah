@@ -835,6 +835,66 @@ and components stand.
     The application process is not built yet ("don't do it yet"), and the page says applications
     are not open. The About page has no funding section.
 
+## Investigating agency and official finding (December 22, 2026)
+
+97. **Every record names the investigating agency and the official bias finding, each change dated
+    on its legal timeline** (the owner approved, December 22, 2026: "Add two fields to every record:
+    Investigating agency (e.g. Plano Police Department, FBI) and Official bias finding (authorities
+    say hate crime / say not a hate crime / reviewing / no statement), each change dated in the
+    record's timeline, shown on the page and included in every export."). National counts come from
+    separate tallies; nothing public records, incident by incident, how the official status changes
+    (Plano and Gambrills need it). Both are optional, so every existing record stays valid; no rule
+    was loosened and no publish blocker added.
+    - **Data** (migrations 0010–0011). Three legal event types, `finding_under_review`,
+      `finding_hate_crime` and `finding_not_hate_crime`, each dated and citing a source like every
+      legal step (they establish no legal status), and an optional `agency` on every legal event
+      (1–200 characters). Neither field is stored by itself: the finding is that of the latest event
+      stating one (by date; on one date in the order of the event types, as the timeline shows
+      them), and a hate-crime charge (`hate_crime_charge_filed`) counts as a finding of a hate crime,
+      since prosecutors who charge one say it was. With none it is "no statement", unless the bias
+      indicators include "official finding" or the record says a hate-crime charge was filed without
+      a dated event (records published before findings were dated): then a hate-crime finding
+      without a date, so the facts never disagree. The investigating agencies are those the record
+      lists (`agencies_involved`, relabelled "Investigating agency"), then each other agency an event
+      names, once. The public view derives `official_finding`, `official_finding_date` (its two new
+      last columns) and `agencies_involved` this way, and every event in `legal_events` carries
+      `agency`; `src/lib/official-finding.ts` and `record.latest_finding()` read the same, and the
+      tests keep the three in step.
+    - **What a finding is** (/methodology#findings): hate crime (authorities said it was a hate crime
+      or bias-motivated, or are investigating it as one), not a hate crime (said it was not, or found
+      no evidence it was), under review (looking into whether it was), no statement. An authority is
+      the police and sheriffs, prosecutors (district attorneys, state attorneys general, U.S.
+      Attorneys), the FBI and the Justice Department, and state civil-rights agencies
+      (`FINDING_AUTHORITIES`); what victims, advocates or anyone else say is not a finding. A finding
+      is reported as stated, not judged, and a record's inclusion still rests on its own bias
+      indicators.
+    - **Filled in by the scan.** Each legal step of a reading now carries the agency that took it,
+      and the prompt asks for every dated statement of authorities as a finding step. A record the
+      scan publishes carries the agencies (none naming a person) and each dated finding, citing the
+      article, with the "official finding" indicator in step; the gate holds back a finding without
+      a date, steps that disagree with the reading's finding, and an agency whose name names a
+      person. A lead's draft dates a finding the article does not date by the day it was published,
+      and says so; added to a record, a finding becomes an event only where it changes what the
+      record says.
+    - **Later reports.** When a later news report of a record the scan published, and no person has
+      touched, dates an official finding, and that is all it adds, the scan adds the finding with the
+      report. `record.autopublish_update()` allows exactly that: events of the three types only, dated
+      between the incident and today, citing a news report added in the same update, with the
+      standard words and no case; every published event unchanged; the agencies the record lists
+      unchanged; the bias indicators changed only by adding "official finding" for a finding of a hate
+      crime, and then agreeing with it, so the scan never reverses an official finding of bias by
+      itself. The change log says "…, with the official bias finding it reports (hate crime)." An
+      undated finding, one with another legal step or a hate-crime charge, a reversal, or one from a
+      release or a post becomes an update lead, as does every report of a record a person has
+      reviewed: the lead proposes the dated finding with its agency for the vote, never a silent
+      change.
+    - **Shown.** The facts box has "Investigating agency" (each agency with its source marker) and
+      "Official bias finding" (the finding with its source marker, then the agency and date, or "Date
+      not recorded"), in place of "Agencies"; the legal timeline names each event's agency. Explore
+      filters by `finding=`, counts by it (`by=finding`), and the Columns chooser, the key columns and
+      every download carry both columns. The record editor shows the finding, read-only, lists the
+      finding events among the event types and takes an agency on each event, for corrections.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.
@@ -849,6 +909,10 @@ and components stand.
 - The reviewer voting system (item 87): who may sign up and how reviewers are vetted; whether
   set-aside records are public; whether votes apply to leads or to drafted records; how editors
   and votes interact.
+- Whether downloads should name the investigating agencies `investigating_agencies` (item 97): the
+  column keeps its name, `agencies_involved`, as download columns are kept stable.
+- Whether "investigating it as a hate crime" is a finding of a hate crime, as item 97 counts it
+  (police classify the incident so), or "under review".
 - Bing's terms for its news RSS, before `NEWS_SCAN_BING` is turned on (item 88): its feeds have
   carried a copyright notice allowing the results only to be shown in an RSS reader for personal,
   non-commercial use (not checked from the build environment, which cannot reach Bing). The scan

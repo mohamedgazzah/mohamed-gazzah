@@ -16,6 +16,8 @@ import {
   INCIDENT_TYPE_META,
   LEGAL_STATUSES,
   LEGAL_STATUS_META,
+  OFFICIAL_FINDINGS,
+  OFFICIAL_FINDING_META,
   PERPETRATOR_TYPES,
   PERPETRATOR_TYPE_META,
   SEVERITIES,
@@ -31,6 +33,7 @@ import {
   YES_NO_UNKNOWN_META,
   type IncidentType,
   type LegalStatus,
+  type OfficialFinding,
   type PerpetratorType,
   type PublicVerificationLevel,
   type Severity,
@@ -56,6 +59,7 @@ export const GROUP_KEYS = [
   'v',
   'status',
   'hc',
+  'finding',
   'perp',
   'src',
 ] as const
@@ -84,6 +88,8 @@ export const GROUP_ALIASES: Record<string, GroupKey> = {
   legal_status: 'status',
   hate_crime: 'hc',
   hate_crime_charged: 'hc',
+  official_finding: 'finding',
+  bias_finding: 'finding',
   perpetrator: 'perp',
   perpetrator_type: 'perp',
   source: 'src',
@@ -123,6 +129,7 @@ const META_LABELS = {
   src: SOURCE_TYPE_META,
   bias: BIAS_INDICATOR_META,
   hc: YES_NO_UNKNOWN_META,
+  finding: OFFICIAL_FINDING_META,
   damage: YES_NO_UNKNOWN_META,
 } as const satisfies Partial<Record<GroupKey, Record<string, { label: string }>>>
 
@@ -153,6 +160,15 @@ export const GROUP_FIELDS: Record<GroupKey, GroupField> = {
   v: { key: 'v', label: 'Verification level', noun: 'verification level', column: 'verification_level', kind: 'single', order: 'domain', domain: V_ORDER },
   status: { key: 'status', label: 'Legal status', noun: 'legal status', column: 'legal_status', kind: 'single', order: 'domain', domain: LEGAL_STATUSES },
   hc: { key: 'hc', label: 'Hate-crime charge', noun: 'hate-crime charge', column: 'hate_crime_charged', kind: 'single', order: 'domain', domain: YES_NO_UNKNOWN },
+  finding: {
+    key: 'finding',
+    label: 'Official bias finding',
+    noun: 'official bias finding',
+    column: 'official_finding',
+    kind: 'single',
+    order: 'domain',
+    domain: OFFICIAL_FINDINGS,
+  },
   perp: { key: 'perp', label: 'Perpetrator type', noun: 'perpetrator type', column: 'perpetrator_type', kind: 'single', order: 'domain', domain: PERPETRATOR_TYPES },
   src: { key: 'src', label: 'Source type', noun: 'source type', column: 'source_types', kind: 'multi', order: 'domain', domain: SOURCE_TYPES },
 }
@@ -162,7 +178,7 @@ export const GROUP_CHOICES: { label: string; keys: GroupKey[] }[] = [
   { label: 'Time', keys: ['year', 'quarter', 'month'] },
   { label: 'Place', keys: ['state', 'city'] },
   { label: 'Incident', keys: ['type', 'target', 'attr', 'sev', 'damage', 'bias'] },
-  { label: 'Verification and legal status', keys: ['v', 'status', 'hc', 'perp', 'src'] },
+  { label: 'Verification and legal status', keys: ['v', 'status', 'hc', 'finding', 'perp', 'src'] },
 ]
 
 export function isGroupKey(value: string): value is GroupKey {
@@ -283,7 +299,7 @@ export function domainFor(key: GroupKey, f: Filters): string[] {
   if (!field.domain) return []
   const chosen: readonly string[] | null =
     key === 'state' ? f.state : key === 'target' ? f.target : key === 'sev' ? f.severity.map(String) : key === 'v' ? f.v
-      : key === 'status' ? f.status : key === 'hc' ? f.hc : key === 'perp' ? f.perp : null
+      : key === 'status' ? f.status : key === 'hc' ? f.hc : key === 'finding' ? f.finding : key === 'perp' ? f.perp : null
   // A list field keeps its whole taxonomy: a record with a chosen type can have others too.
   return chosen && chosen.length ? field.domain.filter((d) => chosen.includes(d)) : [...field.domain]
 }
@@ -329,6 +345,8 @@ export function narrowFilters(key: GroupKey, value: string, f: Filters, cityLabe
       return { ...f, status: [value as LegalStatus] }
     case 'hc':
       return { ...f, hc: [value as YesNoUnknown] }
+    case 'finding':
+      return { ...f, finding: [value as OfficialFinding] }
     case 'perp':
       return { ...f, perp: [value as PerpetratorType] }
     default:

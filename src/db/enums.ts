@@ -357,6 +357,9 @@ export const CONVICTION_STATUSES: readonly LegalStatus[] = ['convicted', 'plea_d
 export const LEGAL_EVENT_TYPES = [
   'reported',
   'under_investigation',
+  'finding_under_review',
+  'finding_hate_crime',
+  'finding_not_hate_crime',
   'suspect_identified',
   'arrested',
   'charged',
@@ -382,6 +385,18 @@ export type LegalEventType = (typeof LEGAL_EVENT_TYPES)[number]
 export const LEGAL_EVENT_META: Record<LegalEventType, Meta> = {
   reported: { label: 'Reported', description: 'The incident was reported to police or the public.' },
   under_investigation: { label: 'Investigation opened', description: 'An agency opened an investigation.' },
+  finding_under_review: {
+    label: 'Official finding: under review',
+    description: 'Authorities said they were reviewing whether it was a hate crime.',
+  },
+  finding_hate_crime: {
+    label: 'Official finding: hate crime',
+    description: 'Authorities said it was a hate crime or bias-motivated.',
+  },
+  finding_not_hate_crime: {
+    label: 'Official finding: not a hate crime',
+    description: 'Authorities said it was not a hate crime.',
+  },
   suspect_identified: { label: 'Suspect identified', description: 'Authorities identified a suspect.' },
   arrested: { label: 'Arrest', description: 'A suspect was arrested.' },
   charged: { label: 'Charges filed', description: 'Charges were filed.' },
@@ -430,6 +445,57 @@ export const LEGAL_STATUS_EVIDENCE: Record<LegalStatus, readonly LegalEventType[
   not_prosecuted: ['not_prosecuted'],
   unknown: [],
 }
+
+// ---------------------------------------------------------------------------
+// Official bias finding (DECISIONS.md, item 97)
+// ---------------------------------------------------------------------------
+/**
+ * What authorities say about a bias motive, recorded as they state it; the
+ * project does not judge it. Each statement is a dated legal event with a
+ * source (FINDING_EVENTS; a hate-crime charge counts as saying it was a hate
+ * crime, FINDING_OF_EVENT), and a record's finding is that of its latest one.
+ * With none it is no_statement, or hate_crime without a date when the bias
+ * indicators include official_finding or a hate-crime charge is recorded (a
+ * record published before findings were dated). Not stored: the public view
+ * derives it (drizzle/0011_agency_finding_rules.sql) and
+ * src/lib/official-finding.ts derives it the same way in the app;
+ * tests/db/agency-finding.test.ts keeps the two in step.
+ */
+export const OFFICIAL_FINDINGS = ['hate_crime', 'not_hate_crime', 'under_review', 'no_statement'] as const
+export type OfficialFinding = (typeof OFFICIAL_FINDINGS)[number]
+export type StatedFinding = Exclude<OfficialFinding, 'no_statement'>
+export const OFFICIAL_FINDING_META: Record<OfficialFinding, Meta> = {
+  hate_crime: {
+    label: 'Hate crime',
+    description: 'Authorities said it was a hate crime or bias-motivated, or that they are investigating it as a hate crime.',
+  },
+  not_hate_crime: { label: 'Not a hate crime', description: 'Authorities said it was not a hate crime or not bias-motivated, or that they found no evidence it was.' },
+  under_review: {
+    label: 'Under review',
+    description: 'Authorities said they are looking into whether it was a hate crime, for example investigating it as a possible hate crime.',
+  },
+  no_statement: { label: 'No statement', description: 'No authority has said publicly whether it was a hate crime.' },
+}
+/** The legal event that records each finding. "No statement" has none: it is what a record without one says. */
+export const FINDING_EVENTS = {
+  hate_crime: 'finding_hate_crime',
+  not_hate_crime: 'finding_not_hate_crime',
+  under_review: 'finding_under_review',
+} as const satisfies Record<StatedFinding, LegalEventType>
+export type FindingEventType = (typeof FINDING_EVENTS)[StatedFinding]
+/** The finding each official-finding event records. */
+export const EVENT_FINDING: Record<FindingEventType, StatedFinding> = {
+  finding_hate_crime: 'hate_crime',
+  finding_not_hate_crime: 'not_hate_crime',
+  finding_under_review: 'under_review',
+}
+export const FINDING_EVENT_TYPES = Object.keys(EVENT_FINDING) as FindingEventType[]
+export const isFindingEvent = (t: LegalEventType): t is FindingEventType => t in EVENT_FINDING
+/** The finding each legal event states: the official-finding events, and a hate-crime charge (prosecutors who charge a hate crime say it was one). */
+export const FINDING_OF_EVENT: Partial<Record<LegalEventType, StatedFinding>> = { ...EVENT_FINDING, hate_crime_charge_filed: 'hate_crime' }
+/** Who counts as an authority for an official finding. The methodology and the news scan's instructions say the same. */
+export const FINDING_AUTHORITIES =
+  'police and sheriffs, prosecutors (district attorneys, state attorneys general and U.S. Attorneys), the FBI and the Justice Department, and state civil-rights agencies'
 
 // ---------------------------------------------------------------------------
 // Small shared enums
