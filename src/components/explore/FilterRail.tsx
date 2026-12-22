@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import {
   LEGAL_STATUSES,
   LEGAL_STATUS_META,
+  OFFICIAL_FINDINGS,
+  OFFICIAL_FINDING_META,
   PERPETRATOR_TYPES,
   PERPETRATOR_TYPE_META,
   SEVERITIES,
@@ -97,10 +99,12 @@ export function FilterRail({ filters, view }: { filters: Filters; view: ViewStat
           />
         </Group>
 
-        <Group legend="Legal status" open={filters.status.length > 0 || filters.hc.length > 0}>
+        <Group legend="Legal status" open={filters.status.length > 0 || filters.hc.length > 0 || filters.finding.length > 0}>
           <Checks name="status" values={LEGAL_STATUSES} checked={filters.status} label={(s) => LEGAL_STATUS_META[s].label} />
           <p className="field-label sheet-sublabel">Hate-crime charge filed</p>
           <Checks name="hc" values={YES_NO_UNKNOWN} checked={filters.hc} label={(h) => YES_NO_UNKNOWN_META[h].label} />
+          <p className="field-label sheet-sublabel">Official bias finding</p>
+          <Checks name="finding" values={OFFICIAL_FINDINGS} checked={filters.finding} label={(x) => OFFICIAL_FINDING_META[x].label} />
         </Group>
 
         <Group legend="Perpetrator" open={filters.perp.length > 0}>

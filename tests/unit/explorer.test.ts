@@ -156,7 +156,8 @@ describe('exports', () => {
     expect(queryInWords(parseFilters(qs('v=2,3')))).toBe('Verified incidents (V2 and V3), all dates and places')
   })
   it('every records download and the column chooser carry auto_published and single_editor_review, with their documentation', () => {
-    expect(FIELD_COLUMNS.slice(-2)).toEqual(['auto_published', 'single_editor_review'])
+    // Columns are added to the end of the view; the official finding came after these (DECISIONS.md, item 97).
+    expect(FIELD_COLUMNS.slice(-4)).toEqual(['auto_published', 'single_editor_review', 'official_finding', 'official_finding_date'])
     expect(KEY_FIELDS).toContain('auto_published')
     expect(KEY_FIELDS).toContain('single_editor_review')
     const doc = columnsSheet(EXPORT_FIELDS).rows.find((r) => r[0] === 'auto_published')

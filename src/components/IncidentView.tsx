@@ -13,6 +13,7 @@ import {
   LEGAL_EVENT_META,
   LEGAL_EVENT_TYPES,
   LOCATION_PRECISION_META,
+  OFFICIAL_FINDING_META,
   PERPETRATOR_TYPE_META,
   SEVERITY_META,
   SOURCE_TYPE_META,
@@ -39,6 +40,7 @@ import type { PublicCase, PublicChange, PublicLegalEvent, PublicSource, PublicSt
 import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { caseProgress } from '@/lib/case-progress'
 import { formatDate, formatDateRange, formatPlace, formatTimestamp, plural } from '@/lib/format'
+import { investigatingAgencies, officialFinding } from '@/lib/official-finding'
 import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { stateName } from '@/lib/states'
 import { legalLabel } from './Badges'
@@ -71,6 +73,7 @@ export type IncidentViewData = {
   verificationLevel: VerificationLevel
   legalStatus: LegalStatus | null
   hateCrimeCharged: YesNoUnknown
+  /** The agencies the record lists; those its legal events name are added from them (src/lib/official-finding.ts). */
   agenciesInvolved: string[]
   sourceTypes: SourceType[]
   sources: PublicSource[]
@@ -165,6 +168,15 @@ export function IncidentView({
   const events = [...data.legalEvents].sort((a, b) => a.date.localeCompare(b.date) || order(a.event_type) - order(b.event_type))
   const steps = caseProgress({ events, status: data.legalStatus, dateStart: data.dateStart, sourceDates: data.sources.map((s) => s.published_date) })
   const place = formatPlace(data.city, data.stateCode) || stateName(data.stateCode)
+  const agencies = investigatingAgencies(data.agenciesInvolved, data.legalEvents)
+  const finding = officialFinding(data.legalEvents, data)
+  const ref = (n: number | null) =>
+    n ? (
+      <>
+        {'\u2060'}
+        <SourceRef n={n} href={`#${idPrefix}-source-${n}`} />
+      </>
+    ) : null
 
   return (
     <article aria-labelledby={`${idPrefix}-title`} className="record">
@@ -291,6 +303,7 @@ export function IncidentView({
                         ) : null}
                       </span>
                       <span className="item-meta">
+                        {e.agency ? `${e.agency}, ` : ''}
                         <time dateTime={e.date}>{formatDate(e.date)}</time>
                         {data.cases.length > 1 && e.case_id ? `, case ${e.case_id}` : ''}
                       </span>
@@ -396,6 +409,31 @@ export function IncidentView({
               <Fact term="Hate-crime charge">
                 {data.hateCrimeCharged === 'unknown' && data.legalStatus && PRE_CHARGE.includes(data.legalStatus) ? 'No charges known' : yesNo(data.hateCrimeCharged)}
               </Fact>
+              <Fact term="Investigating agency">
+                {agencies.length
+                  ? agencies.map((a) => (
+                      <span key={a.name} className="fact-line">
+                        {a.name}
+                        {ref(a.sourceN)}
+                      </span>
+                    ))
+                  : 'None named in sources'}
+              </Fact>
+              <Fact term="Official bias finding">
+                <span className="fact-line">
+                  {OFFICIAL_FINDING_META[finding.finding].label}
+                  {ref(finding.sourceN)}
+                </span>
+                {/* Who stated it and when, a line each, so neither breaks in the narrow column. */}
+                {finding.agency ? <span className="fact-meta">{finding.agency}</span> : null}
+                {finding.date ? (
+                  <span className="fact-meta">
+                    <time dateTime={finding.date}>{formatDate(finding.date)}</time>
+                  </span>
+                ) : finding.finding !== 'no_statement' ? (
+                  <span className="fact-meta">Date not recorded</span>
+                ) : null}
+              </Fact>
               <Fact term="Perpetrator">
                 {/* "Unknown" reads as a finding; the sources simply do not say. */}
                 {data.perpetratorType === 'unknown' ? 'Not identified in sources' : PERPETRATOR_TYPE_META[data.perpetratorType].label}
@@ -404,7 +442,6 @@ export function IncidentView({
               </Fact>
               <Fact term="Injuries and deaths">{casualties(data.deaths, data.injuries)}</Fact>
               <Fact term="Property damage">{yesNo(data.propertyDamage)}</Fact>
-              <Fact term="Agencies">{data.agenciesInvolved.length ? data.agenciesInvolved.join('; ') : 'None named in sources'}</Fact>
               <Fact term="Bias indicators">{data.biasIndicators.length ? phrase(data.biasIndicators.map((b) => BIAS_INDICATOR_META[b].label)) : 'None recorded'}</Fact>
               {publicLevel ? (
                 <Fact term="Verification">

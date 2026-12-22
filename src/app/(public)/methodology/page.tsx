@@ -6,12 +6,15 @@ import { SideNav } from '@/components/SideNav'
 import {
   BIAS_INDICATORS,
   BIAS_INDICATOR_META,
+  FINDING_AUTHORITIES,
   INCIDENT_TYPES,
   INCIDENT_TYPE_META,
   LEGAL_STATUSES,
   LEGAL_STATUS_META,
   METHODOLOGY_EFFECTIVE_DATE,
   METHODOLOGY_VERSION,
+  OFFICIAL_FINDINGS,
+  OFFICIAL_FINDING_META,
   REVIEW_CHECKLIST,
   SEVERITIES,
   SEVERITY_META,
@@ -26,7 +29,8 @@ import { INCLUSION_CRITERIA, INCLUSION_EXCLUSIONS, INCLUSION_POLICY_NOTE } from 
 
 export const metadata: Metadata = {
   title: 'Methodology',
-  description: 'Inclusion rules, taxonomy, verification levels, legal status, editorial standards, corrections, and how these counts compare with others.',
+  description:
+    'Inclusion rules, taxonomy, verification levels, legal status, official findings, editorial standards, corrections, and how these counts compare with others.',
 }
 
 const SECTIONS = [
@@ -35,6 +39,7 @@ const SECTIONS = [
   { id: 'severity', title: 'Severity' },
   { id: 'verification', title: 'Verification' },
   { id: 'legal', title: 'Legal status' },
+  { id: 'findings', title: 'Official findings' },
   { id: 'corrections', title: 'Corrections' },
   { id: 'language', title: 'Language and naming' },
   { id: 'standards', title: 'Editorial standards' },
@@ -234,6 +239,48 @@ export default function MethodologyPage() {
                   </div>
                 ))}
               </dl>
+            </More>
+          </Section>
+
+          <Section id="findings" title="Official findings">
+            <p className="t-body">
+              What authorities say about a bias motive, recorded as they state it, apart from the legal status. Every record shows one of four findings and the
+              agency investigating it.
+            </p>
+            <dl className="defs">
+              {OFFICIAL_FINDINGS.map((f) => (
+                <div key={f} id={`finding-${f}`}>
+                  <dt>{OFFICIAL_FINDING_META[f].label}</dt>
+                  <dd>{OFFICIAL_FINDING_META[f].description}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="t-body">
+              An authority is one of the {FINDING_AUTHORITIES}. What a victim, an advocacy group or anyone else says about a motive is not an official finding.
+            </p>
+            <p className="t-body">
+              Only a statement that it was a hate crime or bias-motivated, or a hate-crime charge, is a finding that it was one. Authorities who say they are
+              investigating it as a hate crime, or as a possible one, have not found it: that is under review.
+            </p>
+            <p className="t-body">
+              A finding is reported as stated, not judged: the record gives what the authority said, when, and the source that reports it. A record is included on
+              its own bias indicators, so it can stand while authorities say nothing, or say it was not a hate crime.
+            </p>
+            <More title="How findings and agencies are recorded">
+              <p className="t-body">
+                Each statement is a dated event on the record’s legal timeline, with the agency that made it and its source. The latest is the record’s finding; a
+                later statement does not erase an earlier one. A hate-crime charge or bias enhancement counts as a finding that it was a hate crime, dated by the
+                charge. A record published before findings were dated, whose bias indicators include an official finding or that records a hate-crime charge, shows
+                that finding without a date.
+              </p>
+              <p className="t-body">
+                The investigating agency is each police department, sheriff, prosecutor’s office, the FBI or other agency the sources say is investigating or
+                prosecuting the incident, under the name they give it. A legal event names the agency that took the step.
+              </p>
+              <p className="t-body">
+                The news scan fills both from the articles it reads, each event dated and citing its article; editors correct them. Explore filters and counts
+                records by finding, and every download carries it, with its date.
+              </p>
             </More>
           </Section>
 

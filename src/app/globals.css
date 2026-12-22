@@ -1422,6 +1422,22 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  /* A value of several lines: one per agency; a finding, then who said it and when. */
+  .fact-line,
+  .fact-meta {
+    display: block;
+  }
+  .fact-line + .fact-line {
+    margin-top: 4px;
+  }
+  .fact-meta {
+    margin-top: 3px;
+    font-size: var(--fs-15);
+    color: var(--text-muted);
+  }
+  .fact-meta + .fact-meta {
+    margin-top: 0;
+  }
   /* Case progress: five steps, filled when reached. */
   .steps {
     list-style: none;

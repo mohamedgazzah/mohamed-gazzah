@@ -1,5 +1,5 @@
 {
-  "id": "ad8d1ad8-5f31-4f28-bc8d-b38cbc08b6d4",
+  "id": "c25df07d-d99e-4460-b968-cf43cead7cbe",
   "prevId": "9b30a231-4405-4b69-9378-a43ffe496a9b",
   "version": "7",
   "dialect": "postgresql",
@@ -584,106 +584,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "record.duplicate_dismissals": {
-      "name": "duplicate_dismissals",
-      "schema": "record",
-      "columns": {
-        "incident_a": {
-          "name": "incident_a",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "incident_b": {
-          "name": "incident_b",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dismissed_by": {
-          "name": "dismissed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "duplicate_dismissals_incident_a_incidents_id_fk": {
-          "name": "duplicate_dismissals_incident_a_incidents_id_fk",
-          "tableFrom": "duplicate_dismissals",
-          "tableTo": "incidents",
-          "schemaTo": "record",
-          "columnsFrom": [
-            "incident_a"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "duplicate_dismissals_incident_b_incidents_id_fk": {
-          "name": "duplicate_dismissals_incident_b_incidents_id_fk",
-          "tableFrom": "duplicate_dismissals",
-          "tableTo": "incidents",
-          "schemaTo": "record",
-          "columnsFrom": [
-            "incident_b"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "duplicate_dismissals_dismissed_by_users_id_fk": {
-          "name": "duplicate_dismissals_dismissed_by_users_id_fk",
-          "tableFrom": "duplicate_dismissals",
-          "tableTo": "users",
-          "schemaTo": "record",
-          "columnsFrom": [
-            "dismissed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "duplicate_dismissals_incident_a_incident_b_pk": {
-          "name": "duplicate_dismissals_incident_a_incident_b_pk",
-          "columns": [
-            "incident_a",
-            "incident_b"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "duplicate_dismissals_order": {
-          "name": "duplicate_dismissals_order",
-          "value": "\"record\".\"duplicate_dismissals\".\"incident_a\" < \"record\".\"duplicate_dismissals\".\"incident_b\""
-        }
-      },
-      "isRLSEnabled": false
-    },
     "record.id_counters": {
       "name": "id_counters",
       "schema": "record",
@@ -1114,12 +1014,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "combined_into": {
-          "name": "combined_into",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -1191,21 +1085,6 @@
           "method": "btree",
           "with": {}
         },
-        "incidents_combined_into_idx": {
-          "name": "incidents_combined_into_idx",
-          "columns": [
-            {
-              "expression": "combined_into",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "incidents_date_idx": {
           "name": "incidents_date_idx",
           "columns": [
@@ -1265,20 +1144,6 @@
             "id"
           ],
           "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "incidents_combined_into_incidents_id_fk": {
-          "name": "incidents_combined_into_incidents_id_fk",
-          "tableFrom": "incidents",
-          "tableTo": "incidents",
-          "schemaTo": "record",
-          "columnsFrom": [
-            "combined_into"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
           "onUpdate": "no action"
         },
         "incidents_created_by_users_id_fk": {
@@ -1343,14 +1208,6 @@
         "incidents_excluded_reason": {
           "name": "incidents_excluded_reason",
           "value": "\"record\".\"incidents\".\"workflow_status\" <> 'excluded' OR coalesce(trim(\"record\".\"incidents\".\"exclusion_reason\"), '') <> ''"
-        },
-        "incidents_combined_not_self": {
-          "name": "incidents_combined_not_self",
-          "value": "\"record\".\"incidents\".\"combined_into\" IS NULL OR \"record\".\"incidents\".\"combined_into\" <> \"record\".\"incidents\".\"id\""
-        },
-        "incidents_combined_unpublished": {
-          "name": "incidents_combined_unpublished",
-          "value": "\"record\".\"incidents\".\"combined_into\" IS NULL OR \"record\".\"incidents\".\"workflow_status\" = 'unpublished'"
         }
       },
       "isRLSEnabled": false
@@ -1569,6 +1426,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "agency": {
+          "name": "agency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1647,7 +1510,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "legal_events_agency_text": {
+          "name": "legal_events_agency_text",
+          "value": "\"record\".\"legal_events\".\"agency\" IS NULL OR char_length(btrim(\"record\".\"legal_events\".\"agency\")) BETWEEN 1 AND 200"
+        }
+      },
       "isRLSEnabled": false
     },
     "record.news_backfills": {
@@ -3841,6 +3709,9 @@
       "values": [
         "reported",
         "under_investigation",
+        "finding_under_review",
+        "finding_hate_crime",
+        "finding_not_hate_crime",
         "suspect_identified",
         "arrested",
         "charged",
@@ -4058,32 +3929,6 @@
   "roles": {},
   "policies": {},
   "views": {
-    "record_public.combined_records": {
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "combined_into": {
-          "name": "combined_into",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "combined_at": {
-          "name": "combined_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "name": "combined_records",
-      "schema": "record_public",
-      "isExisting": true,
-      "materialized": false
-    },
     "record_public.dataset_files": {
       "columns": {
         "version": {
@@ -4480,11 +4325,17 @@
           "primaryKey": false,
           "notNull": true
         },
-        "combined_ids": {
-          "name": "combined_ids",
-          "type": "text[]",
+        "official_finding": {
+          "name": "official_finding",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "official_finding_date": {
+          "name": "official_finding_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
         },
         "search_text": {
           "name": "search_text",

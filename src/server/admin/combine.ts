@@ -16,9 +16,10 @@
 import 'server-only'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { adminDb, withActor } from '@/db/admin'
-import { INCIDENT_TYPE_META, LEGAL_STATUS_META, REVIEW_CHECKLIST, SOURCE_TYPE_META, TARGET_TYPE_META, type WorkflowStatus } from '@/db/enums'
+import { INCIDENT_TYPE_META, LEGAL_STATUS_META, OFFICIAL_FINDING_META, REVIEW_CHECKLIST, SOURCE_TYPE_META, TARGET_TYPE_META, type WorkflowStatus } from '@/db/enums'
 import { duplicateDismissals, incidents, publishedIncidents, sources, type Incident, type PublicSource } from '@/db/schema'
 import { formatDate, formatPlace, todayIso } from '@/lib/format'
+import { agencyNames, officialFinding, type TimelineEvent } from '@/lib/official-finding'
 import { stateByFips } from '@/lib/states'
 import { splitSentences, stripMarkers } from '@/lib/summary'
 import type { IncidentDraftInput } from '@/lib/validation'
@@ -187,6 +188,19 @@ function recordText(id: string, d: IncidentDraftInput, renumber?: ReadonlyMap<nu
   }
 }
 
+/** A draft's legal steps, as the official-finding rules read them. */
+const timelineOf = (d: IncidentDraftInput): TimelineEvent[] => {
+  const n = new Map(d.sources.map((s, i) => [s.id, i + 1]))
+  return d.legalEvents.map((e) => ({ date: e.date, event_type: e.eventType, agency: e.agency, source_n: n.get(e.sourceId) ?? null }))
+}
+
+/** The official bias finding in words, with its date, agency and source: "Under review (Dec 21, 2026, Riverside County Sheriff’s Office) [2]". */
+function findingText(d: IncidentDraftInput): string {
+  const f = officialFinding(timelineOf(d), d)
+  const when = [f.date ? formatDate(f.date) : '', f.agency ?? ''].filter(Boolean).join(', ')
+  return `${OFFICIAL_FINDING_META[f.finding].description}${when ? ` (${when})` : ''}${f.sourceN ? ` [${f.sourceN}]` : ''}`
+}
+
 export function combineInput(keep: CombineSideView, retire: CombineSideView, m: Merged): CombineInput {
   const d = m.draft
   return {
@@ -198,6 +212,8 @@ export function combineInput(keep: CombineSideView, retire: CombineSideView, m: 
       `Type: ${d.incidentTypes.map((t) => INCIDENT_TYPE_META[t].label).join(', ')}`,
       `Target: ${TARGET_TYPE_META[d.targetType].label}`,
       `Legal status: ${d.legalStatus ? LEGAL_STATUS_META[d.legalStatus].label : 'not set'}`,
+      `Official bias finding: ${findingText(d)}`,
+      `Investigating agencies: ${agencyNames(d.agenciesInvolved, timelineOf(d)).join(', ') || 'none named'}`,
     ],
     sources: d.sources.map((s, i) => `[${i + 1}] ${s.outlet} (${SOURCE_TYPE_META[s.sourceType].label.toLowerCase()})`),
   }

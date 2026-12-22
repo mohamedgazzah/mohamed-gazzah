@@ -58,7 +58,7 @@ function coachella(): { keep: CombineSide; retire: CombineSide } {
         claimAttribution: null,
       },
     ],
-    legalEvents: [{ id: id(), date: '2026-12-22', eventType: 'arrested', description: 'A juvenile was taken into custody.', sourceId: cair, caseId: null }],
+    legalEvents: [{ id: id(), date: '2026-12-22', eventType: 'arrested', description: 'A juvenile was taken into custody.', sourceId: cair, caseId: null, agency: null }],
   }
   const retire: IncidentDraftInput = {
     ...emptyDraftForTest(),
@@ -91,7 +91,17 @@ function coachella(): { keep: CombineSide; retire: CombineSide } {
         claimAttribution: null,
       },
     ],
-    legalEvents: [{ id: id(), date: '2026-12-21', eventType: 'arrested', description: 'A juvenile was taken into custody.', sourceId: patch, caseId: null }],
+    legalEvents: [
+      {
+        id: id(),
+        date: '2026-12-21',
+        eventType: 'arrested',
+        description: 'A juvenile was taken into custody.',
+        sourceId: patch,
+        caseId: null,
+        agency: 'Riverside County Sheriff’s Office',
+      },
+    ],
   }
   const live = (d: IncidentDraftInput): PublicSource[] =>
     d.sources.map((s, i) => ({
@@ -198,7 +208,7 @@ describe('mergeRecords', () => {
     retire.draft.legalStatus = 'charged'
     retire.draft.severity = 4
     retire.draft.incidentTypes = ['THRT', 'HARS']
-    retire.draft.legalEvents.push({ id: id(), date: '2026-12-23', eventType: 'charged', description: 'Charged.', sourceId: retire.draft.sources[0]!.id, caseId: null })
+    retire.draft.legalEvents.push({ id: id(), date: '2026-12-23', eventType: 'charged', description: 'Charged.', sourceId: retire.draft.sources[0]!.id, caseId: null, agency: null })
     retire.draft.perpetratorType = 'individual'
     retire.draft.perpetratorCount = 1
     const m = mergeRecords(keep, retire, { today: TODAY })
@@ -245,6 +255,81 @@ describe('mergeRecords', () => {
     retire.liveSources = []
     const m = mergeRecords(keep, retire, { today: TODAY })
     expect(m.problems.join(' ')).toMatch(/at most 50/)
+  })
+})
+
+describe('agencies and official findings', () => {
+  type Event = IncidentDraftInput['legalEvents'][number]
+  const event = (side: CombineSide, over: Partial<Event>): Event => ({
+    id: id(),
+    date: '2026-12-22',
+    eventType: 'arrested',
+    description: '',
+    sourceId: side.draft.sources[0]!.id,
+    caseId: null,
+    agency: null,
+    ...over,
+  })
+
+  it('lists one step both records give once, as the report that names the agency gives it', () => {
+    const { keep, retire } = coachella()
+    const m = mergeRecords(keep, retire, { today: TODAY })
+    expect(m.draft.legalEvents).toEqual([
+      expect.objectContaining({ id: keep.draft.legalEvents[0]!.id, date: '2026-12-21', eventType: 'arrested', agency: 'Riverside County Sheriff’s Office', sourceId: m.draft.sources[1]!.id }),
+    ])
+    expect(m.notes.join(' ')).toMatch(/One legal step both records give is listed once/)
+  })
+
+  it('keeps each agency’s finding, and every agency, once', () => {
+    const { keep, retire } = coachella()
+    keep.draft.legalEvents.push(event(keep, { eventType: 'finding_under_review', date: '2026-12-22', agency: 'Riverside County Sheriff’s Office' }))
+    retire.draft.legalEvents.push(
+      event(retire, { eventType: 'finding_under_review', date: '2026-12-23', agency: 'riverside county  sheriff’s office' }),
+      event(retire, { eventType: 'finding_under_review', date: '2026-12-21', agency: 'FBI' }),
+    )
+    retire.draft.agenciesInvolved = ['RIVERSIDE COUNTY SHERIFF’S OFFICE', 'FBI']
+    const m = mergeRecords(keep, retire, { today: TODAY })
+    const findings = m.draft.legalEvents.filter((e) => e.eventType === 'finding_under_review')
+    // The sheriff's statement, given by both, once (the earlier report's); the FBI's, another agency's, kept.
+    expect(findings.map((e) => [e.date, e.agency])).toEqual([
+      ['2026-12-21', 'FBI'],
+      ['2026-12-22', 'Riverside County Sheriff’s Office'],
+    ])
+    expect(findings[1]!.sourceId).toBe(keep.draft.sources[0]!.id)
+    expect(m.draft.agenciesInvolved).toEqual(['RIVERSIDE COUNTY SHERIFF’S OFFICE', 'FBI'])
+    const rows = Object.fromEntries(comparisonRows(keep.draft, retire.draft, m.draft).map((r) => [r.label, r]))
+    expect(rows['Investigating agencies']!.keep).toBe('Riverside County Sheriff’s Office')
+    expect(rows['Investigating agencies']!.combined).toBe('RIVERSIDE COUNTY SHERIFF’S OFFICE, FBI')
+    expect(rows['Official bias finding']!.combined).toBe('Under review, Dec 22, 2026, Riverside County Sheriff’s Office [1]')
+    expect(rows['Legal steps']!.combined).toContain('Official finding: under review, Dec 21, 2026, FBI [2]')
+  })
+
+  it('takes the later finding the other record dates, with the bias indicator in step', () => {
+    const { keep, retire } = coachella()
+    keep.draft.legalEvents.push(event(keep, { eventType: 'finding_under_review', date: '2026-12-22', agency: 'Riverside County Sheriff’s Office' }))
+    retire.draft.legalEvents.push(event(retire, { eventType: 'finding_hate_crime', date: '2026-12-29', agency: 'Riverside County District Attorney' }))
+    const m = mergeRecords(keep, retire, { today: '2026-12-30' })
+    expect(m.problems).toEqual([])
+    expect(m.draft.biasIndicators).toEqual(['target_selection', 'official_finding'])
+    expect(m.notes).toContain('Bias indicator: adds official finding, as authorities say it was a hate crime.')
+    expect(m.notes).toContain('Official bias finding: hate crime, as US-2026-0003 records it (US-2026-0002 says under review).')
+    expect(knownTexts(keep.draft, retire.draft)).toContain('Riverside County District Attorney')
+  })
+
+  it('leaves a bias indicator the kept record’s editor set against its own finding as it is', () => {
+    const { keep, retire } = coachella()
+    keep.draft.biasIndicators = ['target_selection', 'official_finding']
+    keep.draft.legalEvents.push(event(keep, { eventType: 'finding_under_review', date: '2026-12-22' }))
+    retire.draft.legalEvents.push(event(retire, { eventType: 'finding_not_hate_crime', date: '2026-12-23' }))
+    expect(mergeRecords(keep, retire, { today: TODAY }).draft.biasIndicators).toEqual(['target_selection', 'official_finding'])
+  })
+
+  it('matches each of the kept record’s steps to one of the other’s at most', () => {
+    const { keep, retire } = coachella()
+    retire.draft.legalEvents = [event(retire, { date: '2026-12-20' }), event(retire, { date: '2026-12-23' })]
+    const m = mergeRecords(keep, retire, { today: TODAY })
+    expect(m.draft.legalEvents.map((e) => e.date)).toEqual(['2026-12-20', '2026-12-23'])
+    expect(m.draft.legalEvents[0]!.id).toBe(keep.draft.legalEvents[0]!.id)
   })
 })
 

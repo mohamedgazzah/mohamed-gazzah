@@ -3,13 +3,14 @@
  * the kept record's next revision, built from both. Pure functions, so every
  * rule is unit-tested (tests/unit/combine-proposal.test.ts); loading, the
  * model's rewrite and the votes are in ./combine.ts, and the database's own
- * rules in drizzle/0010_combine_records.sql.
+ * rules in drizzle/0013_combine_records_rules.sql.
  *
  *  - mergeRecords(): every field. The kept record's sources keep their numbers
  *    and the retired record's are added after them, so every citation stays
  *    valid; the earlier date, the more precise place, the union of types,
- *    targets and dated legal steps, the higher severity, the furthest legal
- *    status, and verification by the shared independence rule.
+ *    targets, agencies and dated legal steps (official findings among them,
+ *    each with its agency), the higher severity, the furthest legal status,
+ *    and verification by the shared independence rule.
  *  - fallbackSummary(): the summary when the model cannot write one: both
  *    records' sentences, the retired record's markers renumbered.
  *  - checkCombinedText(): what a title and summary must pass, whoever wrote them.
@@ -25,6 +26,7 @@ import {
   LEGAL_EVENT_META,
   LEGAL_STATUS_META,
   LOCATION_PRECISION_META,
+  OFFICIAL_FINDING_META,
   PERPETRATOR_TYPE_META,
   SEVERITY_META,
   SOURCE_TYPE_META,
@@ -42,6 +44,7 @@ import {
 import type { PublicSource } from '@/db/schema'
 import { formatDate, formatDateRange, formatPlace } from '@/lib/format'
 import { independentOutlets } from '@/lib/news-sources'
+import { investigatingAgencies, latestFinding, officialFinding, withOfficialFinding, type TimelineEvent } from '@/lib/official-finding'
 import { US_STATES, stateByFips } from '@/lib/states'
 import { lintSummary, splitSentences, stripMarkers } from '@/lib/summary'
 import { incidentDraftInput, type IncidentDraftInput, type LegalEventInput, type SourceInput, type StatementInput } from '@/lib/validation'
@@ -56,7 +59,7 @@ import { TITLED_NAME, namesIn } from '@/server/jobs/news/autopublish'
  * #fragment or a trailing slash do not make two sources of one: the host in
  * lower case without "www.", "amp." or "m.", the path without a trailing
  * slash, the query as it is. Mirrors record.source_key() in
- * drizzle/0010_combine_records.sql, which the database checks a combination
+ * drizzle/0013_combine_records_rules.sql, which the database checks a combination
  * with (tests/db/combine-records.test.ts keeps them in sync).
  */
 export function sourceKey(url: string): string {
@@ -115,6 +118,39 @@ export type Merged = {
 
 const fold = (s: string | null | undefined) => (s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLowerCase()
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000)
+
+/** Legal events as the official-finding rules read them (src/lib/official-finding.ts). */
+const timeline = (d: IncidentDraftInput): TimelineEvent[] => {
+  const n = new Map(d.sources.map((s, i) => [s.id, i + 1]))
+  return d.legalEvents.map((e) => ({ date: e.date, event_type: e.eventType, agency: e.agency, source_n: n.get(e.sourceId) ?? null }))
+}
+const agencyKey = (a: string | null | undefined) => fold(a) || null
+const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x))
+
+/**
+ * Whether two legal events are one step both records give: the same type,
+ * dated within three days of each other (a report a day or two after the
+ * step), and the same agency, or one of them names none. Two agencies'
+ * findings stay two steps.
+ */
+export function sameStep(a: LegalEventInput, b: LegalEventInput): boolean {
+  if (a.eventType !== b.eventType || Math.abs(daysBetween(a.date, b.date)) > 3) return false
+  const x = agencyKey(a.agency)
+  const y = agencyKey(b.agency)
+  return !x || !y || x === y
+}
+
+/**
+ * Of one step both records give, the one listed, taken whole so its date,
+ * words, agency and case stay with the source that reports them: the one that
+ * names the agency, then the one linked to a court case, then the earlier;
+ * the kept record's when they are alike.
+ */
+function listedStep(k: LegalEventInput, r: LegalEventInput): 'keep' | 'retire' {
+  if (!agencyKey(k.agency) !== !agencyKey(r.agency)) return agencyKey(r.agency) ? 'retire' : 'keep'
+  if (!k.caseId !== !r.caseId) return r.caseId ? 'retire' : 'keep'
+  return r.date < k.date ? 'retire' : 'keep'
+}
 
 const LOCATION_RANK: Record<LocationPrecision, number> = {
   exact_public_place: 3,
@@ -287,32 +323,30 @@ export function mergeRecords(keep: CombineSide, retire: CombineSide, opts: { tod
       : LEGAL_RANK[r.legalStatus] > LEGAL_RANK[k.legalStatus]
         ? r.legalStatus
         : k.legalStatus
+  // Every dated step of both. A step both give is listed once (sameStep(), listedStep()); each of the kept record's steps stands for one of the other's at most.
   const events: LegalEventInput[] = k.legalEvents.map((e) => ({ ...e }))
+  const matched = new Set<number>()
   let mergedSteps = 0
   for (const e of r.legalEvents) {
     const sourceId = sourceIds.get(e.sourceId)
     if (!sourceId) continue
-    // The same step within three days is one step, dated by the earlier report.
-    const same = events.findIndex((x) => x.eventType === e.eventType && Math.abs(daysBetween(x.date, e.date)) <= 3)
+    let same = -1
+    k.legalEvents.forEach((x, i) => {
+      if (matched.has(i) || !sameStep(x, e)) return
+      if (same < 0 || Math.abs(daysBetween(x.date, e.date)) < Math.abs(daysBetween(k.legalEvents[same]!.date, e.date))) same = i
+    })
     if (same < 0) {
       events.push({ ...e, id: newId(), sourceId })
       continue
     }
+    matched.add(same)
     mergedSteps++
-    const x = events[same]!
-    if (e.date < x.date)
-      events[same] = {
-        ...x,
-        date: e.date,
-        sourceId,
-        description: x.description || e.description,
-      }
-    else if (!x.description && e.description) events[same] = { ...x, description: e.description }
+    if (listedStep(k.legalEvents[same]!, e) === 'retire') events[same] = { ...e, id: k.legalEvents[same]!.id, sourceId }
   }
   events.sort((a, b) => a.date.localeCompare(b.date))
   if (mergedSteps)
     notes.push(
-      `${mergedSteps === 1 ? 'One legal step' : `${mergedSteps} legal steps`} both records give ${mergedSteps === 1 ? 'is' : 'are'} listed once, dated by the earlier report.`,
+      `${mergedSteps === 1 ? 'One legal step' : `${mergedSteps} legal steps`} both records give ${mergedSteps === 1 ? 'is' : 'are'} listed once: as the report that names the agency gives it, or else the earlier report.`,
     )
 
   // Statements: every one, once.
@@ -338,6 +372,31 @@ export function mergeRecords(keep: CombineSide, retire: CombineSide, opts: { tod
   } else if (k.verificationLevel !== verificationLevel) {
     notes.push(`Verification: ${verificationLevel}, from ${retire.id}.`)
   }
+
+  // The official bias finding follows from the legal steps; the "official finding" bias indicator is kept in step with it, as in the leads inbox, if the kept record's was.
+  const hateCrimeCharged = YES_RANK[r.hateCrimeCharged] > YES_RANK[k.hateCrimeCharged] ? r.hateCrimeCharged : k.hateCrimeCharged
+  let biasIndicators = union(BIAS_INDICATORS, k.biasIndicators, r.biasIndicators)
+  const combinedTimeline = timeline({ ...k, sources, legalEvents: events })
+  const stated = latestFinding(combinedTimeline).finding
+  const keptInStep = sameSet(withOfficialFinding(k.biasIndicators, latestFinding(timeline(k)).finding), k.biasIndicators)
+  if (stated !== 'no_statement' && keptInStep) {
+    const inStep = withOfficialFinding(biasIndicators, stated)
+    if (!inStep.length) notes.push('The bias indicator “official finding” stays, as it is the only one, though the latest official finding says otherwise; an editor decides.')
+    else if (!sameSet(inStep, biasIndicators)) {
+      notes.push(
+        inStep.includes('official_finding')
+          ? 'Bias indicator: adds official finding, as authorities say it was a hate crime.'
+          : 'Bias indicator: leaves out official finding, as authorities no longer say it was a hate crime.',
+      )
+      biasIndicators = inStep
+    }
+  }
+  const findingBefore = officialFinding(timeline(k), k)
+  const findingAfter = officialFinding(combinedTimeline, { biasIndicators, hateCrimeCharged })
+  if (findingAfter.finding !== findingBefore.finding)
+    notes.push(
+      `Official bias finding: ${OFFICIAL_FINDING_META[findingAfter.finding].label.toLowerCase()}, as ${retire.id} records it (${keep.id} says ${OFFICIAL_FINDING_META[findingBefore.finding].label.toLowerCase()}).`,
+    )
 
   // Editor notes: both, and what was done.
   const stamp = `Combined from ${retire.id} on ${opts.today}: both records described the same incident. ${
@@ -373,10 +432,10 @@ export function mergeRecords(keep: CombineSide, retire: CombineSide, opts: { tod
     perpetratorType: k.perpetratorType === 'unknown' ? r.perpetratorType : k.perpetratorType,
     perpetratorCount: maxOf(k.perpetratorCount, r.perpetratorCount),
     perpetratorNames: names,
-    biasIndicators: union(BIAS_INDICATORS, k.biasIndicators, r.biasIndicators),
+    biasIndicators,
     verificationLevel,
     legalStatus,
-    hateCrimeCharged: YES_RANK[r.hateCrimeCharged] > YES_RANK[k.hateCrimeCharged] ? r.hateCrimeCharged : k.hateCrimeCharged,
+    hateCrimeCharged,
     agenciesInvolved: unionText(k.agenciesInvolved, r.agenciesInvolved, 20),
     relatedIncidentIds: unionText(k.relatedIncidentIds, r.relatedIncidentIds, 52)
       .filter((id) => id !== keep.id && id !== retire.id)
@@ -388,9 +447,10 @@ export function mergeRecords(keep: CombineSide, retire: CombineSide, opts: { tod
     legalEvents: events.slice(0, 100),
     statements: statements.slice(0, 50),
   }
+  // As it will be saved (saveIncident() parses it the same way), so the page shows exactly that.
   const parsed = incidentDraftInput.safeParse(draft)
   if (!parsed.success) for (const issue of parsed.error.issues) problems.push(`${issue.path.join('.') || 'record'}: ${issue.message}`)
-  return { draft, renumber, added, notes, problems }
+  return { draft: parsed.success ? parsed.data : draft, renumber, added, notes, problems }
 }
 
 /** The combined record with its title and summary. */
@@ -517,8 +577,8 @@ export function checkCombinedText(t: { title: string; summary: string }, ctx: Te
 
 /**
  * The two records' own public text, reviewed when they were published, for
- * checkCombinedText(): titles, summaries, places, agencies, the outlets and
- * the legal steps. Not the sources' headlines or the statements, which can
+ * checkCombinedText(): titles, summaries, places, agencies (listed, and named
+ * by a legal step), the outlets and the legal steps. Not the sources' headlines or the statements, which can
  * name people.
  */
 export function knownTexts(...drafts: IncidentDraftInput[]): string[] {
@@ -529,7 +589,7 @@ export function knownTexts(...drafts: IncidentDraftInput[]): string[] {
     stateByFips(d.stateFips)?.name ?? '',
     ...d.agenciesInvolved,
     ...d.sources.flatMap((s) => [s.outlet, s.claimAttribution ?? '']),
-    ...d.legalEvents.map((e) => e.description),
+    ...d.legalEvents.flatMap((e) => [e.description, e.agency ?? '']),
   ])
 }
 
@@ -554,7 +614,11 @@ const perpetrator = (d: IncidentDraftInput) =>
   `${PERPETRATOR_TYPE_META[d.perpetratorType].label}${d.perpetratorCount ? `, ${d.perpetratorCount}` : ''}${d.perpetratorNames.length ? `: ${d.perpetratorNames.join(', ')}` : ''}`
 const steps = (d: IncidentDraftInput) => {
   const n = new Map(d.sources.map((s, i) => [s.id, i + 1]))
-  return list(d.legalEvents.map((e) => `${LEGAL_EVENT_META[e.eventType].label}, ${formatDate(e.date)} [${n.get(e.sourceId) ?? '?'}]`))
+  return list(d.legalEvents.map((e) => `${LEGAL_EVENT_META[e.eventType].label}, ${formatDate(e.date)}${e.agency ? `, ${e.agency}` : ''} [${n.get(e.sourceId) ?? '?'}]`))
+}
+const finding = (d: IncidentDraftInput) => {
+  const f = officialFinding(timeline(d), d)
+  return `${OFFICIAL_FINDING_META[f.finding].label}${f.date ? `, ${formatDate(f.date)}` : ''}${f.agency ? `, ${f.agency}` : ''}${f.sourceN ? ` [${f.sourceN}]` : ''}`
 }
 const sourceList = (d: IncidentDraftInput) => list(d.sources.map((s, i) => `[${i + 1}] ${s.outlet} (${SOURCE_TYPE_META[s.sourceType].label.toLowerCase()})`))
 
@@ -579,8 +643,9 @@ export function comparisonRows(keep: IncidentDraftInput, retire: IncidentDraftIn
     ['Verification', (d) => `${d.verificationLevel}, ${VERIFICATION_META[d.verificationLevel].label.toLowerCase()}`],
     ['Legal status', (d) => (d.legalStatus ? LEGAL_STATUS_META[d.legalStatus].label : 'Not set')],
     ['Hate-crime charge', (d) => YES_NO_UNKNOWN_META[d.hateCrimeCharged].label],
+    ['Official bias finding', finding],
     ['Legal steps', steps],
-    ['Agencies', (d) => list(d.agenciesInvolved)],
+    ['Investigating agencies', (d) => list(investigatingAgencies(d.agenciesInvolved, timeline(d)).map((a) => a.name))],
     ['Statements', (d) => list(d.statements.map((s) => s.speaker))],
     ['Sources', sourceList],
     ['Tags', (d) => list(d.tags)],

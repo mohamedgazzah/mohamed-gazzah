@@ -348,6 +348,16 @@ after each save.
       - Claude now fills in every field of a record the article states. If Vercel's logs say `the
         API would not compile the full reading`, the scan carries on with a shorter reading (no
         statements, legal steps, county, end date or counts); tell the developers.
+      - **Investigating agency and official finding** (DECISIONS.md, item 97; migrations 0010–0011,
+        applied by the deploy; nothing to set). Each record shows the agencies investigating it and
+        what authorities say about a bias motive, each statement a dated event on its legal timeline.
+        A later news report that dates a new official finding of a record the scan published is added
+        to it with the finding (its change log says so); one the scan may not add by itself (undated,
+        with another legal step, or reversing a finding of bias) becomes an update lead. Records
+        published before keep what they say: "No statement", or a hate-crime finding without a date
+        when they record a hate-crime charge or the "official finding" indicator. With the shorter
+        reading above there are no dated steps, so a reading that states a finding is not published
+        by itself: it becomes a lead, which dates the finding by the article.
    8. **Bluesky** (optional, free; DECISIONS.md, item 93). To follow the public posts of
       organizations and public figures, add `NEWS_SCAN_BLUESKY_ACCOUNTS` with their handles,
       comma-separated (for example `cair.com,cairny.bsky.social`), and redeploy. Each pass reads

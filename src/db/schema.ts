@@ -104,6 +104,8 @@ export type PublicLegalEvent = {
   description: string
   case_id: string | null
   source_n: number | null
+  /** The agency that took the step or made the statement, as its source names it (DECISIONS.md, item 97). */
+  agency: string | null
 }
 export type PublicStatement = {
   speaker: string
@@ -419,7 +421,7 @@ export const incidents = recordSchema.table(
     leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
     /**
      * The record this one was combined into, because both described the same
-     * incident: set only by record.combine_incidents() (drizzle/0010), on a
+     * incident: set only by record.combine_incidents() (drizzle/0013_combine_records_rules.sql), on a
      * record it unpublishes; its address redirects there. Never itself.
      */
     combinedInto: text('combined_into').references((): AnyPgColumn => incidents.id),
@@ -497,7 +499,7 @@ export const incidentCases = recordSchema.table(
  * Two published records an editor judged to be different incidents ("Not the
  * same incident" on the combine page), so the pair is not proposed again.
  * Ordered pair (incident_a < incident_b). Written only through
- * record.dismiss_duplicate() (drizzle/0010), which checks the role and audits.
+ * record.dismiss_duplicate() (drizzle/0013_combine_records_rules.sql), which checks the role and audits.
  */
 export const duplicateDismissals = recordSchema.table(
   'duplicate_dismissals',
@@ -563,9 +565,20 @@ export const legalEvents = recordSchema.table(
     sourceId: uuid('source_id')
       .notNull()
       .references(() => sources.id, { onDelete: 'restrict' }),
+    /**
+     * The agency that took this step or made this statement, as the source
+     * names it ("Plano Police Department", "FBI"). Optional. With the record's
+     * own list (agencies_involved) it makes the investigating agencies the
+     * public record shows, each dated by the first event that names it
+     * (DECISIONS.md, item 97).
+     */
+    agency: text('agency'),
     createdAt: createdAt(),
   },
-  (t) => [index('legal_events_incident_idx').on(t.incidentId, t.date)],
+  (t) => [
+    index('legal_events_incident_idx').on(t.incidentId, t.date),
+    check('legal_events_agency_text', sql`${t.agency} IS NULL OR char_length(btrim(${t.agency})) BETWEEN 1 AND 200`),
+  ],
 )
 
 export const statements = recordSchema.table(
@@ -901,6 +914,9 @@ export const publicIncidents = recordPublicSchema
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
     autoPublished: boolean('auto_published').notNull(),
     singleEditorReview: boolean('single_editor_review').notNull(),
+    /** Derived by the view from legal_events (drizzle/0011_agency_finding_rules.sql), as src/lib/official-finding.ts does. */
+    officialFinding: text('official_finding').$type<E.OfficialFinding>().notNull(),
+    officialFindingDate: date('official_finding_date', { mode: 'string' }),
     combinedIds: text('combined_ids').array().notNull(),
     searchText: text('search_text').notNull(),
     searchDocument: tsvector('search_document').notNull(),
@@ -909,7 +925,7 @@ export const publicIncidents = recordPublicSchema
 
 /**
  * Records combined into another because both described the same incident
- * (record.combine_incidents(), drizzle/0010): the retired id, the live record
+ * (record.combine_incidents(), drizzle/0013_combine_records_rules.sql): the retired id, the live record
  * it now redirects to, and when it was combined. Nothing else.
  */
 export const publicCombinedRecords = recordPublicSchema
@@ -1065,7 +1081,12 @@ export const PUBLIC_FIELD_DOCS: Record<keyof PublicIncident, FieldDoc> = {
     allowed: allowed(E.YES_NO_UNKNOWN),
     exported: true,
   },
-  agenciesInvolved: { type: 'string[]', description: 'Police, prosecutors and other agencies named in sources.', exported: true },
+  agenciesInvolved: {
+    type: 'string[]',
+    description:
+      'The investigating agency: police, prosecutors, the FBI, state civil-rights agencies and other agencies investigating or prosecuting the incident, as sources name them. Includes the agencies the legal events name: those the record lists come first, then any other agency a legal event names (`legal_events`, key `agency`), each once, dated by that event.',
+    exported: true,
+  },
   caseIds: { type: 'string[]', description: 'IDs of court cases tied to this incident.', exported: true },
   relatedIncidentIds: { type: 'string[]', description: 'Other records with the same perpetrator or in the same series.', exported: true },
   tags: { type: 'string[]', description: 'Free editorial tags, e.g. campus, election-related.', exported: true },
@@ -1080,8 +1101,9 @@ export const PUBLIC_FIELD_DOCS: Record<keyof PublicIncident, FieldDoc> = {
   },
   legalEvents: {
     type: 'json array',
-    description: 'Dated legal events. `source_n` is the `n` of the source that reports the event; `case_id` matches an entry in `cases`.',
-    keys: keysOf<PublicLegalEvent>(['date', 'event_type', 'description', 'case_id', 'source_n']),
+    description:
+      'Dated legal events, the record’s legal timeline: legal steps, and official findings on a bias motive (`finding_hate_crime`, `finding_not_hate_crime`, `finding_under_review`; see `official_finding`). `source_n` is the `n` of the source that reports the event; `case_id` matches an entry in `cases`; `agency` is the agency that took the step or made the statement, as the source names it, or empty.',
+    keys: keysOf<PublicLegalEvent>(['date', 'event_type', 'description', 'case_id', 'source_n', 'agency']),
     keyValues: { event_type: E.LEGAL_EVENT_TYPES },
     exported: true,
   },
@@ -1122,6 +1144,20 @@ export const PUBLIC_FIELD_DOCS: Record<keyof PublicIncident, FieldDoc> = {
     description:
       'True when one editor alone approved and published this version, while the project had a single editor (one-editor mode): they wrote or edited it, or it came from the news scan and no other person edited it. Such a record says “Reviewed and published by one editor.” False for every other record, including those the news scan published by itself (`auto_published`); with two or more editors, no record is published this way. See /methodology#process.',
     exported: true,
+  },
+  officialFinding: {
+    type: 'enum',
+    description:
+      'The official bias finding: what authorities (police, prosecutors, the FBI and the Justice Department, state civil-rights agencies) say about a bias motive, as a source reports it; the project does not judge it. That of the latest event in `legal_events` that states one: an official finding (`finding_hate_crime`, `finding_not_hate_crime`, `finding_under_review`), or a hate-crime charge (`hate_crime_charge_filed`, which is `hate_crime`); latest by `date`, and on one date in the order of the `event_type` values. With no such event, `hate_crime` if `hate_crime_charged` is `yes` or `bias_indicators` includes `official_finding` (a record published before findings were dated), else `no_statement`. Only a statement that it was a hate crime or bias-motivated, or a hate-crime charge, is `hate_crime`; authorities investigating it as a hate crime, or as a possible one, is `under_review`. See /methodology#findings.',
+    allowed: allowed(E.OFFICIAL_FINDINGS),
+    exported: true,
+  },
+  officialFindingDate: {
+    type: 'date (YYYY-MM-DD)',
+    description:
+      'The date of the legal event that records `official_finding`. Empty for `no_statement`, and for a finding that no dated event records (only `hate_crime_charged` or `bias_indicators` states it).',
+    exported: true,
+    nullable: true,
   },
   combinedIds: {
     type: 'string[]',

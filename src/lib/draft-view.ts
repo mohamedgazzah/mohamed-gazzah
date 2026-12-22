@@ -49,7 +49,7 @@ export function draftToView(d: Draft, cases: CaseOption[]): IncidentViewData {
     })),
     legalEvents: [...d.legalEvents]
       .sort((a, b) => a.date.localeCompare(b.date))
-      .map((e) => ({ date: e.date, event_type: e.eventType, description: e.description, case_id: e.caseId, source_n: n.get(e.sourceId) ?? null })),
+      .map((e) => ({ date: e.date, event_type: e.eventType, description: e.description, case_id: e.caseId, source_n: n.get(e.sourceId) ?? null, agency: e.agency })),
     statements: d.statements.map((s) => ({
       speaker: s.speaker,
       speaker_role: s.speakerRole,

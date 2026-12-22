@@ -27,6 +27,7 @@ export function whereClause(f: Filters): SQL {
   if (f.perp.length) conds.push(sql`${pi.perpetratorType} = ANY(${list(f.perp)}::text[])`)
   if (f.source.length) conds.push(sql`${pi.sourceTypes} && ${list(f.source)}::text[]`)
   if (f.hc.length) conds.push(sql`${pi.hateCrimeCharged} = ANY(${list(f.hc)}::text[])`)
+  if (f.finding.length) conds.push(sql`${pi.officialFinding} = ANY(${list(f.finding)}::text[])`)
   if (f.q) {
     conds.push(
       sql`(${pi.searchDocument} @@ websearch_to_tsquery('english', ${f.q}) OR word_similarity(${f.q}, ${pi.searchText}) >= ${FUZZY_THRESHOLD})`,
