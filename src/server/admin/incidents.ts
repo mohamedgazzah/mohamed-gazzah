@@ -2,6 +2,8 @@
  * The editorial workflow (Section 4): draft → review by a second editor →
  * publish. The database enforces the rules (drizzle/0002_rules.sql); this
  * module checks roles, validates input and reports rule violations clearly.
+ * While the project has one editor, that editor may review their own work
+ * (one-editor mode, drizzle/0007_single_editor_rules.sql; see soleEditorId).
  */
 import 'server-only'
 import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm'
@@ -328,6 +330,19 @@ export async function publishBlockers(id: string): Promise<string[]> {
   return res.rows[0]?.b ?? []
 }
 
+/**
+ * The project's only editor, while it has one (one-editor mode): the single
+ * active account, other than the news scan's, whose role may review, when that
+ * role may also publish. That person may approve and publish their own work.
+ * Null as soon as a second such account exists, and the two-person rule then
+ * applies to everyone. The database decides (record.sole_editor()) and checks
+ * it again on every review and publication; the app only reads it.
+ */
+export async function soleEditorId(): Promise<string | null> {
+  const res = await adminDb().execute<{ id: string | null }>(sql`select record.sole_editor() as id`)
+  return res.rows[0]?.id ?? null
+}
+
 // ---------------------------------------------------------------------------
 // Reading records for the editor
 // ---------------------------------------------------------------------------
@@ -404,7 +419,7 @@ export async function loadWorkflowContext(id: string) {
   const db = adminDb()
   const [inc] = await db.select().from(incidents).where(eq(incidents.id, id))
   if (!inc) return null
-  const [reviewRows, pubRows, logRows, editors, live, author, blockers, archive] = await Promise.all([
+  const [reviewRows, pubRows, logRows, editors, live, author, blockers, archive, soleEditor] = await Promise.all([
     db
       .select({
         id: reviews.id,
@@ -414,6 +429,7 @@ export async function loadWorkflowContext(id: string) {
         createdAt: reviews.createdAt,
         reviewer: users.displayName,
         reviewerId: reviews.reviewerId,
+        singleEditorReview: reviews.singleEditorReview,
       })
       .from(reviews)
       .innerJoin(users, eq(users.id, reviews.reviewerId))
@@ -440,13 +456,21 @@ export async function loadWorkflowContext(id: string) {
       .innerJoin(users, eq(users.id, incidentEdits.actorId))
       .where(and(eq(incidentEdits.incidentId, id), eq(incidentEdits.revision, inc.revision))),
     db
-      .select({ revision: publishedIncidents.revision, slug: publishedIncidents.slug, autoPublished: publishedIncidents.autoPublished })
+      .select({
+        revision: publishedIncidents.revision,
+        slug: publishedIncidents.slug,
+        autoPublished: publishedIncidents.autoPublished,
+        singleEditorReview: publishedIncidents.singleEditorReview,
+      })
       .from(publishedIncidents)
       .where(eq(publishedIncidents.id, id)),
     db.select({ name: users.displayName }).from(users).where(eq(users.id, inc.createdBy)),
     publishBlockers(id),
     db.select({ id: sources.id, url: sources.url, status: sources.archiveStatus, archivedUrl: sources.archivedUrl, error: sources.archiveLastError }).from(sources).where(eq(sources.incidentId, id)),
+    soleEditorId(),
   ])
+  // The approval publishing would use: the latest one of the working revision (as record.publish_incident() picks it).
+  const approval = reviewRows.find((r) => r.revision === inc.revision && r.decision === 'approved') ?? null
   return {
     incident: inc,
     reviews: reviewRows,
@@ -457,6 +481,16 @@ export async function loadWorkflowContext(id: string) {
     authorName: author[0]?.name ?? 'Unknown',
     blockers,
     archive,
+    /** One-editor mode: the only editor, or null while two or more can review. */
+    soleEditorId: soleEditor,
+    approval,
+    /**
+     * The approval was given by the only editor alone (single_editor_review)
+     * and no longer counts: a second account that can review exists now (or
+     * another account is the only one), so a second editor must approve this
+     * revision before it is published.
+     */
+    approvalLapsed: !!approval?.singleEditorReview && approval.reviewerId !== soleEditor,
   }
 }
 
@@ -561,9 +595,12 @@ export async function listIncidents(filter: { status?: string; q?: string; mine?
     .limit(200)
 }
 
-/** Drafts waiting for a second editor, excluding the viewer's own work. */
+/**
+ * Drafts waiting for a second editor, excluding the viewer's own work, unless
+ * the viewer is the only editor (one-editor mode), who may review it too.
+ */
 export async function reviewQueue(user: SessionUser) {
-  const rows = await listIncidents({ status: 'in_review' })
+  const [rows, soleEditor] = await Promise.all([listIncidents({ status: 'in_review' }), soleEditorId()])
   const db = adminDb()
   const edits = rows.length
     ? await db
@@ -571,8 +608,16 @@ export async function reviewQueue(user: SessionUser) {
         .from(incidentEdits)
         .where(inArray(incidentEdits.incidentId, rows.map((r) => r.id)))
     : []
+  const alone = soleEditor === user.id
   return rows.map((r) => {
     const editedByMe = edits.some((e) => e.incidentId === r.id && e.revision === r.revision && e.actorId === user.id)
-    return { ...r, canReview: r.createdBy !== user.id && !editedByMe, whyNot: r.createdBy === user.id ? 'You wrote it' : editedByMe ? 'You edited this revision' : null }
+    const ownWork = r.createdBy === user.id || editedByMe
+    return {
+      ...r,
+      canReview: !ownWork || alone,
+      /** The viewer's own work, open to them only because they are the only editor. */
+      ownWork: ownWork && alone,
+      whyNot: alone ? null : r.createdBy === user.id ? 'You wrote it' : editedByMe ? 'You edited this revision' : null,
+    }
   })
 }
