@@ -155,12 +155,16 @@ describe('exports', () => {
     expect(queryInWords(EMPTY_FILTERS)).toBe('Published records (V1, V2 and V3), all dates and places')
     expect(queryInWords(parseFilters(qs('v=2,3')))).toBe('Verified incidents (V2 and V3), all dates and places')
   })
-  it('every records download and the column chooser carry auto_published, with its documentation', () => {
-    expect(FIELD_COLUMNS.at(-1)).toBe('auto_published')
+  it('every records download and the column chooser carry auto_published and single_editor_review, with their documentation', () => {
+    expect(FIELD_COLUMNS.slice(-2)).toEqual(['auto_published', 'single_editor_review'])
     expect(KEY_FIELDS).toContain('auto_published')
+    expect(KEY_FIELDS).toContain('single_editor_review')
     const doc = columnsSheet(EXPORT_FIELDS).rows.find((r) => r[0] === 'auto_published')
     expect(doc?.[1]).toBe('boolean')
     expect(String(doc?.[2])).toContain('published automatically by the news scan')
+    const single = columnsSheet(EXPORT_FIELDS).rows.find((r) => r[0] === 'single_editor_review')
+    expect(single?.[1]).toBe('boolean')
+    expect(String(single?.[2])).toContain('Reviewed and published by one editor.')
   })
   it('CSV is plain data with the chosen columns in order', () => {
     expect([...recordCsv(['title', 'id'], [record])].join('')).toBe('title,id\r\nFire & graffiti at 100% of #1_mosque,US-2026-0001\r\n')

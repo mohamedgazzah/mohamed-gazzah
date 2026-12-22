@@ -299,8 +299,9 @@ export default function MethodologyPage() {
             <ol className="doc-list">
               <li>
                 Leads come from public submissions, news monitoring, organization and agency press releases, and court dockets. Every morning an automated
-                scan reads news searches and press releases, and an AI model (Claude, by Anthropic) checks each article against the inclusion criteria above.
-                It suggests leads, and an editor reads every article it passes on.
+                scan reads news searches (Google News and the GDELT news index, including searches of Reuters and the Associated Press) and press releases,
+                and an AI model (Claude, by Anthropic) checks each article against the inclusion criteria above. It suggests leads, and an editor reads every
+                article it passes on.
               </li>
               <li>
                 An editor triages each lead: new incident, update to an existing record, duplicate, or out of scope (with a reason). Possible duplicates are
@@ -331,8 +332,9 @@ export default function MethodologyPage() {
               incident, what was targeted and an <span className="whitespace-nowrap">anti-Muslim</span> element, with no similar record already here. Such a
               record cites only that article, names no one (not victims, witnesses, suspects or officials), says “allegedly” for anyone not convicted, and is a
               single-source (V1) report, so it is left out of the verified counts. Only a few are published a day. Each is labelled “
-              {AUTO_PUBLISHED_LABEL.replace(/\.$/, '')}” until an editor has checked it against the article and approved it. Editors can correct or remove it
-              at any time, and its change log shows that it was first published automatically.
+              {AUTO_PUBLISHED_LABEL.replace(/\.$/, '')}” until an editor has checked it against the article and it has been approved: by a second editor, or,
+              while the project has only one editor, by that editor, and then the record says “Reviewed and published by one editor.” Editors can correct or
+              remove it at any time, and its change log shows that it was first published automatically.
             </p>
           </Section>
 

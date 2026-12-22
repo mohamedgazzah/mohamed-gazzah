@@ -2,8 +2,9 @@
  * The morning news scan. Each pass:
  *  1. collects new articles from the feeds (src/server/jobs/news/feeds.ts),
  *     skipping any already seen, already a lead, or already a record's source;
- *  2. reads waiting articles until its time is up: Claude judges each against
- *     the inclusion criteria and extracts what it states;
+ *  2. reads waiting articles until its time is up, those with their own
+ *     address (Bing, GDELT, organization feeds) before Google News headlines:
+ *     Claude judges each against the inclusion criteria and extracts what it states;
  *  3. turns relevant or unclear ones into leads in the editors' inbox, and
  *     keeps the rest, with the reason, for editors to check.
  * By default nothing here publishes: a lead is a suggestion, records are
@@ -13,12 +14,16 @@
  * once by the scan's own account, as a single-source record labelled "not yet
  * reviewed by an editor", with its lead linked to it (publishFromNews below).
  * Without an Anthropic API key the scan still runs, with a keyword rule
- * instead, and never publishes.
+ * instead, and never publishes. With a key the API refuses (401, 403), or an
+ * unknown model, a pass reads nothing more, leaves every article waiting
+ * and reports the failure (`aiError`; the job answers 502). Articles that an
+ * earlier version sent to the inbox unread in that case are read again
+ * (requeueRefused), their leads kept.
  */
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import Anthropic from '@anthropic-ai/sdk'
-import { and, asc, count, eq, gte, inArray, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm'
+import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { adminDb, withActor, type AdminTx } from '@/db/admin'
 import { NEWS_SCAN_ACTOR_ID, incidents, leads, newsCandidates, publications, sources } from '@/db/schema'
@@ -34,8 +39,8 @@ import { incidentValues, syncChildren } from '@/server/admin/incidents'
 import { revalidateRecord } from '@/server/shared/revalidate'
 import { DEFAULT_SCAN_MODEL, assessArticle, type ScanClient } from './assess'
 import { autopublishGate, buildAutoRecord } from './autopublish'
-import { fetchFeeds, readArticleText } from './feeds'
-import { headlineKey, normalizeUrl } from './parse'
+import { fetchFeeds, readArticleText, type GdeltPolicy } from './feeds'
+import { GOOGLE_NEWS_PREFIX, headlineKey, normalizeUrl } from './parse'
 
 /** Tries per article before it is marked failed. */
 export const MAX_ATTEMPTS = 3
@@ -59,18 +64,29 @@ export type ScanOptions = {
   autopublish?: boolean
   /** Records the scan may publish in any 24 hours (default: NEWS_AUTOPUBLISH_MAX_PER_DAY, or 10). */
   maxAutoPublishPerDay?: number
+  /** How GDELT is asked (default GDELT_POLICY; tests shorten the waits). */
+  gdelt?: Partial<GdeltPolicy>
   now?: () => Date
 }
 
 export type ScanResult = {
+  /** False when no source could be reached or the model could not be used (aiError); the job then answers 502. */
+  ok: boolean
   ai: boolean
   model: string | null
+  /** Why the model could not be used at all, like "authentication_error: Invalid bearer token". The pass read nothing after it. */
+  aiError: string | null
   /** Publishing from news reports was on for this pass. */
   autopublish: boolean
   collected: number
   added: number
+  /** Articles in the inbox without a reading, sent there when the API refused the key, put back this pass to be read. */
+  requeued: number
   read: number
+  /** New leads. Articles that already had one (requeued) are counted in `reread` instead, and not against the daily limit. */
   leads: number
+  /** Requeued articles read this pass: each lead now has the reading, or was published from it. */
+  reread: number
   /** Records published by the scan itself; each also made a lead, counted in `leads`. */
   published: number
   /** Their ids and sources, so the caller can have the sources archived straight away. */
@@ -82,7 +98,7 @@ export type ScanResult = {
   feedErrors: { feed: string; error: string }[]
   /** Every source failed: nothing new could be found (network or source outage). */
   allFeedsFailed: boolean
-  stoppedAt: 'done' | 'deadline' | 'daily_limit'
+  stoppedAt: 'done' | 'deadline' | 'daily_limit' | 'ai_error'
 }
 
 export function scanClientFromEnv(env: NodeJS.ProcessEnv = process.env): ScanClient | null {
@@ -147,8 +163,13 @@ async function recentHeadlines(): Promise<Set<string>> {
 /**
  * Take up to n waiting articles; parallel passes never take the same one.
  * `exclude` holds the ones this pass already tried, so a failure waits for the next pass.
+ * Articles with their own address (Bing, GDELT, organization feeds) come before
+ * Google News links, whose pages cannot be read: only an article read in full can
+ * be published, so a pass's time and the daily lead limit go to those first.
+ * Oldest first within each. `withLead` takes only articles that already have a
+ * lead (requeueRefused), which the daily limit does not hold back.
  */
-async function claim(n: number, exclude: string[]): Promise<Candidate[]> {
+async function claim(n: number, exclude: string[], withLead = false): Promise<Candidate[]> {
   const db = adminDb()
   const staleBefore = sql`now() - make_interval(mins => ${STALE_CLAIM_MINUTES})`
   const open = or(eq(newsCandidates.status, 'pending'), and(eq(newsCandidates.status, 'working'), lt(newsCandidates.claimedAt, staleBefore)))
@@ -160,8 +181,15 @@ async function claim(n: number, exclude: string[]): Promise<Candidate[]> {
   const ids = db
     .select({ id: newsCandidates.id })
     .from(newsCandidates)
-    .where(and(open, lt(newsCandidates.attempts, MAX_ATTEMPTS), exclude.length ? notInArray(newsCandidates.id, exclude) : undefined))
-    .orderBy(asc(newsCandidates.createdAt), asc(newsCandidates.id))
+    .where(
+      and(
+        open,
+        lt(newsCandidates.attempts, MAX_ATTEMPTS),
+        exclude.length ? notInArray(newsCandidates.id, exclude) : undefined,
+        withLead ? isNotNull(newsCandidates.leadId) : undefined,
+      ),
+    )
+    .orderBy(sql`starts_with(${newsCandidates.url}, ${GOOGLE_NEWS_PREFIX})`, asc(newsCandidates.createdAt), asc(newsCandidates.id))
     .limit(n)
     .for('update', { skipLocked: true })
   return db
@@ -171,12 +199,49 @@ async function claim(n: number, exclude: string[]): Promise<Candidate[]> {
     .returning()
 }
 
+/** Leads the scan made since a time: by when the lead was made, so a lead read again later (requeueRefused) is not counted twice. */
 async function leadsCreatedSince(since: Date): Promise<number> {
   const [row] = await adminDb()
     .select({ n: count() })
     .from(newsCandidates)
-    .where(and(eq(newsCandidates.status, 'lead'), gte(newsCandidates.assessedAt, since)))
+    .innerJoin(leads, eq(leads.id, newsCandidates.leadId))
+    .where(and(eq(newsCandidates.status, 'lead'), gte(leads.createdAt, since)))
   return row?.n ?? 0
+}
+
+/**
+ * A note left by the model API refusing the key (401) or its permission (403).
+ * The SDK's message starts with the status; the error's type may follow.
+ */
+const REFUSED_NOTE = '^40[13] |authentication_error|permission_error'
+
+/**
+ * Before a pass stopped on a refused key, the scan sent such articles to the
+ * inbox unread, with only the error as a note (or gave up on them). This puts
+ * them back to be read: those whose lead no editor has triaged yet, and those
+ * without a lead. Their tries start again, and once one is read its lead gets
+ * the reading (makeLead, publishFromNews) rather than a second lead. Run by
+ * every pass with a model; an article read since no longer matches, so it is
+ * safe to repeat.
+ */
+async function requeueRefused(): Promise<number> {
+  const db = adminDb()
+  const untriaged = db.select({ id: leads.id }).from(leads).where(and(eq(leads.status, 'new'), isNull(leads.incidentId)))
+  const rows = await db
+    .update(newsCandidates)
+    .set({ status: 'pending', attempts: 0, note: null, usage: null, claimedAt: null, assessedAt: null })
+    .where(
+      and(
+        isNull(newsCandidates.assessment),
+        sql`${newsCandidates.note} ~* ${REFUSED_NOTE}`,
+        or(
+          and(eq(newsCandidates.status, 'lead'), inArray(newsCandidates.leadId, untriaged)),
+          and(eq(newsCandidates.status, 'failed'), isNull(newsCandidates.leadId)),
+        ),
+      ),
+    )
+    .returning({ id: newsCandidates.id })
+  return rows.length
 }
 
 async function finish(c: Candidate, status: NewsCandidateStatus, patch: Partial<Candidate>) {
@@ -186,30 +251,35 @@ async function finish(c: Candidate, status: NewsCandidateStatus, patch: Partial<
     .where(eq(newsCandidates.id, c.id))
 }
 
-/** A lead in the inbox and the article marked as sent, together. */
+/**
+ * A lead in the inbox and the article marked as sent, together. An article
+ * that already has its lead (sent there unread: requeueRefused) gets the
+ * reading there instead of a second lead.
+ */
 async function makeLead(c: Candidate, patch: Partial<Candidate>) {
   await adminDb().transaction(async (tx) => {
-    const [lead] = await tx
-      .insert(leads)
-      .values({
-        source: c.leadSource,
-        headline: c.headline,
-        url: c.url,
-        outlet: c.outlet,
-        publishedDate: c.publishedAt ? todayIso(c.publishedAt) : null,
-        matchedTerms: c.matchedTerms,
-      })
-      .returning({ id: leads.id })
+    const details = { via: 'news_scan', candidate: c.id, relevance: patch.assessment?.relevance ?? null, confidence: patch.assessment?.confidence ?? null }
+    let leadId = c.leadId ? ((await tx.select({ id: leads.id }).from(leads).where(eq(leads.id, c.leadId)))[0]?.id ?? null) : null
+    if (leadId) await audit(tx, null, 'lead.reading', 'lead', leadId, details)
+    else {
+      const [lead] = await tx
+        .insert(leads)
+        .values({
+          source: c.leadSource,
+          headline: c.headline,
+          url: c.url,
+          outlet: c.outlet,
+          publishedDate: c.publishedAt ? todayIso(c.publishedAt) : null,
+          matchedTerms: c.matchedTerms,
+        })
+        .returning({ id: leads.id })
+      leadId = lead!.id
+      await audit(tx, null, 'lead.create', 'lead', leadId, details)
+    }
     await tx
       .update(newsCandidates)
-      .set({ ...patch, status: 'lead', leadId: lead!.id, claimedAt: null, assessedAt: new Date() })
+      .set({ ...patch, status: 'lead', leadId, claimedAt: null, assessedAt: new Date() })
       .where(eq(newsCandidates.id, c.id))
-    await audit(tx, null, 'lead.create', 'lead', lead!.id, {
-      via: 'news_scan',
-      candidate: c.id,
-      relevance: patch.assessment?.relevance ?? null,
-      confidence: patch.assessment?.confidence ?? null,
-    })
   })
 }
 
@@ -233,9 +303,11 @@ async function publishedSince(since: Date, db: NodePgDatabase | AdminTx = adminD
  * again under a lock, so passes running at once can neither exceed the cap
  * nor publish one incident twice. The database itself refuses anything but a
  * first publication of a record this account drafted (record.autopublish_incident()).
+ * An article that already has its lead (requeueRefused) is published from that
+ * lead, if no editor has triaged it meanwhile, instead of a new one.
  */
 async function publishFromNews(c: Candidate, reading: Reading, opts: { since: Date; maxPerDay: number; today: string }): Promise<Published> {
-  const leadId = randomUUID()
+  const leadId = c.leadId ?? randomUUID()
   let draft: IncidentDraftInput
   try {
     draft = buildAutoRecord({
@@ -252,6 +324,11 @@ async function publishFromNews(c: Candidate, reading: Reading, opts: { since: Da
   try {
     const out = await withActor(NEWS_SCAN_ACTOR_ID, 'Published automatically from a news report', async (tx): Promise<Published> => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('record.news_autopublish'))`)
+      if (c.leadId) {
+        const [lead] = await tx.select({ status: leads.status, incidentId: leads.incidentId }).from(leads).where(eq(leads.id, c.leadId)).for('update')
+        if (!lead) return { ok: false, reason: 'its lead was removed' }
+        if (lead.status !== 'new' || lead.incidentId) return { ok: false, reason: 'an editor has already triaged its lead' }
+      }
       if ((await publishedSince(opts.since, tx)) >= opts.maxPerDay) return { ok: false, reason: 'daily limit reached' }
       const duplicates = await possibleDuplicates(reading.assessment, draft.dateStart, tx)
       if (duplicates.length) return { ok: false, reason: `possible duplicate of ${duplicates.join(', ')}`, duplicates }
@@ -259,20 +336,25 @@ async function publishFromNews(c: Candidate, reading: Reading, opts: { since: Da
       const year = Number(draft.dateStart.slice(0, 4))
       const id = (await tx.execute<{ id: string }>(sql`select record.next_id('US', ${year}) as id`)).rows[0]!.id
       // The lead, triaged by the scan itself as a new incident, and the record it produced.
-      await tx.insert(leads).values({
-        id: leadId,
-        source: c.leadSource,
-        status: 'new_incident',
-        headline: c.headline,
-        url: c.url,
-        outlet: c.outlet,
-        publishedDate: c.publishedAt ? todayIso(c.publishedAt) : null,
-        matchedTerms: c.matchedTerms,
+      const triage = {
+        status: 'new_incident' as const,
         incidentId: id,
         triageReason: `Published automatically by the news scan. ${AUTO_PUBLISHED_LABEL}`,
         triagedBy: NEWS_SCAN_ACTOR_ID,
         triagedAt: new Date(),
-      })
+      }
+      if (c.leadId) await tx.update(leads).set(triage).where(eq(leads.id, leadId))
+      else
+        await tx.insert(leads).values({
+          id: leadId,
+          source: c.leadSource,
+          headline: c.headline,
+          url: c.url,
+          outlet: c.outlet,
+          publishedDate: c.publishedAt ? todayIso(c.publishedAt) : null,
+          matchedTerms: c.matchedTerms,
+          ...triage,
+        })
       await tx.insert(incidents).values({ id, ...incidentValues(draft), createdBy: NEWS_SCAN_ACTOR_ID, isDemo: false, leadId })
       const sourceIds = await syncChildren(tx, id, draft, NEWS_SCAN_ACTOR_ID)
       await audit(tx, NEWS_SCAN_ACTOR_ID, 'incident.create', 'incident', id, { via: 'news_scan', lead: leadId, candidate: c.id })
@@ -282,7 +364,8 @@ async function publishFromNews(c: Candidate, reading: Reading, opts: { since: Da
         .update(newsCandidates)
         .set({ ...reading, status: 'lead', leadId, note: `Published automatically as ${id}.`, claimedAt: null, assessedAt: new Date() })
         .where(eq(newsCandidates.id, c.id))
-      await audit(tx, NEWS_SCAN_ACTOR_ID, 'lead.create', 'lead', leadId, {
+      // An existing lead is triaged, as an editor's would be (lead.<decision>); a new one is created.
+      await audit(tx, NEWS_SCAN_ACTOR_ID, c.leadId ? 'lead.new_incident' : 'lead.create', 'lead', leadId, {
         via: 'news_scan',
         candidate: c.id,
         relevance: reading.assessment.relevance,
@@ -313,13 +396,17 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
   // Only Claude's readings are ever published; the keyword rule only makes leads.
   const auto = { enabled: !!client && (opts.autopublish ?? settings.enabled), maxPerDay: opts.maxAutoPublishPerDay ?? settings.maxPerDay }
   const result: ScanResult = {
+    ok: true,
     ai: !!client,
     model: client ? model : null,
+    aiError: null,
     autopublish: auto.enabled,
     collected: 0,
     added: 0,
+    requeued: 0,
     read: 0,
     leads: 0,
+    reread: 0,
     published: 0,
     publishedRecords: [],
     skipped: 0,
@@ -332,9 +419,11 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
   }
 
   if (opts.collect !== false) {
-    const { items, errors, tried } = await fetchFeeds(fetchImpl)
+    const { items, errors, tried } = await fetchFeeds(fetchImpl, process.env, { now: now(), gdelt: opts.gdelt })
     result.collected = items.length
     result.feedErrors = errors
+    // Also in the platform's logs, where the scheduled pass's answer is not kept.
+    if (errors.length) console.warn('[news-scan] sources failed:', JSON.stringify(errors))
     result.allFeedsFailed = tried > 0 && errors.length === tried
     const [known, seen] = await Promise.all([knownUrls(), recentHeadlines()])
     const fresh = items.filter((i) => !known.has(i.url) && !seen.has(headlineKey(i.headline, i.outlet)))
@@ -357,6 +446,12 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
         .returning({ id: newsCandidates.id })
       result.added = inserted.length
     }
+  }
+
+  // Articles sent to the inbox unread, when the model API refused the key, are read now.
+  if (client) {
+    result.requeued = await requeueRefused()
+    if (result.requeued) console.info(`[news-scan] reading again ${result.requeued} articles sent to the editors unread when the model API refused the key`)
   }
 
   // The daily limits count leads made, and records published, in the last 24 hours.
@@ -397,14 +492,28 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
     await makeLead(c, { ...patch, assessment: reading, note: `Not published automatically: ${reasons.join('; ')}.` })
   }
 
+  /** Back to wait, unread, its try not counted: the model could not be used (result.aiError). */
+  const putBack = (c: Candidate) => finish(c, 'pending', { attempts: c.attempts - 1, note: `Not read yet: the model could not be used (${result.aiError}).` })
+  /** Room for its lead: always for an article that has one already (requeueRefused), which is not counted again. */
+  const room = (c: Candidate) => !!c.leadId || budget > 0
+  const take = (c: Candidate) => {
+    if (c.leadId) result.reread += 1
+    else {
+      budget -= 1
+      result.leads += 1
+    }
+  }
+
   const process1 = async (c: Candidate) => {
-    result.read += 1
+    if (result.aiError) return putBack(c)
     const { text, fromPage } = await readArticleText(fetchImpl, c)
     if (!client) {
-      if (keywordMatch(`${c.headline} ${c.snippet ?? ''} ${text.slice(0, 2000)}`) && budget > 0) {
-        budget -= 1
-        result.leads += 1
-        await makeLead(c, { note: 'Keyword match (no model configured).' })
+      result.read += 1
+      const match = keywordMatch(`${c.headline} ${c.snippet ?? ''} ${text.slice(0, 2000)}`)
+      // An article that has its lead already keeps it, whatever the rule says.
+      if (c.leadId || (match && budget > 0)) {
+        take(c)
+        await makeLead(c, { note: match ? 'Keyword match (no model configured).' : 'No model configured, and the headline did not match the keyword rule.' })
       } else {
         result.skipped += 1
         await finish(c, 'skipped', { note: 'No model configured, and the headline did not match the keyword rule.' })
@@ -413,10 +522,10 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
     }
     // Read in an earlier pass but held back by the daily limit: use that reading.
     if (c.assessment && c.model) {
+      result.read += 1
       const patch = { assessment: c.assessment, model: c.model, usage: c.usage, note: null }
-      if (budget > 0) {
-        budget -= 1
-        result.leads += 1
+      if (room(c)) {
+        take(c)
         await deliver(c, patch, fromPage)
       } else {
         result.retrying += 1
@@ -424,6 +533,8 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
       }
       return
     }
+    // Another article's call was refused while this page loaded.
+    if (result.aiError) return putBack(c)
     const res = await assessArticle(client, model, {
       headline: c.headline,
       outlet: c.outlet,
@@ -432,14 +543,22 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
       text,
       today,
     })
+    if (!res.ok && res.setup) {
+      // The key, its permission or the model: not this article. Nothing more is read this pass, and nothing is sent on unread.
+      if (!result.aiError) {
+        result.aiError = res.error
+        console.error(`[news-scan] the model could not be used (${res.error}); this pass reads no more articles and leaves them waiting`)
+      }
+      return putBack(c)
+    }
+    result.read += 1
     if (!res.ok) {
       if (res.retry && c.attempts < MAX_ATTEMPTS) {
         result.retrying += 1
         await finish(c, 'pending', { note: res.error, usage: res.usage ?? null })
-      } else if (!res.retry && budget > 0) {
+      } else if (!res.retry && room(c)) {
         // Declined or unreadable for good: an editor decides.
-        budget -= 1
-        result.leads += 1
+        take(c)
         await makeLead(c, { note: res.error, usage: res.usage ?? null })
       } else {
         result.failed += 1
@@ -450,12 +569,13 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
     const a = res.assessment
     const stored: StoredAssessment = { ...a, possible_duplicates: await possibleDuplicates(a, c.publishedAt ? todayIso(c.publishedAt) : today) }
     const patch = { assessment: stored, model: res.model, usage: res.usage, note: null }
-    // Relevant, or unclear: an editor looks. Clearly irrelevant: kept here, not in the inbox.
-    if ((a.relevance !== 'not_relevant' || a.confidence === 'low') && budget > 0) {
-      budget -= 1
-      result.leads += 1
+    const forEditors = a.relevance !== 'not_relevant' || a.confidence === 'low'
+    // Relevant, or unclear: an editor looks. Clearly irrelevant: kept here, not in the inbox, unless
+    // it is there already (requeueRefused), when its lead gets the reading like any other.
+    if (c.leadId || (forEditors && budget > 0)) {
+      take(c)
       await deliver(c, patch, fromPage)
-    } else if (a.relevance !== 'not_relevant' || a.confidence === 'low') {
+    } else if (forEditors) {
       result.retrying += 1
       await finish(c, 'pending', { ...patch })
     } else {
@@ -466,16 +586,21 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
 
   const tried: string[] = []
   for (;;) {
-    if (budget <= 0) {
-      result.stoppedAt = 'daily_limit'
+    if (result.aiError) {
+      result.stoppedAt = 'ai_error'
       break
     }
     if (now().getTime() + CALL_MS > deadline) {
       result.stoppedAt = 'deadline'
       break
     }
-    const batch = await claim(Math.min(concurrency, budget), tried)
-    if (!batch.length) break
+    // Past the daily lead limit, only articles that have their lead already are read.
+    const limited = budget <= 0
+    const batch = await claim(limited ? concurrency : Math.min(concurrency, budget), tried, limited)
+    if (!batch.length) {
+      if (limited) result.stoppedAt = 'daily_limit'
+      break
+    }
     tried.push(...batch.map((c) => c.id))
     await Promise.all(
       batch.map((c) =>
@@ -492,5 +617,6 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
     .from(newsCandidates)
     .where(and(inArray(newsCandidates.status, ['pending', 'working']), lt(newsCandidates.attempts, MAX_ATTEMPTS)))
   result.remaining = left?.n ?? 0
+  result.ok = !result.allFeedsFailed && !result.aiError
   return result
 }

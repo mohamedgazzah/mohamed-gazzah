@@ -1,6 +1,8 @@
 import { ActionForm } from '@/components/admin/ActionForm'
 import { USER_ROLES, USER_ROLE_META } from '@/db/enums'
 import { formatTimestamp } from '@/lib/format'
+import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
+import { soleEditorId } from '@/server/admin/incidents'
 import { requireUser } from '@/server/admin/session'
 import { listUsers } from '@/server/admin/users'
 import { createUserAction, updateUserAction } from '../../_actions/manage'
@@ -9,11 +11,27 @@ export const metadata = { title: 'Users' }
 
 export default async function UsersPage() {
   const me = await requireUser('admin')
-  const rows = await listUsers()
+  const [rows, soleEditor] = await Promise.all([listUsers(), soleEditorId()])
+  const sole = rows.find((u) => u.id === soleEditor)
   return (
     <>
       <h1 className="text-2xl">Users</h1>
       <p className="mt-2 hint">Roles: contributors draft; editors draft and review; senior editors publish and unpublish; admins manage users. Every account must use two-factor authentication.</p>
+      <p className="card mt-4 p-4 text-base">
+        {sole ? (
+          <>
+            <strong>One-editor mode is on.</strong> {sole.id === me.id ? 'You are' : `${sole.displayName} is`} the only active account that can review, so{' '}
+            {sole.id === me.id ? 'you' : 'they'} may approve and publish {sole.id === me.id ? 'your' : 'their'} own records; each says “{SINGLE_EDITOR_LABEL}” It
+            ends by itself as soon as a second editor, senior editor or admin account is active: from then on every record needs a second editor’s
+            approval again, with nothing to switch.
+          </>
+        ) : (
+          <>
+            <strong>Two-person review applies:</strong> every record needs approval by an editor who did not write or edit it. One-editor mode
+            starts by itself only when a single senior editor or admin is the only active account that can review.
+          </>
+        )}
+      </p>
       <ul className="mt-6 space-y-3">
         {rows.map((u) => (
           <li key={u.id} className="card space-y-2 p-4">

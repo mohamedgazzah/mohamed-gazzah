@@ -1,0 +1,3 @@
+ALTER TABLE "record"."published_incidents" ADD COLUMN "single_editor_review" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "record"."reviews" ADD COLUMN "single_editor_review" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "record"."published_incidents" ADD CONSTRAINT "published_single_editor_reviewed" CHECK (NOT "record"."published_incidents"."single_editor_review" OR "record"."published_incidents"."approved_review_id" IS NOT NULL);

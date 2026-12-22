@@ -39,6 +39,7 @@ import type { PublicCase, PublicChange, PublicLegalEvent, PublicSource, PublicSt
 import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { caseProgress } from '@/lib/case-progress'
 import { formatDate, formatDateRange, formatPlace, formatTimestamp, plural } from '@/lib/format'
+import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { stateName } from '@/lib/states'
 import { legalLabel } from './Badges'
 import { Diamond, VERIFICATION_DIAMOND } from './Diamond'
@@ -79,6 +80,8 @@ export type IncidentViewData = {
   changeLog: PublicChange[]
   isDemo: boolean
   autoPublished?: boolean
+  /** Approved and published by one editor alone (one-editor mode, src/lib/single-editor.ts). */
+  singleEditorReview?: boolean
   updatedAt: string | null
 }
 
@@ -167,16 +170,19 @@ export function IncidentView({
         <h1 id={`${idPrefix}-title`} className="t-display">
           {data.title || 'Untitled draft'}
         </h1>
-        <div className="record-verification">
-          {publicLevel ? (
-            <>
-              <Diamond kind={VERIFICATION_DIAMOND[publicLevel]} />
-              {verificationWords(publicLevel, data.sourceTypes)}
-            </>
-          ) : (
-            'V0: unverified, cannot be published'
-          )}
-        </div>
+        <section aria-label="Record status" className="record-status">
+          <div className="record-verification">
+            {publicLevel ? (
+              <>
+                <Diamond kind={VERIFICATION_DIAMOND[publicLevel]} />
+                {verificationWords(publicLevel, data.sourceTypes)}
+              </>
+            ) : (
+              'V0: unverified, cannot be published'
+            )}
+          </div>
+          {data.singleEditorReview ? <p className="record-review">{SINGLE_EDITOR_LABEL}</p> : null}
+        </section>
         {data.autoPublished ? (
           <p className="record-flag" role="note">
             {AUTO_PUBLISHED_LABEL} The news scan published it from the article it cites, which an AI model judged to meet the inclusion criteria. It

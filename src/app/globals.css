@@ -1192,11 +1192,24 @@
   .record-head h1 {
     max-width: 860px;
   }
+  .record-status {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
   .record-verification {
     display: flex;
     align-items: center;
     gap: 10px;
     font-size: var(--fs-17);
+    color: var(--text-muted);
+  }
+  /* "Reviewed and published by one editor.", lined up with the words after the mark. */
+  .record-review {
+    margin: 0;
+    padding-left: 24px;
+    font-size: var(--fs-17);
+    line-height: 1.55;
     color: var(--text-muted);
   }
   .record-verification .diamond {
