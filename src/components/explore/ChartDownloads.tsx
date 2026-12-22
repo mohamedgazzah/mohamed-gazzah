@@ -1,12 +1,11 @@
 'use client'
 
-import { FileCode, Image as ImageIcon } from 'lucide-react'
 import { useState } from 'react'
 import { FIGURE_WIDTH, renderChartSvg, type ChartSpec, type ChartTheme, type MapShapes, type Measure } from '@/lib/chart-svg'
 import { US_STATES } from '@/lib/states'
 
 /** A stack the figure names: the site's typeface where it is installed, else the reader's system sans. */
-const FONT = "'Instrument Sans', 'Instrument Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+const FONT = "'DM Sans', 'DM Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 const MEASURE_FONT = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
 /** The site's light-theme tokens (paper), whatever theme the screen shows: a figure is for print and slides. */
@@ -116,11 +115,9 @@ export function ChartDownloads({ spec, sprite, fileName, className = 'menu-item'
   return (
     <>
       <button type="button" className={`${className} js-only`} onClick={() => download('png')}>
-        <ImageIcon aria-hidden="true" size={16} />
         Image (PNG)
       </button>
       <button type="button" className={`${className} js-only`} onClick={() => download('svg')}>
-        <FileCode aria-hidden="true" size={16} />
         Vector image (SVG)
       </button>
       <span role="status" className="sr-only">

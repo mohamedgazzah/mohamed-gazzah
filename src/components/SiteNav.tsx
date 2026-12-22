@@ -1,11 +1,9 @@
 'use client'
 
-import { ArrowRight, Menu, MessageSquarePlus, X } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useRef, useState, type ComponentProps } from 'react'
-import { SITE } from '@/lib/site'
-import { BrandMark } from './BrandMark'
+import { Logo } from './Logo'
 
 const NAV = [
   { href: '/incidents', label: 'Explore' },
@@ -36,17 +34,15 @@ function ReportLink(props: ReportLinkProps) {
 }
 
 /**
- * Brand, sections and the report button. Below 56rem the sections fold into
- * a menu, a disclosure that opens without JavaScript too. With it, the menu
- * closes when a link in it is chosen, on Escape, on a tap outside it, or when
- * focus leaves it. A tap outside lands on a clear scrim, which stays a moment
- * after the menu closes, so it never also presses whatever was under the
- * finger. The current section is marked.
+ * The logo, the four sections and the report button. Below 56rem the
+ * sections fold into a menu behind a two-line button, a disclosure that
+ * opens without JavaScript too. With it, the menu closes when a link in it is
+ * chosen, on Escape, on a tap outside it, or when focus leaves it. The
+ * current section is marked.
  */
 export function SiteNav() {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
-  const [scrim, setScrim] = useState(false)
   const menu = useRef<HTMLDetailsElement>(null)
 
   const close = () => {
@@ -61,11 +57,7 @@ export function SiteNav() {
     shown.current = pathname
   }, [pathname])
   useEffect(() => {
-    if (!open) {
-      const t = setTimeout(() => setScrim(false), 300)
-      return () => clearTimeout(t)
-    }
-    setScrim(true)
+    if (!open) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !menu.current) return
       menu.current.open = false
@@ -84,70 +76,55 @@ export function SiteNav() {
 
   return (
     <>
-      {scrim ? <div className="menu-scrim min-[56rem]:hidden" aria-hidden="true" onClick={close} /> : null}
-      <div className="glass site-nav">
-        <Link href="/" className="brand">
-          <span className="brand-mark">
-            <BrandMark size={22} />
-          </span>
-          <span>
-            <span className="block text-lg leading-snug font-semibold tracking-[-0.02em]">{SITE.name}</span>
-            {/* The home page's title already says it. */}
-            {pathname === '/' ? null : <span className="hidden text-xs leading-snug font-medium lg:block">Anti-Muslim incidents in the United States</span>}
-          </span>
-          <span className="sr-only">, home</span>
-        </Link>
-        <nav aria-label="Main" className="hidden min-[56rem]:block">
-          <ul className="flex items-center gap-0.5">
+      <Link href="/" className="brand" aria-label="The Record, home">
+        <Logo />
+      </Link>
+      <nav aria-label="Main" className="site-nav">
+        {NAV.map((n) => (
+          <Link key={n.href} href={n.href} className="nav-link" aria-current={current(n.href)}>
+            {n.label}
+          </Link>
+        ))}
+        <ReportLink className="pill pill-primary">Report an incident</ReportLink>
+      </nav>
+      {open ? <div className="menu-scrim" aria-hidden="true" onClick={close} /> : null}
+      <details
+        ref={menu}
+        className="site-menu"
+        onToggle={(e) => setOpen(e.currentTarget.open)}
+        onBlur={(e) => {
+          // Tabbing on past the last link closes the menu rather than leaving it over the page.
+          const next = e.relatedTarget as Node | null
+          if (next && !e.currentTarget.contains(next)) e.currentTarget.open = false
+        }}
+      >
+        {/* Named "Menu" open or closed; the expanded state says which. */}
+        <summary className="menu-button">
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="menu-open">
+            <path d="M3 8.5H21M3 15.5H21" stroke="currentColor" strokeWidth="1.8" fill="none" />
+          </svg>
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="menu-close">
+            <path d="M5.5 5.5L18.5 18.5M18.5 5.5L5.5 18.5" stroke="currentColor" strokeWidth="1.8" fill="none" />
+          </svg>
+          <span className="sr-only">Menu</span>
+        </summary>
+        <nav aria-label="Main" className="menu-sheet">
+          <ul>
             {NAV.map((n) => (
               <li key={n.href}>
-                <Link href={n.href} className="nav-link" aria-current={current(n.href)}>
+                <Link href={n.href} className="nav-link" aria-current={current(n.href)} onClick={choose}>
                   {n.label}
                 </Link>
               </li>
             ))}
+            <li>
+              <ReportLink className="pill pill-primary" onClick={choose}>
+                Report an incident
+              </ReportLink>
+            </li>
           </ul>
         </nav>
-        <ReportLink className="btn btn-sm hidden sm:inline-flex">
-          <MessageSquarePlus aria-hidden="true" />
-          Report an incident
-        </ReportLink>
-        <details
-          ref={menu}
-          className="site-menu min-[56rem]:hidden"
-          onToggle={(e) => setOpen(e.currentTarget.open)}
-          onBlur={(e) => {
-            // Tabbing on past the last link closes the menu rather than leaving it over the page.
-            const next = e.relatedTarget as Node | null
-            if (next && !e.currentTarget.contains(next)) e.currentTarget.open = false
-          }}
-        >
-          {/* Named "Menu" open or closed; the icon and the expanded state say which. */}
-          <summary className="nav-link">
-            <Menu aria-hidden="true" size={20} className="site-menu-open" />
-            <X aria-hidden="true" size={20} className="site-menu-close" />
-            <span className="ms-1.5">Menu</span>
-          </summary>
-          <nav id="site-menu" aria-label="Main" className="glass-strong menu-sheet">
-            <ul>
-              {NAV.map((n) => (
-                <li key={n.href}>
-                  <Link href={n.href} aria-current={current(n.href)} onClick={choose}>
-                    {n.label}
-                    <ArrowRight aria-hidden="true" size={16} className="nudge text-muted" />
-                  </Link>
-                </li>
-              ))}
-              <li className="mt-1 border-t border-rule pt-1 sm:hidden">
-                <ReportLink onClick={choose}>
-                  Report an incident
-                  <MessageSquarePlus aria-hidden="true" size={16} className="text-accent" />
-                </ReportLink>
-              </li>
-            </ul>
-          </nav>
-        </details>
-      </div>
+      </details>
     </>
   )
 }

@@ -1,6 +1,5 @@
 'use client'
 
-import { Monitor, Moon, Sun } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 type Theme = 'system' | 'light' | 'dark'
@@ -8,13 +7,16 @@ type Theme = 'system' | 'light' | 'dark'
 /** Runs before first paint (in <head>), so a saved theme never flashes. */
 export const THEME_SCRIPT = `try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}`
 
-const OPTIONS = [
-  { value: 'system', label: 'System', Icon: Monitor },
-  { value: 'light', label: 'Light', Icon: Sun },
-  { value: 'dark', label: 'Dark', Icon: Moon },
-] as const
+const OPTIONS: { value: Theme; label: string }[] = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+]
 
-/** Shown once the page has loaded: before that (or without JavaScript) the switch could not change anything. */
+/**
+ * The footer's theme switch. Without JavaScript it could not change anything,
+ * so it keeps its place but stays invisible until the page has loaded.
+ */
 export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>('system')
   const [ready, setReady] = useState(false)
@@ -35,25 +37,15 @@ export function ThemeToggle() {
     else document.documentElement.setAttribute('data-theme', t)
   }
   return (
-    <fieldset hidden={!ready}>
-      <legend className="kicker mb-3">Theme</legend>
-      <div className="segmented">
-        {OPTIONS.map(({ value, label, Icon }) => (
-          <label key={value} className="relative cursor-pointer">
-            {/* The radio covers its label, so it stays the click and focus target. */}
-            <input
-              type="radio"
-              name="theme"
-              value={value}
-              checked={theme === value}
-              onChange={() => choose(value)}
-              className="absolute inset-0 m-0 cursor-pointer opacity-0"
-            />
-            <Icon aria-hidden="true" />
-            {label}
-          </label>
+    <label className="theme-switch" style={ready ? undefined : { visibility: 'hidden' }}>
+      Theme
+      <select id="theme" name="theme" value={theme} onChange={(e) => choose(e.currentTarget.value as Theme)} disabled={!ready}>
+        {OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
         ))}
-      </div>
-    </fieldset>
+      </select>
+    </label>
   )
 }

@@ -57,8 +57,8 @@ const LEADS = [8, 16, 26]
 const D = Math.SQRT1_2
 // Right, left, above, below, then the diagonals.
 const DIRS = [[1, 0], [-1, 0], [0, -1], [0, 1], [D, -D], [D, D], [-D, -D], [-D, D]] as const
-// Advance widths in the labels' typeface (Instrument Sans, semibold), in em: other capitals are about 0.7, anything else 0.6.
-const EM: Record<string, number> = { ' ': 0.21, "'": 0.23, '.': 0.24, ',': 0.24, i: 0.26, j: 0.26, l: 0.26, I: 0.26, f: 0.38, r: 0.39, '1': 0.39, t: 0.41, J: 0.42, '-': 0.45, s: 0.5, z: 0.5, w: 0.72, M: 0.9, m: 0.94, W: 1.08 }
+// Advance widths in the labels' typeface (DM Sans, medium, at 13px), in em: other capitals are about 0.65, anything else 0.6.
+const EM: Record<string, number> = { ' ': 0.26, "'": 0.17, '.': 0.22, ',': 0.21, i: 0.25, j: 0.25, l: 0.24, I: 0.25, f: 0.35, r: 0.39, '1': 0.34, t: 0.41, s: 0.51, z: 0.47, J: 0.52, '-': 0.55, w: 0.79, M: 0.85, m: 0.9, W: 0.98 }
 
 type Box = [number, number, number, number]
 type Line = [number, number, number, number]
@@ -91,7 +91,7 @@ function along([x1, y1, x2, y2]: Line): [number, number][] {
 }
 const crosses = (l: Line, b: Box) => along(l).some(([x, y]) => touches(b, x, y, 0.5))
 
-const em = (s: string) => [...s].reduce((n, ch) => n + (EM[ch] ?? (ch >= 'A' && ch <= 'Z' ? 0.7 : 0.6)), 0)
+const em = (s: string) => [...s].reduce((n, ch) => n + (EM[ch] ?? (ch >= 'A' && ch <= 'Z' ? 0.65 : 0.6)), 0)
 /** A label's width on screen: the city, a 0.3em space and the count, a little over (bold, rounding). */
 export const labelWidth = (city: string, count: number) => (em(city) + 0.3 + em(formatNumber(count))) * LABEL_PX * 1.04
 

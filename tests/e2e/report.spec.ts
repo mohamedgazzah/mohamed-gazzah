@@ -10,16 +10,19 @@ import { appAlert, tabTo } from './helpers'
 test('a report can be completed and sent with the keyboard alone', async ({ page }) => {
   await page.goto('/report')
   await expect(page.getByText('If someone is in danger, call 911.')).toBeVisible()
-  await expect(page.getByText('Submissions are reviewed by an editor and are not published automatically.', { exact: false }).first()).toBeVisible()
+  await expect(page.getByText('Nothing you send is published automatically.', { exact: false })).toBeVisible()
 
   await tabTo(page, page.getByLabel(/What happened\?/))
   await page.keyboard.type('A man shouted slurs at a family outside a grocery store and followed them to their car.')
-  await page.keyboard.press('Tab') // date
-  await page.keyboard.type('09012026')
   await tabTo(page, page.getByLabel(/City or town/))
   await page.keyboard.type('Dearborn')
   await page.keyboard.press('Tab') // state
   await page.keyboard.type('Michigan')
+  await page.keyboard.press('Tab') // date
+  await page.keyboard.type('09012026')
+  // "Contact, if you want a reply" is a disclosure: Enter opens it.
+  await tabTo(page, page.locator('summary', { hasText: 'Contact, if you want a reply' }))
+  await page.keyboard.press('Enter')
   await tabTo(page, page.getByLabel(/It happened to me/))
   await page.keyboard.press('ArrowDown') // radio group: move to "I saw it happen"
   await expect(page.getByLabel('I saw it happen')).toBeChecked()

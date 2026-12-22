@@ -29,8 +29,8 @@ See [What is built](#what-is-built-phase-1) and [What remains](#what-remains).
 | Schema, migrations, types | Drizzle ORM + drizzle-kit, from one file: `src/db/schema.ts` |
 | Rules that must always hold | SQL triggers and functions: `drizzle/0002_rules.sql` |
 | Styling | Tailwind CSS 4 over the design tokens in `src/styles/tokens.css` |
-| Type and icons | Instrument Sans, one variable family for headlines, reading, interface and tables (`@fontsource-variable/instrument-sans`, self-hosted); icons from `lucide-react`, drawn on the server |
-| Map and charts | Server-drawn SVG: a state choropleth (US Census shapes via us-atlas, Albers USA) that zooms into states; no tile service |
+| Type and icons | DM Sans, one variable family with an optical-size axis for headlines, reading, interface and tables (`@fontsource-variable/dm-sans`, self-hosted); the few icons from `lucide-react`, drawn on the server |
+| Map and charts | Server-drawn SVG: the United States drawn in diamonds, shaded by state (`src/geo/us-diamonds.json`, from US Census shapes via us-atlas, Albers USA), and a state map with its cities when zoomed in; no tile service |
 | Morning news scan | Google News, GDELT and CAIR feeds, read by Claude (Anthropic API, optional and paid per use) or a keyword rule |
 | Admin sign-in | Email + password, then mandatory TOTP two-factor authentication |
 | Spam protection | Cloudflare Turnstile (invisible), honeypot, Postgres rate limits |
@@ -179,11 +179,10 @@ changed. The audit log, reviews, change log and publications are append-only.
   the morning news scan, which sends possible incidents to the leads inbox and, only with
   `NEWS_AUTOPUBLISH=on`, publishes the high-confidence ones that pass every check, labelled as
   not yet reviewed by an editor (DECISIONS.md, items 57–61 and 84).
-- **Design**: the Section 5 colors exactly, one typeface (Instrument Sans) on one type
-  scale, "liquid glass" for the header, menus, toolbars and panels (solid when the reader
-  asks for reduced transparency), icons that respond on hover, light and dark themes
-  (system or manual toggle), WCAG 2.2 AA, logical CSS properties for future RTL. Three
-  rounds of page-by-page design critique are summarized in DECISIONS.md (items 62–73 and 74 on).
+- **Design**: the owner's redesign, followed exactly (DECISIONS.md, item 90): one token set,
+  one deep green on white, DM Sans on one type scale, ruled lists and pill buttons, a map
+  drawn in diamonds; light and dark themes (system or manual), WCAG 2.2 AA, and phone layouts
+  for every page. Earlier rounds of design critique are summarized in items 62–73 and 74 on.
 
 ## What remains
 

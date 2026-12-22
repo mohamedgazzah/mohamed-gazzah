@@ -415,7 +415,7 @@ and components stand.
       headline and address must name no one either), must say "allegedly" about anyone accused, and
       the record has no names, statements or cases. Every sentence cites the article as source [1].
     - **Labelled and kept apart**: the record is single-source (V1), so it stays out of the verified
-      counts (until two independent outlets report it: item 90), the default Explore view and the
+      counts (until two independent outlets report it: item 92), the default Explore view and the
       "verified" downloads; it says "From news reports; not
       yet reviewed by an editor." on its page, in lists and in the print report, and is flagged in
       the data (`auto_published`); its page is noindex and left out of the sitemap. Its first
@@ -425,7 +425,7 @@ and components stand.
       only for the news scan's own account (inactive, no password, unchangeable, not listed under
       Users) and only a first publication of a draft that account wrote and no person edited. The
       snapshot's approved review may be empty only on such a record, which must be V1 (check
-      constraints; V2 too, with two independent outlets, since item 90); every rule for records
+      constraints; V2 too, with two independent outlets, since item 92); every rule for records
       people publish is unchanged. The lead is created,
       marked as a new incident and linked both ways, and the audit log records the creation and
       the publication under the news scan's account.
@@ -553,9 +553,48 @@ and components stand.
     limit again, which now counts leads by when they were made. A lead an editor has triaged is
     left as it is.
 
+## The owner's redesign (December 22, 2026)
+
+90. **The public site follows the owner's design exactly** ("The Record website redesign":
+    artboards for every page at 1280 and 390 pixels). The owner's instruction: the changes are
+    "precise, measured out, symmetric and simple", and later changes keep that style.
+    - **One token set** (`src/styles/tokens.css`), reused by every page: white pages, one deep
+      green (#265944) for text links, buttons and the home page's band, a soft green tint for the
+      footer, hairline rules, and DM Sans (variable, with the optical-size axis; weights 400 and
+      500) on one type scale. A 1200-pixel frame with 40-pixel margins (20 on phones) and a
+      12-column grid with 32-pixel gutters. Text links are underlined; buttons are 46-pixel pills.
+      The previous palette, Instrument Sans, the glass panels and the icon set are gone from the
+      public pages; admin pages keep their layout and inherit the tokens.
+    - **Contrast before the drawing where they disagree**: form field borders are #829A90 (3:1 on
+      white, as WCAG asks of the marks that show a control; the drawing's #8AA398 is 2.7:1) and
+      the focus ring is #62997D, 3:1 on white and on the tint. The dark theme is derived from the
+      same tokens with the same contrast checks (`tests/unit/design-tokens.test.ts`).
+    - **A map drawn in diamonds**: the United States as 1,840 diamonds on a staggered grid, each
+      assigned to the state its centre falls in (`scripts/build-diamonds.mjs` writes
+      `src/geo/us-diamonds.json`; D.C. takes the one diamond nearest it). States are shaded in five
+      steps, none the dimmest and up to four classes on a rough log scale (`src/lib/diamonds.ts`).
+      Territories are listed beside the map. A state's diamonds open its records; the list beside
+      the map is the way in for keyboards and screen readers. Zoomed into a state, Explore keeps
+      the drawn state map with its cities (`StateMap`).
+    - **Explore**: one row of filters (search, when, where, type) that applies a choice at once,
+      "More filters" in a sheet for the rest, and views as tabs: List, Map and Trends from the
+      design, plus Summary and Chart, the research views the design does not show. Export, Columns,
+      Cite this view and Copy link sit in one line of text controls above the results. Pages are
+      numbered ("Next page") rather than "Show more", so a page can be cited.
+    - **Record pages**: the title, how it is verified, the summary, a five-step case progress
+      (reported, arrest, charged, in court, outcome, from the legal events), sources, then the
+      legal timeline, statements, change log, citation and related records; the facts sit beside
+      them with what the verification level means.
+    - **Dates** are written in the newsroom style without periods ("Dec 18, 2026", "Sept 3"),
+      everywhere the site writes a date.
+    - **Copy is true before it is the drawing's**: where the drawn text said something the site
+      does not do (every record checked by a second editor; the whole report encrypted;
+      single-source reports shown only on request), the layout is kept and the words follow the
+      method. Each case has a comment in the page's source.
+
 ## More coverage for each incident (December 22, 2026)
 
-90. **Further reports of an incident are added to it; two independent outlets make it V2; Bluesky;
+92. **Further reports of an incident are added to it; two independent outlets make it V2; Bluesky;
     a backfill of 90 days.** The owner's decisions of December 22, 2026: "the more sources a single
     event has the better", so the scan attaches more coverage of an incident already on the site
     (the widely reported attack on a mosque in Washington, for example); once two or more
@@ -597,7 +636,7 @@ and components stand.
       audit log `incident.source_added` and `incident.auto_updated`. Nothing changes for records
       people publish.
     - **Records a person has reviewed or edited** are never changed by the scan: the article becomes
-      an update lead for the editors with the record named (`leads.matched_incident_id`, item 92).
+      an update lead for the editors with the record named (`leads.matched_incident_id`, item 94).
       So does a report the scan could not add to its own record for a reason an editor can deal
       with (an unsure match, a case update, a name in the headline). One it could not add because
       only its headline could be read (a Google News link, a paywall) or the record already has 20
@@ -643,7 +682,7 @@ and components stand.
       articles read; any left are kept unread in the scan log), and it may publish at most
       `NEWS_BACKFILL_MAX_PUBLISH` records (default 200) in all; its articles, leads and publications
       do not count toward the morning scan's daily limits, and the morning scan never reads them.
-91. **Every field filled in from the article** (the owner, December 22, 2026: "simply put,
+93. **Every field filled in from the article** (the owner, December 22, 2026: "simply put,
     everything must be filled in, and the reviewers job at most is to read through it and vote on
     it"). The reading now asks for every field of a record an article can state, besides those of
     item 57: the end date, the county as named, the attributes of the person targeted, deaths and
@@ -660,7 +699,7 @@ and components stand.
     otherwise stops the pass like a refused key rather than sending every article on unread. Fields no article can
     give are left to editors: coordinates and the county code (the project has no gazetteer of
     places), tags, related records and court cases.
-92. **The scan closes readings it judges not relevant, and names the record an update concerns.**
+94. **The scan closes readings it judges not relevant, and names the record an update concerns.**
     The owner, December 22, 2026, on leads such as a prostitution charge in Beaver Dam or an
     incident in Serbia: "i don't want to waste space and time by having silly things like this! or
     things that are unrelated to the U.S". It overrides items 57 and 58 for these readings.
@@ -683,7 +722,7 @@ and components stand.
     - **For the triage page**: a closed lead is `status = 'out_of_scope'`, `triaged_by =
       record.news_scan_actor()` and `triage_reason LIKE 'Closed automatically by the news scan:%'`
       (`AUTO_CLOSED_REASON_PREFIX`, `isAutoClosedLead()` in `src/lib/news-assessment.ts`); a
-      report closed as a duplicate of a record (item 90) has `status = 'duplicate'` with
+      report closed as a duplicate of a record (item 92) has `status = 'duplicate'` with
       `incident_id` set, the same actor and the same prefix. An update
       lead names the record it concerns in `leads.matched_incident_id` (a suggestion; `incident_id`
       is set only at triage), and its article's reading holds the comparison in `assessment.match`
@@ -696,11 +735,11 @@ and components stand.
 - Final project name; then the favicon in `src/lib/site.ts`. (The domain is settled: item 83.)
 - Whether submissions should create drafts directly (item 16).
 - A US Muslim population source for per-capita rates (Phase 2 choropleth).
-- (Settled, item 90: a record the news scan publishes moves to V2 by itself once two or more
+- (Settled, item 92: a record the news scan publishes moves to V2 by itself once two or more
   independent news outlets report it, still labelled until an editor reviews it.)
 - Whether the wording on the home page and the methodology about the "verified" counts should say
   that they include records from news reports that no editor has reviewed yet, once two outlets
-  report them (item 90); the record pages and lists label each one.
+  report them (item 92); the record pages and lists label each one.
 - The reviewer voting system (item 87): who may sign up and how reviewers are vetted; whether
   set-aside records are public; whether votes apply to leads or to drafted records; how editors
   and votes interact.

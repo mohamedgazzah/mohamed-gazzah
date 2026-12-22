@@ -11,6 +11,7 @@ import {
   parseFilters,
   parseViewState,
   serializeFilters,
+  applyFormParams,
 } from '@/lib/filters'
 
 const parse = (qs: string) => parseFilters(new URLSearchParams(qs))
@@ -56,8 +57,26 @@ describe('URL filters', () => {
     expect(serializeFilters(EMPTY_FILTERS, { sort: 'newest', page: 1, view: 'table' })).toBe('')
     expect(serializeFilters(EMPTY_FILTERS, { sort: 'oldest', page: 3, view: 'cards' })).toBe('sort=oldest&view=cards&page=3')
     expect(parseViewState(new URLSearchParams('page=-2&sort=bogus&view=cards'))).toEqual({ sort: 'newest', page: 1, view: 'cards', fields: null, by: 'year', by2: null })
-    // The map is always shown now; old view=map links fall back to the default list.
-    expect(parseViewState(new URLSearchParams('view=map')).view).toBe('table')
+    // The map and the trends are views of their own; pages belong to the lists only.
+    expect(parseViewState(new URLSearchParams('view=map')).view).toBe('map')
+    expect(parseViewState(new URLSearchParams('view=trends')).view).toBe('trends')
+    expect(serializeFilters(EMPTY_FILTERS, { view: 'map', page: 3 })).toBe('view=map')
+    expect(serializeFilters(EMPTY_FILTERS, { view: 'trends', page: 2 })).toBe('view=trends')
+  })
+
+  it('turns the filter form into canonical filters', () => {
+    const today = '2026-10-26'
+    // A preset sets its dates, whatever the date fields held; "All dates" clears them.
+    expect(applyFormParams({ when: '12m', from: '2020-01-01', to: '2020-02-01' }, today)).toEqual({ from: '2025-10-27', to: '2026-10-26' })
+    expect(applyFormParams({ when: 'all', from: '2026-01-01' }, today)).toEqual({ from: undefined, to: undefined })
+    expect(applyFormParams({ when: 'year' }, today)).toEqual({ from: '2026-01-01', to: '2026-10-26' })
+    // A custom range keeps the dates typed in.
+    expect(applyFormParams({ when: 'custom', from: '2026-03-01', to: '2026-03-31' }, today)).toEqual({ from: '2026-03-01', to: '2026-03-31' })
+    // A new state drops the city, which belonged to the old one; the same state keeps it.
+    expect(applyFormParams({ state: 'OH', was_state: 'MI', city: 'Dearborn' }, today)).toEqual({ state: 'OH' })
+    expect(applyFormParams({ state: 'MI', was_state: 'mi', city: 'Dearborn' }, today)).toEqual({ state: 'MI', city: 'Dearborn' })
+    // Without the form's parameters nothing changes.
+    expect(applyFormParams({ state: 'MI', city: 'Dearborn' }, today)).toEqual({ state: 'MI', city: 'Dearborn' })
   })
 
   it('offers date presets that end today and recognizes them', () => {
@@ -72,8 +91,8 @@ describe('URL filters', () => {
     expect(activePreset({ from: null, to: null }, '2026-10-26')?.key).toBe('all')
     expect(activePreset({ from: '2026-02-01', to: null }, '2026-10-26')).toBeNull()
     expect(describeDates({ from: '2026-09-27', to: '2026-10-26' }, '2026-10-26')).toBe('the last 30 days')
-    expect(describeDates({ from: '2026-02-01', to: null }, '2026-10-26')).toBe('Feb. 1, 2026 to today')
-    expect(describeDates({ from: '2026-06-01', to: '2026-08-31' }, '2026-10-26')).toBe('June 1 – Aug. 31, 2026')
+    expect(describeDates({ from: '2026-02-01', to: null }, '2026-10-26')).toBe('Feb 1, 2026 to today')
+    expect(describeDates({ from: '2026-06-01', to: '2026-08-31' }, '2026-10-26')).toBe('June 1 – Aug 31, 2026')
   })
 
   it('detects non-canonical incoming queries', () => {
@@ -90,9 +109,9 @@ describe('URL filters', () => {
     expect(describeScope(parse('type=VAND,THRT&from=2026-09-27&to=2026-10-26'), today, '2 states').short).toBe('Threat or vandalism · 2 states · the last 30 days')
     // Three or more types are counted, so the dates still fit the bar; the full line names them.
     const many = describeScope(parse('type=ASLT,THRT,VAND&from=2025-01-01&to=2026-10-01'), today, '3 states')
-    expect(many.short).toBe('3 types · 3 states · Jan. 1, 2025 – Oct. 1, 2026')
-    expect(many.full).toBe('Physical assault, threat or vandalism · 3 states · Jan. 1, 2025 – Oct. 1, 2026')
-    expect(describeScope(parse('from=2026-02-01'), today, null).short).toBe('Feb. 1, 2026 to today')
+    expect(many.short).toBe('3 types · 3 states · Jan 1, 2025 – Oct 1, 2026')
+    expect(many.full).toBe('Physical assault, threat or vandalism · 3 states · Jan 1, 2025 – Oct 1, 2026')
+    expect(describeScope(parse('from=2026-02-01'), today, null).short).toBe('Feb 1, 2026 to today')
   })
 
   it('gives each active filter a chip that removes only that value', () => {

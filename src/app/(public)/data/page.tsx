@@ -1,17 +1,15 @@
-import { ChevronDown, Copy, Database, Download, FileDown, FileJson, FileSpreadsheet, PackageCheck, Quote, ShieldCheck } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { cache, type ReactNode } from 'react'
 import { CopyButton } from '@/components/CopyButton'
-import { PageHeader } from '@/components/PageHeader'
+import { OpenOnHash } from '@/components/OpenOnHash'
+import { SideNav } from '@/components/SideNav'
 import * as E from '@/db/enums'
-import { DEFAULT_VERIFICATION_LEVELS, METHODOLOGY_VERSION, PUBLIC_VERIFICATION_LEVELS } from '@/db/enums'
+import { METHODOLOGY_VERSION } from '@/db/enums'
 import { datasetCitation } from '@/lib/citations'
 import { EXPORT_FIELDS, type DictionaryField } from '@/lib/dictionary'
-import { EMPTY_FILTERS } from '@/lib/filters'
 import { formatNumber, formatTimestamp, plural, todayIso } from '@/lib/format'
 import { SITE } from '@/lib/site'
-import { countIncidents } from '@/server/public/incidents'
 import { listReleases, releaseFileName } from '@/server/public/releases'
 
 export const revalidate = 3600
@@ -35,10 +33,6 @@ function bytes(n: number) {
 }
 
 const COLUMNS = new Set(EXPORT_FIELDS.map((f) => f.column))
-
-// The scope of each file, in the words its label and file name use.
-const VERIFIED_LEVELS = 'V2–V3'
-const ALL_LEVELS = 'V1–V3'
 
 /** What each coded value means, from the same definitions the site uses (src/db/enums.ts). */
 const VALUE_LABELS: Partial<Record<string, Record<string, { label: string }>>> = {
@@ -161,369 +155,232 @@ function KeyValues({ field }: { field: DictionaryField }) {
   })
 }
 
-/** "Jump to a field": every column, in the dictionary's order. */
-function FieldLinks() {
-  return (
-    <ul>
-      {EXPORT_FIELDS.map((f) => (
-        <li key={f.column}>
-          <a href={`#field-${f.column}`}>{f.column}</a>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-/** Added, updated and removed counts, dotted so a wrapped line never ends on a dot. */
+/** "3 added, 2 updated, 0 removed". */
 function ChangeCounts({ c }: { c: { added: unknown[]; updated: unknown[]; removed: unknown[] } }) {
   return (
-    <span className="meta-line tabular">
-      <span>{formatNumber(c.added.length)} added</span>
-      <span>{formatNumber(c.updated.length)} updated</span>
-      <span>{formatNumber(c.removed.length)} removed</span>
+    <span className="tabular">
+      {formatNumber(c.added.length)} added, {formatNumber(c.updated.length)} updated, {formatNumber(c.removed.length)} removed
     </span>
   )
 }
 
-type LiveFile = { id: string; href: string; label: string; icon: ReactNode; facts: string[] }
+/** The four fields the page shows before "See all fields", in the design's words. */
+const SAMPLE: { column: string; text: string }[] = [
+  { column: 'date_start', text: 'Date of the incident, or its first day' },
+  { column: 'incident_types', text: `One or more of the ${E.INCIDENT_TYPES.length} types` },
+  { column: 'verification_level', text: 'V1, V2 or V3' },
+  { column: 'legal_status', text: 'Where the case stands' },
+]
 
-/** Live files, each with the records it holds beside its label. The first is the main download when `primary`. */
-function LiveFiles({ files, primary }: { files: LiveFile[]; primary: boolean }) {
+const SECTIONS = [
+  { id: 'download', title: 'Download' },
+  { id: 'cite', title: 'How to cite' },
+  { id: 'never', title: 'What is left out' },
+  { id: 'dictionary', title: 'Data dictionary' },
+]
+
+function Row({ name, desc, children }: { name: string; desc: ReactNode; children: ReactNode }) {
   return (
-    <ul className="dl-list">
-      {files.map((f, i) => (
-        <li key={f.id}>
-          <a className={primary && i === 0 ? 'btn' : 'btn btn-secondary'} href={f.href} download aria-describedby={f.id}>
-            {f.icon}
-            {f.label}
-          </a>
-          <p id={f.id} className="meta-line text-sm text-muted">
-            {f.facts.map((x) => (
-              <span key={x}>{x}</span>
-            ))}
-          </p>
-        </li>
-      ))}
-    </ul>
+    <li>
+      <span className="download-text">
+        <span className="download-name">{name}</span>
+        <span className="download-desc">{desc}</span>
+      </span>
+      <span className="download-actions">{children}</span>
+    </li>
   )
 }
 
 export default async function DataPage() {
-  const [releases, verified, all] = await Promise.all([
-    getReleases(),
-    countIncidents({ ...EMPTY_FILTERS, v: [...DEFAULT_VERIFICATION_LEVELS] }),
-    countIncidents({ ...EMPTY_FILTERS, v: [...PUBLIC_VERIFICATION_LEVELS] }),
-  ])
+  const releases = await getReleases()
   const latest = releases[0]
   const today = todayIso()
   const citation = datasetCitation(latest?.version ?? null, today)
-
-  // Each label uses its file's word (record-verified-…, record-all-…), and says what the file holds.
-  const verifiedFile: LiveFile = {
-    id: 'dl-verified',
-    href: '/incidents/download?v=2,3',
-    label: 'Verified records (CSV)',
-    icon: <Download aria-hidden="true" className="nudge-down" />,
-    facts: [plural(verified.incidents, 'record'), VERIFIED_LEVELS, 'matches the home page’s counts'],
-  }
-  const statesFile: LiveFile = {
-    id: 'dl-states',
-    href: '/incidents/download/states?v=2,3',
-    label: 'Verified totals by state (CSV)',
-    icon: <FileSpreadsheet aria-hidden="true" className="nudge-down" />,
-    facts: ['One row per state and territory', VERIFIED_LEVELS],
-  }
-  const allFile: LiveFile = {
-    id: 'dl-all',
-    href: '/incidents/download?v=1,2,3',
-    label: 'All records (CSV)',
-    icon: <Download aria-hidden="true" className="nudge-down" />,
-    facts: [plural(all.incidents, 'record'), ALL_LEVELS, 'adds single-source reports'],
-  }
+  const shown = SAMPLE.filter((x) => COLUMNS.has(x.column))
 
   return (
-    <main className="data-page wrap pt-6 md:pt-8">
-      <PageHeader kicker={`Open data · ${SITE.dataLicense.name}`} icon={<Database aria-hidden="true" />} title="Data and downloads">
-        {latest
-          ? 'Download every published record as CSV or JSON. The files are rebuilt each night, versioned and checksummed, and free to reuse under '
-          : 'Download the verified records the home page counts, or every published record including single-source reports, as CSV. Free to reuse under '}
-        <a href={SITE.dataLicense.url}>{SITE.dataLicense.name}</a> with a citation.
-      </PageHeader>
-
-      <section aria-labelledby="latest-h" className="glass mt-8 rounded-[var(--radius-lg)] p-5 md:p-8">
-        {latest ? (
-          <>
-            <div className="flex items-start gap-4">
-              <span className="icon-chip icon-chip-lg" aria-hidden="true">
-                <PackageCheck />
-              </span>
-              <div>
-                <h2 id="latest-h" className="text-xl leading-tight">
-                  Latest release
-                </h2>
-                <p className="meta-line tabular mt-1 text-sm text-muted">
-                  <span>Version {latest.version}</span>
-                  <span>{plural(latest.recordCount, 'record')}</span>
-                  <span>Methodology {latest.methodologyVersion}</span>
-                  <span>Built {formatTimestamp(latest.createdAt)}</span>
-                </p>
-              </div>
-            </div>
-            <ul className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2">
-              {(['csv', 'json'] as const).map((ext) => {
-                const name = releaseFileName(latest.version, ext)
-                return (
-                  <li key={ext}>
-                    <a href={`/data/downloads/${name}`} className="dl-tile lift hover-icon" download>
-                      <span className="icon-chip" aria-hidden="true">
-                        {ext === 'csv' ? <FileSpreadsheet /> : <FileJson />}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-lg font-semibold">All records ({ext.toUpperCase()})</span>
-                        <span className="meta-line tabular text-xs text-muted">
-                          <span>{ALL_LEVELS}</span>
-                          <span>{bytes(ext === 'csv' ? latest.csvBytes : latest.jsonBytes)}</span>
-                        </span>
-                        {/* Without break-all the name can break only after "record-", never inside ".json". */}
-                        <span className="block text-xs text-muted">{name}</span>
-                      </span>
-                      <Download aria-hidden="true" size={20} className="nudge-down text-accent" />
-                    </a>
-                  </li>
-                )
-              })}
-            </ul>
-            <p className="mt-5 flex flex-wrap items-baseline gap-x-1.5 text-base">
-              <span>Changes since {latest.previousVersion ? `version ${latest.previousVersion}` : 'the start'}:</span>
-              <ChangeCounts c={latest.changelog} />
-            </p>
-            <details className="group mt-3">
-              <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-accent">
-                Verify your download (SHA-256)
-                <ChevronDown aria-hidden="true" size={16} className="nudge-down transition-transform group-open:rotate-180" />
-              </summary>
-              <ul className="mt-2 space-y-2 text-xs">
-                {(['csv', 'json'] as const).map((ext) => (
-                  <li key={ext}>
-                    <span className="font-semibold">{ext.toUpperCase()}</span>{' '}
-                    <code className="code-id [overflow-wrap:anywhere]">{ext === 'csv' ? latest.csvSha256 : latest.jsonSha256}</code> ·{' '}
-                    <a href={`/data/downloads/${releaseFileName(latest.version, ext)}.sha256`}>{ext.toUpperCase()} checksum file</a>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-3 text-xs text-muted">
-                To check a file, run{' '}
-                <code className="code-id [overflow-wrap:anywhere]">shasum -a 256 {releaseFileName(latest.version, 'csv')}</code> (macOS, Linux)
-                or <code className="code-id [overflow-wrap:anywhere]">Get-FileHash {releaseFileName(latest.version, 'csv')}</code> (Windows
-                PowerShell) and compare the result with the checksum above.
-              </p>
-            </details>
-            <p className="mt-6 text-sm text-muted">
-              The home page’s headline counts use V2 and V3 only; lists, maps and charts include V1. To match a count, filter the release on{' '}
-              <a href="#field-verification_level" className="token">
-                verification_level
-              </a>
-              , or download the live verified files:
-            </p>
-            <div className="mt-3">
-              <LiveFiles files={[verifiedFile, statesFile]} primary={false} />
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="flex items-center gap-4">
-              <span className="icon-chip icon-chip-lg" aria-hidden="true">
-                <FileDown />
-              </span>
-              <h2 id="latest-h" className="text-xl leading-tight">
-                Download the records
-              </h2>
-            </div>
-            <p className="mt-3 max-w-[62ch] text-muted">
-              Each file is made when you download it, so it is always up to date. The columns are described in the dictionary below.
-            </p>
-            <div className="mt-6">
-              <LiveFiles files={[verifiedFile, statesFile, allFile]} primary />
-            </div>
-            <p className="mt-6 max-w-[70ch] text-sm text-muted">
-              Versioned nightly releases in CSV and JSON, with checksums, start after the first build, at about 05:15 UTC (after midnight
-              Eastern).
-            </p>
-          </>
-        )}
-        <p className="mt-5 border-t border-rule pt-4 text-sm text-muted">
-          No API yet. A read-only API at <code className="token">/api/v1/</code> with an OpenAPI description is planned. Until then, use{' '}
-          {latest ? 'the nightly files or ' : ''}the CSV export of any <Link href="/incidents">Explore</Link> view.
-        </p>
-      </section>
-
-      {releases.length > 1 ? (
-        <section aria-labelledby="history-h" className="mt-14">
-          <h2 id="history-h" className="mb-4 text-xl leading-tight">
-            Earlier releases
-          </h2>
-          <div className="table-scroll history-scroll">
-            {/* Explicit roles: some browsers drop table semantics when the rows are restyled as cards. */}
-            <table className="data-table data-table-static history" role="table">
-              <caption className="sr-only">Earlier dataset releases</caption>
-              <thead role="rowgroup">
-                <tr role="row">
-                  <th scope="col" role="columnheader">
-                    Version
-                  </th>
-                  <th scope="col" role="columnheader">
-                    Changes
-                  </th>
-                  <th scope="col" role="columnheader" className="text-end">
-                    Files
-                  </th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
-                {releases.slice(1).map((r) => (
-                  <tr key={r.version} role="row">
-                    <th scope="row" role="rowheader" className="text-start font-semibold">
-                      <span className="tabular">Version {r.version}</span>
-                      <span className="block text-xs font-normal text-muted">{plural(r.recordCount, 'record')}</span>
-                    </th>
-                    <td role="cell">
-                      <ChangeCounts c={r.changelog} />
-                    </td>
-                    <td role="cell" className="whitespace-nowrap md:text-end">
-                      {(['csv', 'json'] as const).map((ext) => (
-                        <a
-                          key={ext}
-                          href={`/data/downloads/${releaseFileName(r.version, ext)}`}
-                          className={`btn btn-secondary btn-sm${ext === 'csv' ? ' me-2' : ''}`}
-                          download
-                        >
-                          <Download aria-hidden="true" className="nudge-down" />
-                          {ext.toUpperCase()}
-                          <span className="sr-only">, version {r.version}</span>
-                        </a>
-                      ))}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ) : null}
-
-      <div className="mt-14 grid gap-6 md:grid-cols-2">
-        <section aria-labelledby="cite-h" className="panel">
-          <span className="icon-chip" aria-hidden="true">
-            <Quote />
-          </span>
-          <h2 id="cite-h" className="section-head mt-3 mb-3 text-xl leading-[1.2]">
-            How to cite
-          </h2>
-          <p className="rounded-[var(--radius-sm)] bg-row-alt p-4 text-base leading-relaxed">{citation}</p>
-          <p className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
-            <span>License: {SITE.dataLicense.name}.</span>
-            {/* It needs JavaScript, so it is hidden without it and on paper. */}
-            <CopyButton
-              text={citation}
-              label="Copy citation"
-              className="btn btn-quiet btn-sm needs-script no-print -me-2"
-              icon={<Copy aria-hidden="true" />}
-            />
-          </p>
-          <p className="mt-3 text-base">Each record also has its own citation in APA, Chicago and BibTeX formats on its page.</p>
-        </section>
-
-        <section aria-labelledby="never-h" className="panel">
-          <span className="icon-chip" aria-hidden="true">
-            <ShieldCheck />
-          </span>
-          <h2 id="never-h" className="section-head mt-3 mb-3 text-xl leading-[1.2]">
-            What is never included
-          </h2>
-          <p className="text-base leading-relaxed">
-            Editors’ private notes, submitters’ contact details, exact private addresses, uploaded files, and unpublished or unverified (V0)
-            records are never in any download, page or feed. The public site reads from a database role that cannot see them.
-          </p>
-        </section>
+    <main className="wrap page data-page">
+      <div className="page-head">
+        <h1 className="t-display">Data</h1>
+        <p className="t-lede">The full record, free to download and reuse with a citation.</p>
       </div>
-
-      <section aria-labelledby="dict-h" className="mt-20 border-t border-rule pt-10">
-        <h2 id="dict-h" className="section-head mb-3 text-h2">
-          Data dictionary
-        </h2>
-        <p className="max-w-[70ch] text-base text-muted">
-          Every column in the CSV and JSON files, generated from the database schema (methodology {METHODOLOGY_VERSION}). CSV files are UTF-8 and
-          comma-separated; in Excel, open them with Data › From Text/CSV. List fields are separated by a semicolon and a space (
-          <code className="token">; </code>); nested fields are JSON. <a href="/data/dictionary.json">Download this dictionary as JSON</a>.
-        </p>
-        {/* On phones the 46 names would fill a screen, so they fold into a disclosure there. */}
-        <nav aria-label="Jump to a field" className="dict-index mt-5 mb-5 sm:hidden">
-          <details className="group">
-            <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-accent">
-              Jump to a field
-              <ChevronDown aria-hidden="true" size={16} className="nudge-down transition-transform group-open:rotate-180" />
-            </summary>
-            <FieldLinks />
-          </details>
-        </nav>
-        <nav aria-labelledby="dict-index-h" className="dict-index mt-6 mb-6 max-sm:hidden">
-          <h3 id="dict-index-h" className="text-sm font-semibold">
-            Jump to a field
-          </h3>
-          <FieldLinks />
-        </nav>
-        <div className="table-scroll sticky-head dict-scroll">
-          <table className="data-table data-table-static dict" role="table">
-            <caption className="sr-only">Every field in the dataset with its type, definition and allowed values</caption>
-            {/* Explicit roles: some browsers drop table semantics when the rows are restyled as cards. */}
-            <thead role="rowgroup">
-              <tr role="row">
-                <th scope="col" role="columnheader">
-                  Field
-                </th>
-                <th scope="col" role="columnheader">
-                  Definition
-                </th>
-                <th scope="col" role="columnheader">
-                  Allowed values
-                </th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              {EXPORT_FIELDS.map((f) => (
-                <tr key={f.column} id={`field-${f.column}`} role="row">
-                  <th scope="row" role="rowheader" className="dict-field text-start align-top font-normal">
-                    <a href={`#field-${f.column}`} className="code-id dict-name no-underline hover:underline">
-                      {f.column}
+      <div className="grid-row page-body">
+        <SideNav items={SECTIONS} />
+        <div className="col page-main">
+          <section id="download" aria-labelledby="download-h" className="doc-section">
+            <h2 id="download-h" className="t-doc">
+              Download
+            </h2>
+            <ul className="download-list">
+              {/* Drawn as "Matches the counts on this site": Explore's counts also include single-source reports. */}
+              <Row name="Verified records" desc="Matches the counts on the home page.">
+                <a href="/incidents/download?v=2,3" className="pill pill-primary" download aria-label="Download CSV of the verified records">
+                  Download CSV
+                </a>
+              </Row>
+              <Row name="Totals by state" desc="One row for each state and territory, verified records only.">
+                <a href="/incidents/download/states?v=2,3" className="pill pill-primary" download aria-label="Download CSV of the totals by state">
+                  Download CSV
+                </a>
+              </Row>
+              <Row name="All records" desc="Adds single-source reports.">
+                <a href="/incidents/download?v=1,2,3" className="pill pill-primary" download aria-label="Download CSV of all records">
+                  Download CSV
+                </a>
+              </Row>
+              {latest ? (
+                <Row
+                  name={`Release ${latest.version}`}
+                  desc={`Every published record, versioned and checksummed: ${plural(latest.recordCount, 'record')}, methodology ${latest.methodologyVersion}, built ${formatTimestamp(latest.createdAt)}.`}
+                >
+                  {(['csv', 'json'] as const).map((ext) => (
+                    <a
+                      key={ext}
+                      href={`/data/downloads/${releaseFileName(latest.version, ext)}`}
+                      className="pill pill-outline"
+                      download
+                      aria-label={`Download ${ext.toUpperCase()} of release ${latest.version}, ${bytes(ext === 'csv' ? latest.csvBytes : latest.jsonBytes)}`}
+                    >
+                      Download {ext.toUpperCase()}
                     </a>
-                    <span className="meta-line mt-0.5 text-xs text-muted">
-                      <span>{f.type}</span>
-                      {f.nullable ? <span>may be empty</span> : null}
-                    </span>
-                  </th>
-                  <td role="cell" className="dict-def">
-                    <DescriptionText text={f.description} />
-                    {f.keys ? (
-                      <p className="dict-inline mt-2">
-                        Each entry has:{' '}
-                        {f.keys.map((k) => (
-                          <code key={k} className="token">
-                            {k}
-                          </code>
-                        ))}
+                  ))}
+                </Row>
+              ) : null}
+            </ul>
+            {latest ? (
+              <>
+                <p className="t-body">
+                  Changes since {latest.previousVersion ? `version ${latest.previousVersion}` : 'the start'}: <ChangeCounts c={latest.changelog} />.
+                </p>
+                <details className="table-toggle">
+                  <summary className="link link-sm">Verify your download (SHA-256)</summary>
+                  <div className="toggle-body">
+                    {(['csv', 'json'] as const).map((ext) => (
+                      <p key={ext} className="t-small">
+                        {ext.toUpperCase()} <code className="code-id">{ext === 'csv' ? latest.csvSha256 : latest.jsonSha256}</code>{' '}
+                        <a href={`/data/downloads/${releaseFileName(latest.version, ext)}.sha256`}>{ext.toUpperCase()} checksum file</a>
                       </p>
-                    ) : null}
-                  </td>
-                  <td role="cell" className="dict-allowed" data-empty={f.allowed || f.keyValues ? undefined : ''}>
-                    {f.allowed ? <AllowedValues field={f} /> : null}
-                    {f.keyValues ? <KeyValues field={f} /> : null}
-                  </td>
-                </tr>
+                    ))}
+                    <p className="t-small">
+                      To check a file, run <code className="code-id">shasum -a 256 {releaseFileName(latest.version, 'csv')}</code> (macOS, Linux) or{' '}
+                      <code className="code-id">Get-FileHash {releaseFileName(latest.version, 'csv')}</code> (Windows PowerShell) and compare the result with the
+                      checksum above.
+                    </p>
+                  </div>
+                </details>
+                {releases.length > 1 ? (
+                  <details className="table-toggle">
+                    <summary className="link link-sm">Earlier releases</summary>
+                    <ul className="download-list">
+                      {releases.slice(1).map((r) => (
+                        <Row key={r.version} name={`Version ${r.version}`} desc={<ChangeCounts c={r.changelog} />}>
+                          {(['csv', 'json'] as const).map((ext) => (
+                            <a key={ext} href={`/data/downloads/${releaseFileName(r.version, ext)}`} className="pill pill-outline" download>
+                              {ext.toUpperCase()}
+                              <span className="sr-only">, version {r.version}</span>
+                            </a>
+                          ))}
+                        </Row>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </>
+            ) : (
+              <p className="t-body">
+                Each file is made when you download it, so it is always up to date. Versioned nightly releases in CSV and JSON, with checksums, start after the
+                first build.
+              </p>
+            )}
+            <p className="t-small">
+              Any <Link href="/incidents">Explore</Link> view can also be downloaded, as CSV, Excel, JSON or GeoJSON. No API yet: a read-only API at{' '}
+              <code className="token">/api/v1/</code> is planned.
+            </p>
+          </section>
+
+          <section id="cite" aria-labelledby="cite-h" className="doc-section">
+            <h2 id="cite-h" className="t-doc">
+              How to cite
+            </h2>
+            <div className="cite-box">
+              <p>{citation}</p>
+              {/* It needs JavaScript, so it is hidden without it and on paper. */}
+              <CopyButton text={citation} label="Copy citation" className="link link-sm no-print" />
+            </div>
+            <p className="t-body">
+              Data is licensed <a href={SITE.dataLicense.url}>{SITE.dataLicense.name}</a>. Each record also has its own citation.
+            </p>
+          </section>
+
+          <section id="never" aria-labelledby="never-h" className="doc-section">
+            <h2 id="never-h" className="t-doc">
+              What is left out
+            </h2>
+            <p className="t-lead">Editors’ private notes, contact details, exact private addresses, uploaded files, and anything unpublished or unverified (V0).</p>
+            <p className="t-body">None of it is in any download, page or feed: the public site reads from a database role that cannot see it.</p>
+          </section>
+
+          <section id="dictionary" aria-labelledby="dict-h" className="doc-section">
+            <h2 id="dict-h" className="t-doc">
+              Data dictionary
+            </h2>
+            <p className="t-body">All {formatNumber(EXPORT_FIELDS.length)} fields, explained. A few of them:</p>
+            <dl className="defs">
+              {shown.map((x) => (
+                <div key={x.column}>
+                  <dt>
+                    <code>{x.column}</code>
+                  </dt>
+                  <dd>{x.text}</dd>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </dl>
+            <OpenOnHash id="all-fields" prefix="field-" />
+            <details id="all-fields" className="table-toggle">
+              <summary className="link">See all fields</summary>
+              <div className="toggle-body">
+                <p className="t-body">
+                  Every column in the CSV and JSON files, generated from the database schema (methodology {METHODOLOGY_VERSION}). CSV files are UTF-8 and
+                  comma-separated; in Excel, open them with Data › From Text/CSV. List fields are separated by a semicolon and a space (
+                  <code className="token">; </code>); nested fields are JSON. <a href="/data/dictionary.json">Download this dictionary as JSON</a>.
+                </p>
+                <dl className="defs dict">
+                  {EXPORT_FIELDS.map((f) => (
+                    <div key={f.column} id={`field-${f.column}`}>
+                      <dt>
+                        <a href={`#field-${f.column}`} className="dict-name">
+                          <code>{f.column}</code>
+                        </a>
+                      </dt>
+                      <dd>
+                        <span className="dict-type">
+                          {f.type}
+                          {f.nullable ? ', may be empty' : ''}
+                        </span>
+                        <span className="dict-def">
+                          <DescriptionText text={f.description} />
+                        </span>
+                        {f.keys ? (
+                          <span className="dict-inline">
+                            Each entry has:{' '}
+                            {f.keys.map((k) => (
+                              <code key={k} className="token">
+                                {k}
+                              </code>
+                            ))}
+                          </span>
+                        ) : null}
+                        {f.allowed ? <AllowedValues field={f} /> : null}
+                        {f.keyValues ? <KeyValues field={f} /> : null}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </details>
+          </section>
         </div>
-      </section>
+      </div>
     </main>
   )
 }

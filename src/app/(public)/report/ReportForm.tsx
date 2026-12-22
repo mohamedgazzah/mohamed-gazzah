@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronDown, CircleAlert, CircleCheck, Copy, LoaderCircle, Mail, Paperclip, Plus, SendHorizontal, X } from 'lucide-react'
+import { CircleAlert, X } from 'lucide-react'
 import Link from 'next/link'
 import Script from 'next/script'
 import {
@@ -63,21 +63,6 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   )
 }
 
-/** A numbered step heading inside the form. */
-function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
-  return (
-    <section aria-labelledby={`step-${n}`} className="space-y-5">
-      <h2 id={`step-${n}`} className="flex items-center gap-3 text-xl">
-        <span aria-hidden="true" className="step-disk tabular inline-grid h-8 min-w-8 place-items-center rounded-full text-xs font-semibold">
-          {n}
-        </span>
-        {title}
-      </h2>
-      {children}
-    </section>
-  )
-}
-
 const MB = 1024 * 1024
 const size = (bytes: number) => (bytes >= MB ? `${(bytes / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
 const ACCEPT = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf']
@@ -126,7 +111,7 @@ const drafts = new Map<string, Draft>()
 /** "7K2M9QXA" shown as 7K2M 9QXA, so it is easy to note down; it copies without the gap. */
 function Reference({ value }: { value: string }) {
   return (
-    <strong className="tabular text-2xl leading-tight tracking-[0.04em]">
+    <strong className="reference tabular">
       {value.slice(0, 4)}
       <span className="ms-[0.35em]">{value.slice(4)}</span>
     </strong>
@@ -232,42 +217,42 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
   if (state.status === 'ok') {
     const reference = state.reference ?? ''
     return (
-      <div className="card p-6 md:p-8" role="status" data-done="">
-        <span className="icon-chip icon-chip-lg" aria-hidden="true">
-          <CircleCheck />
-        </span>
+      <div className="col form-main done-panel" role="status" data-done="">
         {/* The page title already says it was received. */}
-        <h2 ref={doneRef} tabIndex={-1} className="mt-5 text-2xl leading-tight outline-none">
+        <h2 ref={doneRef} tabIndex={-1} className="t-block outline-none">
           {isCorrection ? 'Thank you for your request.' : 'Thank you for telling us.'}
         </h2>
-        <div className="report-ref mt-5">
-          <p className="kicker">Your reference</p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-5 gap-y-3">
-            <Reference value={reference} />
-            <CopyButton text={reference} label="Copy reference" className="btn btn-secondary btn-sm" icon={<Copy aria-hidden="true" />} />
-          </div>
+        <div className="field">
+          <p className="field-label">Your reference</p>
+          <Reference value={reference} />
+          <CopyButton text={reference} label="Copy reference" className="link link-sm self-start" />
         </div>
-        <p className="mt-4">
+        <p className="t-body">
           Note it down: if you remember something later, write to{' '}
           <a href={`mailto:${contactAddress}?subject=${encodeURIComponent(`Reference ${reference}`)}`}>{contactAddress}</a> and quote it.
         </p>
-        <h3 className="mt-6 text-sm font-semibold text-muted">What happens now</h3>
-        <ol className="mt-2 list-decimal space-y-1.5 ps-5 text-base">
-          {isCorrection ? (
-            <>
-              <li>If you left an email, an editor replies within {SLA.correctionResponseHours} hours.</li>
-              <li>Material errors are fixed within {SLA.correctionFixDays} days, with a note in the record’s change log.</li>
-              <li>Requests to remove identifying details are handled within {SLA.privacyRemovalHours} hours.</li>
-            </>
-          ) : (
-            <>
-              <li>An editor reads it. Nothing is published automatically.</li>
-              <li>They look for public sources: news reports, police statements, court records.</li>
-              <li>A record is published only after an editor reviews it (a second editor, whenever the project has more than one), and never with your name, contact details or exact address.</li>
-            </>
-          )}
-        </ol>
-        <p className="mt-5 text-sm text-muted">
+        <div className="field">
+          <h3 className="t-panel">What happens now</h3>
+          <ol className="doc-list">
+            {isCorrection ? (
+              <>
+                <li>If you left an email, an editor replies within {SLA.correctionResponseHours} hours.</li>
+                <li>Material errors are fixed within {SLA.correctionFixDays} days, with a note in the record’s change log.</li>
+                <li>Requests to remove identifying details are handled within {SLA.privacyRemovalHours} hours.</li>
+              </>
+            ) : (
+              <>
+                <li>An editor reads it. Nothing is published automatically.</li>
+                <li>They look for public sources: news reports, police statements, court records.</li>
+                <li>
+                  A record is published only after an editor reviews it (a second editor, whenever the project has more than one), and never with your name,
+                  contact details or exact address.
+                </li>
+              </>
+            )}
+          </ol>
+        </div>
+        <p className="t-small">
           If someone is in danger, call 911. Sending this does not report it to the police: to report a crime, contact your local police or the FBI
           at{' '}
           <a href="https://tips.fbi.gov" target="_blank" rel="noopener noreferrer">
@@ -275,11 +260,11 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
           </a>
           .
         </p>
-        <p className="mt-6 flex flex-wrap gap-3">
-          <Link href="/incidents" className="btn btn-secondary">
+        <p className="hero-actions">
+          <Link href="/incidents" className="pill pill-outline">
             Explore the record
           </Link>
-          <Link href="/" className="btn btn-quiet">
+          <Link href="/" className="link link-sm">
             Go to the home page
           </Link>
         </p>
@@ -368,6 +353,8 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
     const field = document.getElementById(`f-${key}`)
     if (!field) return
     ev.preventDefault()
+    const section = field.closest('details')
+    if (section) section.open = true
     ;(document.querySelector(`label[for="f-${key}"]`) ?? field).scrollIntoView({ block: 'start' })
     field.focus({ preventScroll: true })
   }
@@ -400,20 +387,24 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
   const showCount = whatLength > MAX_LENGTH.whatHappened * 0.8
   const fieldsTitle = !!checked || errorKeys.length > 0
 
+  // Sections start open when something in them needs attention or was filled in before.
+  const evidenceOpen = true
+  const contactOpen = !!(e.contactEmail || v.contactEmail || v.contactName || v.contactPhone || v.relation || v.keepConsent === 'on')
+
   return (
-    <form action={action} onSubmit={send} onInput={onInput} noValidate className="report-form space-y-12" aria-describedby="report-notice">
+    <form action={action} onSubmit={send} onInput={onInput} noValidate className="col form-main report-form" aria-describedby="report-notice">
       {siteKey ? <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer /> : null}
       <input type="hidden" name="mode" value={mode} />
 
       {showSummary ? (
-        <div ref={summaryRef} tabIndex={-1} role="alert" className="card border-severe p-5">
-          <p className="flex items-start gap-2 font-semibold text-severe">
-            <CircleAlert aria-hidden="true" size={18} className="mt-[0.2em] shrink-0" />
-            {fieldsTitle ? 'Please check the highlighted fields.' : state.title}
+        <div ref={summaryRef} tabIndex={-1} role="alert" className="form-alert">
+          <p className="field-error">
+            <CircleAlert aria-hidden="true" />
+            <span>{fieldsTitle ? 'Please check the highlighted fields.' : state.title}</span>
           </p>
-          {!fieldsTitle && state.detail ? <p className="mt-1.5 ps-[26px]">{linkEmails(state.detail)}</p> : null}
+          {!fieldsTitle && state.detail ? <p className="t-body mt-2">{linkEmails(state.detail)}</p> : null}
           {errorKeys.length ? (
-            <ul className="mt-2 list-disc space-y-1 ps-7">
+            <ul className="doc-list mt-2">
               {FIELD_ORDER.filter((k) => e[k]).map((k) => (
                 <li key={k}>
                   <a href={`#f-${k}`} onClick={(ev) => jump(ev, k)}>
@@ -423,7 +414,7 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
               ))}
             </ul>
           ) : null}
-          {v.hadFiles && !files.length && !checked ? <p className="mt-2 ps-[26px]">Your photos or documents were not kept. Please attach them again.</p> : null}
+          {v.hadFiles && !files.length && !checked ? <p className="t-body mt-2">Your photos or documents were not kept. Please attach them again.</p> : null}
         </div>
       ) : null}
 
@@ -440,99 +431,74 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
         </noscript>
       ) : null}
 
-      <Step n={1} title={isCorrection ? 'The correction' : 'In your own words'}>
-        {isCorrection ? (
-          <>
-            <div>
-              <label htmlFor="f-recordId" className="label">
-                Record id <span className="font-normal text-muted">(required)</span>
-              </label>
-              <p id="recordId-hint" className="hint mb-2">
-                Shown at the top of every record and in its address, for example US-2026-0412.
-              </p>
-              <FieldError id="recordId-error" message={e.recordId} />
-              <input
-                id="f-recordId"
-                name="recordId"
-                defaultValue={v.recordId ?? recordId}
-                required
-                maxLength={MAX_LENGTH.recordId}
-                className="control tabular sm:max-w-xs"
-                aria-invalid={invalid('recordId')}
-                aria-describedby={describedBy('recordId', 'recordId-hint')}
-              />
-            </div>
-            <label className="choice">
-              <input type="checkbox" name="privacyRequest" defaultChecked={v.privacyRequest === 'on'} onChange={(ev) => setRemoval(ev.currentTarget.checked)} />
-              <span>I am a person described in this record and I want identifying details removed. No questions asked.</span>
+      {isCorrection ? (
+        <>
+          <div className="field">
+            <label htmlFor="f-recordId" className="field-label">
+              Record id
             </label>
-          </>
-        ) : null}
-
-        <div>
-          <label htmlFor="f-whatHappened" className="label">
-            {isCorrection ? 'What should be corrected, and why?' : 'What happened?'}{' '}
-            {isCorrection ? (
-              // The tag swaps from CSS when removal is ticked, so it is right without JavaScript too.
-              <span className="font-normal text-muted">
-                <span className="when-required">(required)</span>
-                <span className="when-optional">(optional when asking for removal)</span>
-              </span>
-            ) : (
-              <span className="font-normal text-muted">(required)</span>
-            )}
-          </label>
-          <p id="whatHappened-hint" className="hint mb-2">
-            {isCorrection
-              ? 'Point to the sentence or field, and add a source if you have one. Asking only for removal? You can leave this blank.'
-              : 'What was said or done, and where. A sentence or two is enough. Leave out other people’s names unless they are public officials.'}
-          </p>
-          <FieldError id="whatHappened-error" message={e.whatHappened} />
-          <textarea
-            id="f-whatHappened"
-            name="whatHappened"
-            required={!(isCorrection && removal)}
-            rows={6}
-            defaultValue={v.whatHappened}
-            onChange={(ev) => setWhatLength(ev.currentTarget.value.trim().length)}
-            className="control"
-            aria-invalid={invalid('whatHappened')}
-            aria-describedby={describedBy('whatHappened', showCount ? 'whatHappened-hint whatHappened-count' : 'whatHappened-hint')}
-          />
-          {showCount ? (
-            <p id="whatHappened-count" className={`hint tabular mt-1.5 ${whatLength > MAX_LENGTH.whatHappened ? 'font-semibold text-severe' : ''}`}>
-              {whatLength.toLocaleString('en-US')} of {MAX_LENGTH.whatHappened.toLocaleString('en-US')} characters
+            <p id="recordId-hint" className="field-hint">
+              Shown on every record and in its address, for example US-2026-0412.
             </p>
+            <FieldError id="recordId-error" message={e.recordId} />
+            <input
+              id="f-recordId"
+              name="recordId"
+              defaultValue={v.recordId ?? recordId}
+              required
+              maxLength={MAX_LENGTH.recordId}
+              className="box tabular field-short"
+              aria-invalid={invalid('recordId')}
+              aria-describedby={describedBy('recordId', 'recordId-hint')}
+            />
+          </div>
+          <label className="option top">
+            <input type="checkbox" name="privacyRequest" defaultChecked={v.privacyRequest === 'on'} onChange={(ev) => setRemoval(ev.currentTarget.checked)} />
+            <span>I am a person described in this record and I want identifying details removed. No questions asked.</span>
+          </label>
+        </>
+      ) : null}
+
+      <div className="field">
+        <label htmlFor="f-whatHappened" className="field-label">
+          {isCorrection ? 'What should be corrected, and why?' : 'What happened?'}
+          {isCorrection ? (
+            // The tag swaps from CSS when removal is ticked, so it is right without JavaScript too.
+            <span className="optional">
+              <span className="when-optional"> optional when asking for removal</span>
+            </span>
           ) : null}
-        </div>
-      </Step>
+        </label>
+        <p id="whatHappened-hint" className="field-hint">
+          {isCorrection
+            ? 'Point to the sentence or field, and add a source if you have one. Asking only for removal? You can leave this blank.'
+            : 'What was said or done, and where. A sentence or two is enough.'}
+        </p>
+        <FieldError id="whatHappened-error" message={e.whatHappened} />
+        <textarea
+          id="f-whatHappened"
+          name="whatHappened"
+          required={!(isCorrection && removal)}
+          rows={6}
+          defaultValue={v.whatHappened}
+          onChange={(ev) => setWhatLength(ev.currentTarget.value.trim().length)}
+          className="box"
+          aria-invalid={invalid('whatHappened')}
+          aria-describedby={describedBy('whatHappened', showCount ? 'whatHappened-hint whatHappened-count' : 'whatHappened-hint')}
+        />
+        {showCount ? (
+          <p id="whatHappened-count" className={`field-hint tabular ${whatLength > MAX_LENGTH.whatHappened ? 'text-severe' : ''}`}>
+            {whatLength.toLocaleString('en-US')} of {MAX_LENGTH.whatHappened.toLocaleString('en-US')} characters
+          </p>
+        ) : null}
+      </div>
 
       {!isCorrection ? (
-        <Step n={2} title="When and where">
-          {/* The date's hint sits under its field, so the three labels and fields line up. */}
-          <div className="grid gap-4 lg:grid-cols-3">
-            <div>
-              <label htmlFor="f-incidentDate" className="label">
-                Date <span className="font-normal text-muted">(optional)</span>
-              </label>
-              <FieldError id="incidentDate-error" message={e.incidentDate} />
-              <input
-                id="f-incidentDate"
-                name="incidentDate"
-                type="date"
-                max={today}
-                defaultValue={v.incidentDate}
-                className="control"
-                aria-invalid={invalid('incidentDate')}
-                aria-describedby={describedBy('incidentDate', 'incidentDate-hint')}
-              />
-              <p id="incidentDate-hint" className="hint mt-1.5">
-                Your best guess is fine.
-              </p>
-            </div>
-            <div>
-              <label htmlFor="f-city" className="label">
-                City or town <span className="font-normal text-muted">(required)</span>
+        <>
+          <div className="field-row where">
+            <div className="field">
+              <label htmlFor="f-city" className="field-label">
+                City or town
               </label>
               <FieldError id="city-error" message={e.city} />
               <input
@@ -542,211 +508,197 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
                 maxLength={MAX_LENGTH.city}
                 defaultValue={v.city}
                 autoComplete="address-level2"
-                className="control"
+                className="box"
                 aria-invalid={invalid('city')}
                 aria-describedby={describedBy('city')}
               />
             </div>
-            <div>
-              <label htmlFor="f-stateFips" className="label">
-                State <span className="font-normal text-muted">(optional)</span>
+            <div className="field field-state">
+              <label htmlFor="f-stateFips" className="field-label">
+                State <span className="optional">optional</span>
               </label>
               <FieldError id="stateFips-error" message={e.stateFips} />
-              <div className="relative">
-                <select
-                  id="f-stateFips"
-                  name="stateFips"
-                  // Keyed by the value sent back, so a page that comes back from the server shows the state chosen.
-                  key={v.stateFips ?? ''}
-                  defaultValue={v.stateFips ?? ''}
-                  className="control"
-                  aria-invalid={invalid('stateFips')}
-                  aria-describedby={describedBy('stateFips')}
-                >
-                  <option value="">Choose a state</option>
-                  {US_STATES.map((s) => (
-                    <option key={s.fips} value={s.fips}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown aria-hidden="true" size={16} className="pointer-events-none absolute end-3.5 top-1/2 -translate-y-1/2 text-muted" />
-              </div>
+              <select
+                id="f-stateFips"
+                name="stateFips"
+                // Keyed by the value sent back, so a page that comes back from the server shows the state chosen.
+                key={v.stateFips ?? ''}
+                defaultValue={v.stateFips ?? ''}
+                className="box"
+                aria-invalid={invalid('stateFips')}
+                aria-describedby={describedBy('stateFips')}
+              >
+                {/* Blank, as drawn: the label names the field. */}
+                <option value=""></option>
+                {US_STATES.map((st) => (
+                  <option key={st.fips} value={st.fips}>
+                    {st.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field field-date">
+              <label htmlFor="f-incidentDate" className="field-label">
+                Date <span className="optional">optional</span>
+              </label>
+              <FieldError id="incidentDate-error" message={e.incidentDate} />
+              <input
+                id="f-incidentDate"
+                name="incidentDate"
+                type="date"
+                max={today}
+                defaultValue={v.incidentDate}
+                className="box"
+                aria-invalid={invalid('incidentDate')}
+                aria-describedby={describedBy('incidentDate', 'incidentDate-hint')}
+              />
+              <span id="incidentDate-hint" className="sr-only">
+                Your best guess is fine.
+              </span>
             </div>
           </div>
-          <div>
-            <label htmlFor="f-address" className="label">
-              Exact address or place <span className="font-normal text-muted">(optional, never published)</span>
+          <div className="field">
+            <label htmlFor="f-address" className="field-label">
+              Exact address or place <span className="optional">optional, never published</span>
             </label>
-            <p id="address-hint" className="hint mb-2">
+            <p id="address-hint" className="field-hint">
               Helps editors check police reports. It is encrypted and only editors can see it.
             </p>
-            <input
-              id="f-address"
-              name="address"
-              maxLength={MAX_LENGTH.address}
-              defaultValue={v.address}
-              className="control"
-              autoComplete="off"
-              aria-describedby="address-hint"
-            />
+            <input id="f-address" name="address" maxLength={MAX_LENGTH.address} defaultValue={v.address} className="box" autoComplete="off" aria-describedby="address-hint" />
           </div>
-        </Step>
+        </>
       ) : null}
 
-      <Step n={isCorrection ? 2 : 3} title="Evidence (optional)">
-        <div>
-          <label htmlFor="f-links" className="label">
-            Links to news stories, police reports or posts <span className="font-normal text-muted">(one per line)</span>
-          </label>
-          <FieldError id="links-error" message={e.links} />
-          <textarea
-            id="f-links"
-            name="links"
-            rows={3}
-            defaultValue={v.links}
-            className="control"
-            aria-invalid={invalid('links')}
-            aria-describedby={describedBy('links')}
-          />
-        </div>
-
-        <div>
-          <label htmlFor="f-files" className="label">
-            Photos or documents
-          </label>
-          <p id="files-hint" className="hint mb-2">
-            Up to {UPLOAD_LIMITS.maxFiles} files, {LIMIT_TOTAL} in total (each under {LIMIT_EACH}): JPEG, PNG, WebP, GIF or PDF. A screenshot is
-            often smaller than the original photo. We remove location data from photos.
-          </p>
-          <FieldError id="files-error" message={e.files} />
-          {files.length ? (
-            <div className={`mt-2 rounded-[var(--radius-sm)] border bg-surface px-3 py-2 text-sm ${e.files ? 'border-severe' : 'border-rule'}`}>
-              <ul ref={fileList} className="space-y-1.5">
-                {files.map((f, i) => {
-                  const problem = fileProblem(f, i)
-                  return (
-                    <li key={`${f.name}-${f.size}-${f.lastModified}`}>
-                      <span className="flex items-center gap-2">
-                        <Paperclip aria-hidden="true" size={14} className="shrink-0 text-muted" />
-                        <span className="min-w-0 truncate">{f.name}</span>
-                        {/* Red only when the size is the problem. */}
-                        <span className={`tabular ms-auto shrink-0 ${f.size > UPLOAD_LIMITS.maxFileBytes ? 'font-semibold text-severe' : 'text-muted'}`}>
-                          {size(f.size)}
-                        </span>
-                        <button type="button" className="file-remove" onClick={() => removeFile(i)} aria-label={`Remove ${f.name}`}>
-                          <X aria-hidden="true" size={14} />
-                        </button>
-                      </span>
-                      {problem ? <span className="mt-0.5 block ps-[22px] text-severe">{problem}</span> : null}
-                    </li>
-                  )
-                })}
-              </ul>
-              <p className={`tabular mt-1.5 border-t border-rule pt-1.5 ${total > UPLOAD_LIMITS.maxTotalBytes ? 'font-semibold text-severe' : 'text-muted'}`}>
-                {size(total)} of {LIMIT_TOTAL}
-                {total > UPLOAD_LIMITS.maxTotalBytes ? ': too large together. Remove one, or attach smaller copies.' : ''}
+      <div>
+        <details id="evidence" className="disclosure" open={evidenceOpen} suppressHydrationWarning>
+          <summary>Evidence, if you have it</summary>
+          <div className="disclosure-body">
+            <div className="field">
+              <label htmlFor="f-links" className="field-label">
+                Links
+              </label>
+              <p id="links-hint" className="field-hint">
+                News stories, police reports or posts, one per line.
+              </p>
+              <FieldError id="links-error" message={e.links} />
+              <textarea id="f-links" name="links" rows={3} defaultValue={v.links} className="box" aria-invalid={invalid('links')} aria-describedby={describedBy('links', 'links-hint')} />
+            </div>
+            <div className="field">
+              <label htmlFor="f-files" className="field-label">
+                Photos or documents
+              </label>
+              <p id="files-hint" className="field-hint">
+                Up to {UPLOAD_LIMITS.maxFiles} files. Location data is removed from photos.
+                <span className="sr-only">
+                  {' '}
+                  {LIMIT_TOTAL} in total, each under {LIMIT_EACH}: JPEG, PNG, WebP, GIF or PDF.
+                </span>
+              </p>
+              <FieldError id="files-error" message={e.files} />
+              {files.length ? (
+                <div>
+                  <ul ref={fileList} className="file-list">
+                    {files.map((f, i) => {
+                      const problem = fileProblem(f, i)
+                      return (
+                        <li key={`${f.name}-${f.size}-${f.lastModified}`}>
+                          <span className="file-name">{f.name}</span>
+                          {/* Red only when the size is the problem. */}
+                          <span className={`tabular ${f.size > UPLOAD_LIMITS.maxFileBytes ? 'text-severe' : 'text-muted'}`}>{size(f.size)}</span>
+                          <button type="button" className="file-remove link link-sm" onClick={() => removeFile(i)} aria-label={`Remove ${f.name}`}>
+                            Remove
+                          </button>
+                          {problem ? <span className="field-error w-full">{problem}</span> : null}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  <p className={`field-hint tabular mt-2 ${total > UPLOAD_LIMITS.maxTotalBytes ? 'text-severe' : ''}`}>
+                    {size(total)} of {LIMIT_TOTAL}
+                    {total > UPLOAD_LIMITS.maxTotalBytes ? ': too large together. Remove one, or attach smaller copies.' : ''}
+                  </p>
+                </div>
+              ) : null}
+              <input
+                ref={fileInput}
+                id="f-files"
+                name="files"
+                type="file"
+                multiple
+                accept={ACCEPT.join(',')}
+                // Once files are listed, the native field gives way to "Add more files" below the list; it stays in the tab order.
+                className={files.length ? 'file-input sr-only' : 'file-field'}
+                aria-invalid={invalid('files')}
+                aria-describedby={describedBy('files', 'files-hint')}
+                onChange={addFiles}
+              />
+              {files.length ? (
+                <label htmlFor="f-files" className="file-add pill pill-outline self-start">
+                  Add more files
+                </label>
+              ) : null}
+              <p aria-live="polite" className="sr-only">
+                {fileNews}
               </p>
             </div>
-          ) : null}
-          <input
-            ref={fileInput}
-            id="f-files"
-            name="files"
-            type="file"
-            multiple
-            accept={ACCEPT.join(',')}
-            // Once files are listed, the native field gives way to "Add more files" below the list; it stays in the tab order.
-            className={files.length ? 'file-input sr-only' : 'control'}
-            aria-invalid={invalid('files')}
-            aria-describedby={describedBy('files', 'files-hint')}
-            onChange={addFiles}
-          />
-          {files.length ? (
-            <label htmlFor="f-files" className="file-add btn btn-secondary btn-sm mt-3">
-              <Plus aria-hidden="true" />
-              Add more files
-            </label>
-          ) : null}
-          <p aria-live="polite" className="sr-only">
-            {fileNews}
-          </p>
-        </div>
-      </Step>
-
-      <Step n={isCorrection ? 3 : 4} title="About you (optional)">
-        {!isCorrection ? (
-          <fieldset>
-            <legend className="label">How do you know about it?</legend>
-            <div className="mt-1 grid gap-2 sm:grid-cols-2">
-              {REPORTER_RELATIONS.map((r) => (
-                <label key={r} className="choice">
-                  <input type="radio" name="relation" value={r} defaultChecked={v.relation === r} />
-                  {REPORTER_RELATION_META[r].label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ) : null}
-
-        <fieldset className="card space-y-4 p-5">
-          <legend className="float-left mb-1 w-full p-0 text-base font-semibold">Contact details</legend>
-          {/* The notice above says how they are protected; the rail says when an editor replies. */}
-          <p className="hint clear-both">{isCorrection ? 'Only if you want a reply.' : 'Only if you want an editor to follow up.'}</p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <label htmlFor="f-contactEmail" className="label">
-                Email
-              </label>
-              <FieldError id="contactEmail-error" message={e.contactEmail} />
-              <input
-                id="f-contactEmail"
-                name="contactEmail"
-                type="email"
-                maxLength={MAX_LENGTH.contactEmail}
-                defaultValue={v.contactEmail}
-                autoComplete="email"
-                className="control"
-                aria-invalid={invalid('contactEmail')}
-                aria-describedby={describedBy('contactEmail')}
-              />
-            </div>
-            <div>
-              <label htmlFor="f-contactName" className="label">
-                Name
-              </label>
-              <input
-                id="f-contactName"
-                name="contactName"
-                maxLength={MAX_LENGTH.contactName}
-                defaultValue={v.contactName}
-                autoComplete="name"
-                className="control"
-              />
-            </div>
-            <div>
-              <label htmlFor="f-contactPhone" className="label">
-                Phone
-              </label>
-              <input
-                id="f-contactPhone"
-                name="contactPhone"
-                type="tel"
-                maxLength={MAX_LENGTH.contactPhone}
-                defaultValue={v.contactPhone}
-                autoComplete="tel"
-                className="control"
-              />
-            </div>
           </div>
-          <label className="choice">
-            <input type="checkbox" name="keepConsent" defaultChecked={v.keepConsent === 'on'} />
-            <span>
-              You may keep my contact details after the usual {SLA.submitterDataRetentionMonths} months, so editors can reach me about later developments.
-            </span>
-          </label>
-        </fieldset>
-      </Step>
+        </details>
+        {/* Phones start with the evidence folded, as drawn; before the page paints, so nothing jumps. */}
+        <script dangerouslySetInnerHTML={{ __html: `try{if(matchMedia('(max-width: 47.99rem)').matches&&!location.hash)document.getElementById('evidence').removeAttribute('open')}catch(e){}` }} />
+        <details className="disclosure" open={contactOpen}>
+          <summary>Contact, if you want a reply</summary>
+          <div className="disclosure-body">
+            {!isCorrection ? (
+              <fieldset className="choices">
+                <legend>How do you know about it?</legend>
+                {REPORTER_RELATIONS.map((r) => (
+                  <label key={r} className="option">
+                    <input type="radio" name="relation" value={r} defaultChecked={v.relation === r} />
+                    {REPORTER_RELATION_META[r].label}
+                  </label>
+                ))}
+              </fieldset>
+            ) : null}
+            <div className="field-row">
+              <div className="field">
+                <label htmlFor="f-contactEmail" className="field-label">
+                  Email
+                </label>
+                <FieldError id="contactEmail-error" message={e.contactEmail} />
+                <input
+                  id="f-contactEmail"
+                  name="contactEmail"
+                  type="email"
+                  maxLength={MAX_LENGTH.contactEmail}
+                  defaultValue={v.contactEmail}
+                  autoComplete="email"
+                  className="box"
+                  aria-invalid={invalid('contactEmail')}
+                  aria-describedby={describedBy('contactEmail')}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="f-contactName" className="field-label">
+                  Name
+                </label>
+                <input id="f-contactName" name="contactName" maxLength={MAX_LENGTH.contactName} defaultValue={v.contactName} autoComplete="name" className="box" />
+              </div>
+              <div className="field">
+                <label htmlFor="f-contactPhone" className="field-label">
+                  Phone
+                </label>
+                <input id="f-contactPhone" name="contactPhone" type="tel" maxLength={MAX_LENGTH.contactPhone} defaultValue={v.contactPhone} autoComplete="tel" className="box" />
+              </div>
+            </div>
+            <label className="option top">
+              <input type="checkbox" name="keepConsent" defaultChecked={v.keepConsent === 'on'} />
+              <span>
+                You may keep my contact details after the usual {SLA.submitterDataRetentionMonths} months, so editors can reach me about later developments.
+              </span>
+            </label>
+          </div>
+        </details>
+      </div>
 
       {/* Honeypot for bots: hidden from people and assistive technology. */}
       <div aria-hidden="true" className="absolute -start-[9999px] h-px w-px overflow-hidden">
@@ -756,24 +708,22 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
 
       {siteKey ? <div className="cf-turnstile" data-sitekey={siteKey} data-appearance="interaction-only" data-size="flexible" /> : null}
 
-      <div className="border-t border-rule pt-8">
+      <div className="submit-block">
         {siteKey ? (
           <noscript>
-            <a href={mailto} className="btn btn-lg w-full sm:w-auto">
-              <Mail aria-hidden="true" />
+            <a href={mailto} className="pill pill-primary pill-lg">
               Email the editors
             </a>
           </noscript>
         ) : null}
-        <div className="report-send">
-          <button type="submit" className="btn btn-lg w-full sm:w-auto" disabled={pending}>
-            {pending ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <SendHorizontal aria-hidden="true" className="nudge" />}
+        <div className="report-send submit-block">
+          <button type="submit" className="pill pill-primary pill-lg" disabled={pending}>
             {pending ? 'Sending…' : isCorrection ? 'Send correction request' : 'Send report'}
           </button>
           <span aria-live="polite" className="sr-only">
             {pending ? 'Sending…' : ''}
           </span>
-          <p className="hint mt-3">You’ll get a reference number on the next screen.</p>
+          <p className="t-small">You will get a reference number on the next screen.</p>
         </div>
       </div>
     </form>

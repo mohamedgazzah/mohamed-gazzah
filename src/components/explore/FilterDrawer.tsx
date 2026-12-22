@@ -1,12 +1,11 @@
 'use client'
 
-import { SlidersHorizontal } from 'lucide-react'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 
 type Sheet = { open: boolean; setOpen: (open: boolean) => void; button: RefObject<HTMLButtonElement | null> }
 const SheetContext = createContext<Sheet | null>(null)
 
-/** Shares the sheet's state between its button (in the toolbar) and the sheet itself (in the rail). */
+/** Shares the sheet's state between its button (in the filter row) and the sheet itself. */
 export function FilterSheet({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
@@ -19,29 +18,28 @@ function useSheet(): Sheet {
   return sheet
 }
 
-/** Below 64rem: the button that opens the filter sheet. It counts only what is set inside the sheet. */
-export function FilterSheetButton({ activeCount, className = '' }: { activeCount: number; className?: string }) {
+/** "More filters": opens the sheet with the rest of the filters, and counts those set in it. */
+export function FilterSheetButton({ activeCount }: { activeCount: number }) {
   const { open, setOpen, button } = useSheet()
   return (
     <button
       ref={button}
       type="button"
-      className={`filter-sheet-button btn btn-secondary btn-sm lg:hidden ${className}`}
+      className="col f-more filter-sheet-button pill pill-outline"
       aria-expanded={open}
       aria-controls="filters"
       onClick={() => setOpen(true)}
     >
-      <SlidersHorizontal aria-hidden="true" />
-      Filters{activeCount ? ` (${activeCount} active)` : ''}
+      More filters{activeCount ? ` (${activeCount})` : ''}
     </button>
   )
 }
 
 /**
- * Below 64rem the filter rail is a sheet opened from the toolbar (along the
- * bottom on phones, at the side from 48rem); on wider screens it is always
- * visible. Without JavaScript the rail is shown inline and the button is
- * hidden (see the <noscript> style), so filters always work.
+ * The rest of the filters, in a sheet that opens from the side (from the
+ * bottom on phones) over the page. Without JavaScript the sheet's form is
+ * shown in the page instead and the button is hidden (see the <noscript>
+ * style), so every filter still works.
  */
 export function FilterDrawer({ children }: { children: ReactNode }) {
   const { open, setOpen, button } = useSheet()
@@ -66,47 +64,42 @@ export function FilterDrawer({ children }: { children: ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false)
     }
-    // Turned or widened to 64rem, the sheet becomes the rail beside the results: nothing to close then.
-    const wide = window.matchMedia('(min-width: 64rem)')
-    const onWide = () => {
-      if (wide.matches) setOpen(false)
-    }
     document.addEventListener('keydown', onKey)
-    wide.addEventListener('change', onWide)
     document.body.style.overflow = 'hidden'
     return () => {
       document.removeEventListener('keydown', onKey)
-      wide.removeEventListener('change', onWide)
       document.body.style.overflow = ''
       for (const el of inert) el.inert = false
       // However it was closed (Close, Escape, the scrim), focus goes back to the button that opened it.
-      if (!wide.matches) button.current?.focus()
+      button.current?.focus()
     }
   }, [open, setOpen, button])
 
   return (
     <>
       <noscript>
-        <style>{`.filter-panel{display:block !important;position:static !important;max-height:none !important}.filter-sheet-button{display:none !important}@media (max-width:63.99rem){.filter-panel{margin-bottom:2rem}}`}</style>
+        <style>{`.filter-panel{display:block !important;position:static !important;inset:auto !important;width:auto !important;max-height:none !important;border:0 !important;padding:0 !important}.filter-sheet-button{display:none !important}`}</style>
       </noscript>
-      {open ? <div ref={scrimRef} className="fixed inset-0 z-40 bg-[var(--scrim)] lg:hidden" aria-hidden="true" onClick={() => setOpen(false)} /> : null}
+      {open ? <div ref={scrimRef} className="sheet-scrim" aria-hidden="true" onClick={() => setOpen(false)} /> : null}
       <div
         ref={panelRef}
         id="filters"
         data-open={open}
         role={open ? 'dialog' : undefined}
         aria-modal={open ? true : undefined}
-        aria-label={open ? 'Filters' : undefined}
+        aria-labelledby={open ? 'filters-title' : undefined}
         className="filter-panel"
       >
-        {open ? (
-          <div className="flex shrink-0 items-center justify-between px-4 py-3 lg:hidden">
-            <p className="text-xl font-semibold">Filters</p>
-            <button type="button" className="btn btn-secondary" data-autofocus onClick={() => setOpen(false)}>
+        <div className="sheet-head">
+          <h2 id="filters-title" className="t-count">
+            More filters
+          </h2>
+          {open ? (
+            <button type="button" className="link link-sm" data-autofocus onClick={() => setOpen(false)}>
               Close
             </button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
         {children}
       </div>
     </>
