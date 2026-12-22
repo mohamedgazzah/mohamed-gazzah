@@ -38,9 +38,9 @@ test.beforeAll(() => {
   pairs = fixture('pairs')
 })
 
-// The explore specs count the demo seed's records: these leave the public record as it was.
+// The explore specs count the demo seed's records: these leave the public record as it was, whatever the tests reached.
 test.afterAll(() => {
-  if (pairs) fixture('cleanup', pairs.combine.keep, pairs.dismiss.keep, pairs.dismiss.retire)
+  if (pairs) fixture('cleanup', pairs.combine.keep, pairs.combine.retire, pairs.dismiss.keep, pairs.dismiss.retire)
 })
 
 test('a senior editor combines the pair from the leads inbox, in one vote after the second editor’s review', async ({ page }) => {
@@ -53,7 +53,8 @@ test('a senior editor combines the pair from the leads inbox, in one vote after 
   await item.getByRole('link', { name: 'Combine' }).click()
 
   await expect(page).toHaveURL(new RegExp(`/admin/incidents/${keep}/combine/${retire}$`))
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Combine ${retire} into ${keep}`)
+  // The page's own heading (the preview below shows the record's title as its page will).
+  await expect(page.getByRole('heading', { level: 1, name: `Combine ${retire} into ${keep}` })).toBeVisible()
   // The combined record, field by field: the earlier date and the other's source, the city kept, the sheriff's finding added.
   const table = page.getByRole('region', { name: 'The two records and the combined record, field by field' }).getByRole('table')
   await expect(table.getByRole('row', { name: /^Date/ })).toContainText('Changed')

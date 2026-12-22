@@ -18,6 +18,7 @@ import { combineRecords, combineView, dismissPair, keptNote, openDuplicatePairs,
 import { sourceKey } from '@/server/admin/combine-proposal'
 import { friendlyDbError } from '@/server/admin/errors'
 import * as wf from '@/server/admin/incidents'
+import { createManualLead, triageLead } from '@/server/admin/leads'
 import type { SessionUser } from '@/server/admin/session'
 import { combinedInto, getCombination, getIncident } from '@/server/public/incidents'
 import type { IncidentDraftInput } from '@/lib/validation'
@@ -308,6 +309,10 @@ describe('Approve, with one editor', () => {
     // And the pair is not proposed again.
     expect((await openDuplicatePairs({ id: retire })).some((p) => [p.keep.id, p.retire.id].includes(retire))).toBe(false)
     expect((await duplicatesOf(keep)).map((d) => d.id)).not.toContain(retire)
+
+    // A lead is not filed under the retired record: the editor is sent to the kept one.
+    const lead = await createManualLead(owner, { headline: 'Another report of the threat', url: null, outlet: null, source: 'manual' })
+    await expect(triageLead(owner, lead, 'duplicate', { incidentId: retire })).rejects.toThrow(`${retire} was combined into ${keep}: enter ${keep}.`)
   })
 
   it('refuses a vote on anything but what the page showed', async () => {

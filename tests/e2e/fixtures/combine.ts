@@ -1,7 +1,8 @@
 /**
  * Records for tests/e2e/combine.spec.ts, made through the real workflow as the
  * demo seed makes its own (author drafts, the second editor reviews, the senior
- * editor publishes). Run with the e2e environment:
+ * editor publishes). Always against the e2e database (scripts/lib/e2e-env.ts,
+ * E2E_DATABASE_NAME), whoever runs it:
  *
  *   npx tsx --conditions=react-server tests/e2e/fixtures/combine.ts pairs
  *     Two pairs of published demonstration records in Montana, each pair one
@@ -17,9 +18,11 @@
 import { randomUUID } from 'node:crypto'
 import { eq, inArray } from 'drizzle-orm'
 import { DEMO_USERS } from '../../../scripts/lib/demo-data'
-import { isProductionEnv, loadEnv } from '../../../scripts/lib/env'
+import { e2eEnv } from '../../../scripts/lib/e2e-env'
+import { isProductionEnv } from '../../../scripts/lib/env'
 
-loadEnv()
+// e2eEnv() reads .env and points every database address at the e2e database.
+Object.assign(process.env, e2eEnv())
 if (isProductionEnv()) {
   console.error('Refusing to write test records in production.')
   process.exit(1)

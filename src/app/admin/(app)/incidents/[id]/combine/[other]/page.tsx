@@ -166,8 +166,15 @@ function FieldTable({ view }: { view: CombineView }) {
       </h2>
       <p className="hint mt-1">Fields the combination changes in {view.keep.id} are marked.</p>
       <div className="table-scroll mt-3" role="region" aria-label="The two records and the combined record, field by field" tabIndex={0}>
-        <table className="data-table">
+        {/* Fixed columns: the three versions share the width (the combined one is never pushed out of view); a phone scrolls the table. */}
+        <table className="data-table min-w-[44rem] table-fixed">
           <caption className="sr-only">Each field in the two records and in the combined record</caption>
+          <colgroup>
+            <col className="w-36" />
+            <col />
+            <col />
+            <col />
+          </colgroup>
           <thead>
             <tr>
               <th scope="col">Field</th>
@@ -179,12 +186,10 @@ function FieldTable({ view }: { view: CombineView }) {
           <tbody>
             {view.rows.map((r) => (
               <tr key={r.label}>
-                <th scope="row" className="whitespace-nowrap">
-                  {r.label}
-                </th>
-                <td className="min-w-48">{r.keep}</td>
-                <td className="min-w-48">{r.retire}</td>
-                <td className="min-w-48">
+                <th scope="row">{r.label}</th>
+                <td className="break-words">{r.keep}</td>
+                <td className="break-words">{r.retire}</td>
+                <td className="break-words">
                   {r.changed ? (
                     <>
                       <span className="font-semibold">{r.combined}</span> <span className="text-sm text-accent">Changed</span>
