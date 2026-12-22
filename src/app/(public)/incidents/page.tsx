@@ -102,7 +102,8 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
   // The empty panel's heading says what to change; the count above it already says there is nothing.
   const datesSet = !!(filters.from || filters.to)
   const othersSet = active.some((c) => c.key !== 'dates')
-  const tryInstead = datesSet ? (othersSet ? 'Try other dates or fewer filters' : 'Try other dates') : othersSet ? 'Try fewer filters' : 'Nothing is published yet'
+  // With no filter set, the list holds V2 and V3 only: single-source (V1) records may still exist.
+  const tryInstead = datesSet ? (othersSet ? 'Try other dates or fewer filters' : 'Try other dates') : othersSet ? 'Try fewer filters' : 'No verified records yet'
 
   // Each link's full name starts with its visible words, so speech input can say what it sees.
   const downloads = [

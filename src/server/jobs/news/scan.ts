@@ -6,22 +6,35 @@
  *     the inclusion criteria and extracts what it states;
  *  3. turns relevant or unclear ones into leads in the editors' inbox, and
  *     keeps the rest, with the reason, for editors to check.
- * Nothing here publishes: a lead is a suggestion, records are drafted and
- * reviewed by editors, and publishing takes two people (enforced in the database).
- * Without an Anthropic API key the scan still runs, with a keyword rule instead.
+ * By default nothing here publishes: a lead is a suggestion, records are
+ * drafted and reviewed by editors, and publishing takes two people (enforced
+ * in the database). The one exception is opt-in (NEWS_AUTOPUBLISH=on): a
+ * Claude reading that passes every check in ./autopublish.ts is published at
+ * once by the scan's own account, as a single-source record labelled "not yet
+ * reviewed by an editor", with its lead linked to it (publishFromNews below).
+ * Without an Anthropic API key the scan still runs, with a keyword rule
+ * instead, and never publishes.
  */
 import 'server-only'
+import { randomUUID } from 'node:crypto'
 import Anthropic from '@anthropic-ai/sdk'
 import { and, asc, count, eq, gte, inArray, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm'
-import { adminDb } from '@/db/admin'
-import { incidents, leads, newsCandidates, sources } from '@/db/schema'
-import type { NewsCandidateStatus } from '@/db/enums'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { adminDb, withActor, type AdminTx } from '@/db/admin'
+import { NEWS_SCAN_ACTOR_ID, incidents, leads, newsCandidates, publications, sources } from '@/db/schema'
+import { METHODOLOGY_VERSION, type NewsCandidateStatus } from '@/db/enums'
+import { AUTO_PUBLISHED_CHANGE_NOTE, AUTO_PUBLISHED_LABEL, autopublishSettings } from '@/lib/auto-publish'
 import { addDays, todayIso } from '@/lib/format'
 import type { NewsAssessment, StoredAssessment } from '@/lib/news-assessment'
+import { slugify } from '@/lib/slug'
 import { stateByCode } from '@/lib/states'
+import type { IncidentDraftInput } from '@/lib/validation'
 import { audit } from '@/server/admin/audit'
+import { incidentValues, syncChildren } from '@/server/admin/incidents'
+import { revalidateRecord } from '@/server/shared/revalidate'
 import { DEFAULT_SCAN_MODEL, assessArticle, type ScanClient } from './assess'
-import { fetchFeeds, readArticle } from './feeds'
+import { autopublishGate, buildAutoRecord } from './autopublish'
+import { fetchFeeds, readArticleText } from './feeds'
 import { headlineKey, normalizeUrl } from './parse'
 
 /** Tries per article before it is marked failed. */
@@ -42,16 +55,26 @@ export type ScanOptions = {
   client?: ScanClient | null
   model?: string
   maxLeadsPerDay?: number
+  /** Publish readings that pass every check (default: NEWS_AUTOPUBLISH=on). Never without a model. */
+  autopublish?: boolean
+  /** Records the scan may publish in any 24 hours (default: NEWS_AUTOPUBLISH_MAX_PER_DAY, or 10). */
+  maxAutoPublishPerDay?: number
   now?: () => Date
 }
 
 export type ScanResult = {
   ai: boolean
   model: string | null
+  /** Publishing from news reports was on for this pass. */
+  autopublish: boolean
   collected: number
   added: number
   read: number
   leads: number
+  /** Records published by the scan itself; each also made a lead, counted in `leads`. */
+  published: number
+  /** Their ids and sources, so the caller can have the sources archived straight away. */
+  publishedRecords: { id: string; sourceIds: string[] }[]
   skipped: number
   failed: number
   retrying: number
@@ -90,11 +113,15 @@ async function knownUrls(): Promise<Set<string>> {
 }
 
 /** Records in the same state (and city, when known) within a week of the date: possible duplicates. */
-async function possibleDuplicates(a: NewsAssessment, fallbackDate: string): Promise<string[]> {
+async function possibleDuplicates(
+  a: Pick<NewsAssessment, 'state_code' | 'incident_date' | 'city'>,
+  fallbackDate: string,
+  db: NodePgDatabase | AdminTx = adminDb(),
+): Promise<string[]> {
   const state = a.state_code ? stateByCode(a.state_code) : undefined
   if (!state) return []
   const day = a.incident_date && /^\d{4}-\d{2}-\d{2}$/.test(a.incident_date) ? a.incident_date : fallbackDate
-  const rows = await adminDb()
+  const rows = await db
     .select({ id: incidents.id })
     .from(incidents)
     .where(
@@ -186,6 +213,94 @@ async function makeLead(c: Candidate, patch: Partial<Candidate>) {
   })
 }
 
+type Reading = Partial<Candidate> & { assessment: StoredAssessment; model: string }
+type Published = { ok: true; id: string; slug: string; sourceIds: string[] } | { ok: false; reason: string; duplicates?: string[] }
+
+/** Records the scan has published since a time (its account publishes nothing else). */
+async function publishedSince(since: Date, db: NodePgDatabase | AdminTx = adminDb()): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(publications)
+    .where(and(eq(publications.actorId, NEWS_SCAN_ACTOR_ID), eq(publications.action, 'published'), gte(publications.createdAt, since)))
+  return row?.n ?? 0
+}
+
+/**
+ * A reading that passed the gate, published as a record by the news scan's own
+ * account, with a lead linked both ways and the article marked: all in one
+ * transaction, so either all of it happens or none does (and the article
+ * becomes an ordinary lead). The daily cap and the duplicate check are run
+ * again under a lock, so passes running at once can neither exceed the cap
+ * nor publish one incident twice. The database itself refuses anything but a
+ * first publication of a record this account drafted (record.autopublish_incident()).
+ */
+async function publishFromNews(c: Candidate, reading: Reading, opts: { since: Date; maxPerDay: number; today: string }): Promise<Published> {
+  const leadId = randomUUID()
+  let draft: IncidentDraftInput
+  try {
+    draft = buildAutoRecord({
+      assessment: reading.assessment,
+      model: reading.model,
+      article: { url: c.url, headline: c.headline, outlet: c.outlet, publishedAt: c.publishedAt },
+      leadId,
+      today: opts.today,
+    })
+  } catch (err) {
+    const issue = (err as { issues?: { path: PropertyKey[]; message: string }[] }).issues?.[0]
+    return { ok: false, reason: `the record would not pass an editor's validation (${issue ? `${issue.path.join('.')}: ${issue.message}` : (err as Error).message})` }
+  }
+  try {
+    const out = await withActor(NEWS_SCAN_ACTOR_ID, 'Published automatically from a news report', async (tx): Promise<Published> => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('record.news_autopublish'))`)
+      if ((await publishedSince(opts.since, tx)) >= opts.maxPerDay) return { ok: false, reason: 'daily limit reached' }
+      const duplicates = await possibleDuplicates(reading.assessment, draft.dateStart, tx)
+      if (duplicates.length) return { ok: false, reason: `possible duplicate of ${duplicates.join(', ')}`, duplicates }
+
+      const year = Number(draft.dateStart.slice(0, 4))
+      const id = (await tx.execute<{ id: string }>(sql`select record.next_id('US', ${year}) as id`)).rows[0]!.id
+      // The lead, triaged by the scan itself as a new incident, and the record it produced.
+      await tx.insert(leads).values({
+        id: leadId,
+        source: c.leadSource,
+        status: 'new_incident',
+        headline: c.headline,
+        url: c.url,
+        outlet: c.outlet,
+        publishedDate: c.publishedAt ? todayIso(c.publishedAt) : null,
+        matchedTerms: c.matchedTerms,
+        incidentId: id,
+        triageReason: `Published automatically by the news scan. ${AUTO_PUBLISHED_LABEL}`,
+        triagedBy: NEWS_SCAN_ACTOR_ID,
+        triagedAt: new Date(),
+      })
+      await tx.insert(incidents).values({ id, ...incidentValues(draft), createdBy: NEWS_SCAN_ACTOR_ID, isDemo: false, leadId })
+      const sourceIds = await syncChildren(tx, id, draft, NEWS_SCAN_ACTOR_ID)
+      await audit(tx, NEWS_SCAN_ACTOR_ID, 'incident.create', 'incident', id, { via: 'news_scan', lead: leadId, candidate: c.id })
+      // Writes the public snapshot, the "Published automatically…" change-log entry and the audit entry.
+      await tx.execute(sql`select record.autopublish_incident(${id}, ${AUTO_PUBLISHED_CHANGE_NOTE}, ${METHODOLOGY_VERSION})`)
+      await tx
+        .update(newsCandidates)
+        .set({ ...reading, status: 'lead', leadId, note: `Published automatically as ${id}.`, claimedAt: null, assessedAt: new Date() })
+        .where(eq(newsCandidates.id, c.id))
+      await audit(tx, NEWS_SCAN_ACTOR_ID, 'lead.create', 'lead', leadId, {
+        via: 'news_scan',
+        candidate: c.id,
+        relevance: reading.assessment.relevance,
+        confidence: reading.assessment.confidence,
+        incident: id,
+        auto_published: true,
+      })
+      return { ok: true, id, slug: slugify(draft.title), sourceIds }
+    })
+    if (out.ok) revalidateRecord(out.id, [out.slug])
+    return out
+  } catch (err) {
+    // The database's own message (a rule's code), not the query text that wraps it.
+    const cause = (err as { cause?: { message?: string } }).cause?.message ?? (err as Error).message
+    return { ok: false, reason: `publishing failed (${cause.slice(0, 200)})` }
+  }
+}
+
 export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
   const now = opts.now ?? (() => new Date())
   const deadline = opts.deadline ?? now().getTime() + 270_000
@@ -194,13 +309,19 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
   const model = opts.model ?? process.env.NEWS_SCAN_MODEL ?? DEFAULT_SCAN_MODEL
   const maxLeads = opts.maxLeadsPerDay ?? Number(process.env.NEWS_SCAN_MAX_LEADS_PER_DAY ?? 40)
   const concurrency = opts.concurrency ?? 6
+  const settings = autopublishSettings()
+  // Only Claude's readings are ever published; the keyword rule only makes leads.
+  const auto = { enabled: !!client && (opts.autopublish ?? settings.enabled), maxPerDay: opts.maxAutoPublishPerDay ?? settings.maxPerDay }
   const result: ScanResult = {
     ai: !!client,
     model: client ? model : null,
+    autopublish: auto.enabled,
     collected: 0,
     added: 0,
     read: 0,
     leads: 0,
+    published: 0,
+    publishedRecords: [],
     skipped: 0,
     failed: 0,
     retrying: 0,
@@ -238,13 +359,47 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
     }
   }
 
-  // The daily limit counts leads made in the last 24 hours.
+  // The daily limits count leads made, and records published, in the last 24 hours.
   const today = todayIso(now())
-  let budget = Math.max(0, maxLeads - (await leadsCreatedSince(new Date(now().getTime() - 86_400_000))))
+  const dayAgo = new Date(now().getTime() - 86_400_000)
+  let budget = Math.max(0, maxLeads - (await leadsCreatedSince(dayAgo)))
+  let publishedRecently = auto.enabled ? await publishedSince(dayAgo) : 0
+
+  /**
+   * A lead for the editors, or, when publishing from news reports is on and
+   * the reading passes every check, a record published with its lead linked.
+   * A new incident that is not published says why, for the editors.
+   */
+  const deliver = async (c: Candidate, patch: Partial<Candidate>, fromPage: boolean) => {
+    const a = patch.assessment
+    if (!auto.enabled || !a || !patch.model || a.relevance !== 'new_incident') return makeLead(c, patch)
+    const gate = autopublishGate({
+      assessment: a,
+      model: patch.model,
+      article: { url: c.url, headline: c.headline, leadSource: c.leadSource, fromPage },
+      today,
+      publishedLast24h: publishedRecently,
+      maxPerDay: auto.maxPerDay,
+    })
+    let reasons = gate.reasons
+    let reading: StoredAssessment = a
+    if (gate.ok) {
+      const out = await publishFromNews(c, { ...patch, assessment: a, model: patch.model }, { since: dayAgo, maxPerDay: auto.maxPerDay, today })
+      if (out.ok) {
+        publishedRecently += 1
+        result.published += 1
+        result.publishedRecords.push({ id: out.id, sourceIds: out.sourceIds })
+        return
+      }
+      reasons = [out.reason]
+      if (out.duplicates) reading = { ...a, possible_duplicates: out.duplicates }
+    }
+    await makeLead(c, { ...patch, assessment: reading, note: `Not published automatically: ${reasons.join('; ')}.` })
+  }
 
   const process1 = async (c: Candidate) => {
     result.read += 1
-    const text = await readArticle(fetchImpl, c)
+    const { text, fromPage } = await readArticleText(fetchImpl, c)
     if (!client) {
       if (keywordMatch(`${c.headline} ${c.snippet ?? ''} ${text.slice(0, 2000)}`) && budget > 0) {
         budget -= 1
@@ -262,7 +417,7 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
       if (budget > 0) {
         budget -= 1
         result.leads += 1
-        await makeLead(c, patch)
+        await deliver(c, patch, fromPage)
       } else {
         result.retrying += 1
         await finish(c, 'pending', patch)
@@ -299,7 +454,7 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
     if ((a.relevance !== 'not_relevant' || a.confidence === 'low') && budget > 0) {
       budget -= 1
       result.leads += 1
-      await makeLead(c, patch)
+      await deliver(c, patch, fromPage)
     } else if (a.relevance !== 'not_relevant' || a.confidence === 'low') {
       result.retrying += 1
       await finish(c, 'pending', { ...patch })

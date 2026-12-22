@@ -50,7 +50,7 @@ const PRINCIPLES = [
   {
     Icon: UsersRound,
     title: 'Checked by a second editor',
-    text: 'Nothing is published until an editor who did not write the record reviews it. The database enforces the rule.',
+    text: 'Verified records are published only after an editor who did not write them reviews them; the database enforces the rule. Records taken straight from news reports say so until an editor has reviewed them.',
     href: '/methodology#process',
     link: 'How review works',
   },

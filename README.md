@@ -167,8 +167,9 @@ changed. The audit log, reviews, change log and publications are append-only.
   with a plain-language privacy policy; sitemap and robots.
 - **Jobs**: nightly CSV/JSON release with SHA-256 and changelog; source
   archiving right after each save, with scheduled retries; 12-month retention purge;
-  the morning news scan, which sends possible incidents to the leads inbox and never
-  publishes (DECISIONS.md, items 57–61).
+  the morning news scan, which sends possible incidents to the leads inbox and, only with
+  `NEWS_AUTOPUBLISH=on`, publishes the high-confidence ones that pass every check, labelled as
+  not yet reviewed by an editor (DECISIONS.md, items 57–61 and 84).
 - **Design**: the Section 5 colors exactly, one typeface (Instrument Sans) on one type
   scale, "liquid glass" for the header, menus, toolbars and panels (solid when the reader
   asks for reduced transparency), icons that respond on hover, light and dark themes

@@ -36,7 +36,12 @@ incomplete checklist; publishing without approval or by a non-senior editor; a
 change after approval (approval voided); and the schema owner inserting an
 unreviewed snapshot directly. `tests/e2e/admin.spec.ts` walks the same rule
 through the UI: author drafts, cannot review, second editor approves with the
-full checklist, senior editor publishes, the record appears publicly.
+full checklist, senior editor publishes, the record appears publicly. Since
+December 22, 2026 there is one opt-in exception (`NEWS_AUTOPUBLISH=on`,
+DECISIONS.md item 84): the news scan's own account may publish a single-source
+record it drafted, labelled as not yet reviewed. `tests/db/news-autopublish.test.ts`
+proves the database allows nothing else: not for a person, not for a record a
+person drafted or edited, not twice, not above V1, not written directly.
 
 **2. V0 records and editor notes never appear in any public page, API response,
 sitemap, or download.** **Pass** for every public surface that exists in Phase 1.

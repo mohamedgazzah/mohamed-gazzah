@@ -29,6 +29,20 @@
       "when": 1793068582457,
       "tag": "0003_news_scan",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797956574955,
+      "tag": "0004_news_autopublish",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797956590547,
+      "tag": "0005_news_autopublish_rules",
+      "breakpoints": true
     }
   ]
 }

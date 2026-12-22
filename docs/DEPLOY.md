@@ -228,7 +228,8 @@ after each save.
    Vercel's cron calls `/api/jobs/news-scan`; with step 8.2 done, this workflow runs a second
    pass at 10:45 UTC for anything left. Each pass reads new articles from Google News
    searches, GDELT's news index and CAIR's press releases, and sends possible incidents to
-   **Admin → Leads**. It never drafts, edits or publishes a record.
+   **Admin → Leads**. Unless you turn on publishing from news reports (step 8.5.4), it never
+   drafts, edits or publishes a record.
    1. With no setup it uses a keyword rule (a Muslim target and an incident word in the
       headline). To have Claude read each article against the inclusion criteria instead,
       create an API key at [console.anthropic.com](https://console.anthropic.com) and set a
@@ -242,10 +243,39 @@ after each save.
    3. Options: `NEWS_SCAN_MAX_LEADS_PER_DAY` (default 40), `NEWS_SCAN_EXTRA_FEEDS`
       (comma-separated RSS or Atom addresses, for example a state civil rights office's press
       releases), `NEWS_SCAN_AI=off` (keyword rule even with a key).
-   4. After the first morning, open **Admin → Leads → Morning news scan**: what it found, the
+   4. **Publishing from news reports** (off by default; DECISIONS.md, item 84). Add
+      `NEWS_AUTOPUBLISH=on` and redeploy, and the scan publishes a likely incident straight away
+      instead of only making a lead. `NEWS_AUTOPUBLISH_MAX_PER_DAY` caps how many it publishes in
+      any 24 hours (default 10; a value that is not a whole number publishes none). It needs the
+      Anthropic key: the keyword rule never publishes. A reading is published only when all of
+      these hold, and otherwise stays a lead exactly as before (a new incident that was not
+      published says why in its note in the scan log):
+      - the article came from a news search (not an organization feed) and its page was read,
+        not just the feed's snippet;
+      - Claude judged it a new incident (never an update to a known case) with high confidence;
+      - the reading gives the incident date (2020 or later, not in the future), the state, at
+        least one incident type, the target, at least one anti-Muslim element and the severity,
+        and a date for any legal step it reports;
+      - no record is already in the same state (and city) within a week of that date;
+      - the public title and two-to-four-sentence summary, which the model writes separately to
+        be published, name no one (checked against every person the article names; the headline
+        and the address must name no one either) and say "allegedly" about anyone accused;
+      - the daily cap is not reached.
+
+      The record cites the article as its only source (archived like any other), names no one,
+      and is a single-source (V1) report, so it stays out of the verified counts and the default
+      Explore view. Its page, every list and the printable report say **"From news reports; not yet
+      reviewed by an editor."**, the downloads mark it `auto_published`, and its page is kept out
+      of search engines. Editors find these records under **Records → Published from
+      news, not reviewed** (also a tile on the dashboard). To confirm one, check it against the
+      article, fix what needs fixing (at least the map position), save and submit it; once a
+      second editor approves it and it is published, the label goes away. A senior editor can
+      unpublish it at once, then exclude it, like any record. Turning the setting off stops new
+      publications; records already published keep their label until reviewed.
+   5. After the first morning, open **Admin → Leads → Morning news scan**: what it found, the
       leads it made, and what it skipped, with the model's reason. If nothing was found and the
       job answered 502 (Vercel → Logs, or the workflow run), no source could be reached.
-   5. To run a pass by hand: Actions → Scheduled jobs → Run workflow → `news-scan`, or
+   6. To run a pass by hand: Actions → Scheduled jobs → Run workflow → `news-scan`, or
       `npm run news:scan` locally against the database in `.env`.
 
 ## 9. Launch

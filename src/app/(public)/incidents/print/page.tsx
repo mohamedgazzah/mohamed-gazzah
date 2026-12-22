@@ -6,6 +6,7 @@ import { BrandMark } from '@/components/BrandMark'
 import { PrintButton } from '@/components/PrintButton'
 import { StateMap } from '@/components/charts/StateMap'
 import { INCIDENT_TYPES, INCIDENT_TYPE_META, type IncidentType } from '@/db/enums'
+import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { chips, describeDates, explorePath, parseFilters, parseViewState, serializeFilters } from '@/lib/filters'
 import { formatDate, formatDateRange, formatNumber, formatPlace, plural, todayIso } from '@/lib/format'
 import { SITE, absoluteUrl } from '@/lib/site'
@@ -271,7 +272,10 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
                     {r.id} · {r.incidentTypes.map((t) => INCIDENT_TYPE_META[t].label).join(', ')}
                   </span>
                 </td>
-                <td>{verificationLabel(r.verificationLevel, r.sourceTypes)}</td>
+                <td>
+                  {verificationLabel(r.verificationLevel, r.sourceTypes)}
+                  {r.autoPublished ? <span className="block text-muted">{AUTO_PUBLISHED_LABEL}</span> : null}
+                </td>
                 <td>{legalLabel(r.legalStatus, r.hateCrimeCharged)}</td>
                 <td className="num">{formatNumber(r.sourceCount)}</td>
               </tr>

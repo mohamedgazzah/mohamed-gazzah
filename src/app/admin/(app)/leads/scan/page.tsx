@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { NEWS_CANDIDATE_STATUSES, NEWS_CANDIDATE_STATUS_META, type NewsCandidateStatus } from '@/db/enums'
+import { AUTO_PUBLISHED_LABEL, autopublishSettings } from '@/lib/auto-publish'
 import { formatNumber, formatTimestamp } from '@/lib/format'
 import { RELEVANCE_LABELS } from '@/lib/news-assessment'
 import { listScanCandidates, scanSummary } from '@/server/admin/news'
@@ -19,6 +20,7 @@ export default async function ScanLogPage(props: PageProps<'/admin/leads/scan'>)
   const [rows, summary] = await Promise.all([listScanCandidates({ status, days: 7 }), scanSummary(7)])
   const model = process.env.NEWS_SCAN_MODEL ?? DEFAULT_SCAN_MODEL
   const ai = process.env.NEWS_SCAN_AI !== 'off' && !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN)
+  const auto = autopublishSettings()
   const t = summary.tokens
   const cost = (t.input * OPUS_5_5.input + t.output * OPUS_5_5.output + t.cacheRead * OPUS_5_5.cacheRead + t.cacheWrite * OPUS_5_5.cacheWrite) / 1_000_000
 
@@ -30,8 +32,20 @@ export default async function ScanLogPage(props: PageProps<'/admin/leads/scan'>)
       <h1 className="mt-1 text-2xl">Morning news scan</h1>
       <p className="mt-2 hint max-w-3xl">
         Each morning the scan reads new articles from news searches and organization feeds, judges each against the published inclusion criteria,
-        and sends relevant or unclear ones to the leads inbox. It never edits or publishes records. Skipped articles are listed here so its
-        judgment can be checked; if one should be a lead, add it by hand from the inbox.
+        and sends relevant or unclear ones to the leads inbox.{' '}
+        {auto.enabled && ai ? (
+          <>
+            Publishing from news reports is on (NEWS_AUTOPUBLISH): a high-confidence new incident from a news article that passes every check is
+            also published at once, at most {formatNumber(auto.maxPerDay)} in 24 hours, labelled “{AUTO_PUBLISHED_LABEL}” Its lead links to the
+            record; see <Link href="/admin/incidents?auto=1">records published from news, not reviewed</Link>. A new incident that was not published
+            says why in its note.
+          </>
+        ) : auto.enabled ? (
+          'NEWS_AUTOPUBLISH is on, but without a model the scan only makes leads: it never edits or publishes records.'
+        ) : (
+          'It never edits or publishes records (publishing from news reports, NEWS_AUTOPUBLISH, is off).'
+        )}{' '}
+        Skipped articles are listed here so its judgment can be checked; if one should be a lead, add it by hand from the inbox.
       </p>
       <p className="mt-3 text-base">
         {ai ? (

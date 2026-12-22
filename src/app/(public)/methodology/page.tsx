@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { BookOpenText } from 'lucide-react'
 import Link from 'next/link'
+import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { INCLUSION_CRITERIA, INCLUSION_EXCLUSIONS, INCLUSION_POLICY_NOTE } from '@/lib/inclusion'
 import type { ReactNode } from 'react'
 import {
@@ -269,13 +270,17 @@ export default function MethodologyPage() {
           </Section>
 
           <Section id="process" title="How a record is made">
-            <p>Nothing goes public without two people: one editor drafts the record, and a second editor, who did not write or edit that version, approves it. The database itself refuses to publish a record without that approval. Automation finds leads and keeps cases current; it never publishes.</p>
+            <p>
+              Every record an editor publishes takes two people: one editor drafts the record, and a second editor, who did not write or edit that
+              version, approves it. The database itself refuses to publish a record without that approval. Automation finds leads and keeps cases
+              current; the only records it publishes itself are the labelled records from news reports described{' '}
+              <a href="#news-records">below</a>.
+            </p>
             <ol className="steps" role="list">
               <li>
                 Leads come from public submissions, news monitoring, organization and agency press releases, and court dockets. Every morning an
                 automated scan reads news searches and press releases, and an AI model (Claude, by Anthropic) checks each article against the
-                inclusion criteria above. It only suggests leads: an editor reads every article it passes on, and its judgment never decides
-                what is included.
+                inclusion criteria above. It suggests leads, and an editor reads every article it passes on.
               </li>
               <li>An editor triages each lead: new incident, update to an existing record, duplicate, or out of scope (with a reason). Possible duplicates are suggested by date (within three days), city and similar text.</li>
               <li>The editor drafts the record, attaches every source and writes the summary, then sets the verification level. For single-source reports the editor tries to reach a second source.</li>
@@ -290,6 +295,17 @@ export default function MethodologyPage() {
               <li>A senior editor publishes. The first change-log entry reads “Published.”</li>
               <li>Records whose legal status is not final get a review reminder every {SLA.openCaseReviewDays} days. Any later change goes back through drafting and review before it appears.</li>
             </ol>
+            <h3 id="news-records">Records from news reports</h3>
+            <p>
+              When the project turns it on, the scan can also publish a record itself, before an editor has seen it, but only when the model is
+              highly confident that a news article reports a new incident meeting all three criteria, and the article states the date, the state,
+              the type of incident, what was targeted and an <span className="whitespace-nowrap">anti-Muslim</span> element, with no similar record
+              already here. Such a record cites only that article, names no one (not victims, witnesses, suspects or officials), says “allegedly” for
+              anyone not convicted, and is a single-source (V1) report, so it is left out of the verified counts. Only a few are published a day.
+              Each is labelled “{AUTO_PUBLISHED_LABEL.replace(/\.$/, '')}” until an editor has checked it against the article and a second editor
+              has approved it.
+              Editors can correct or remove it at any time, and its change log shows that it was first published automatically.
+            </p>
           </Section>
 
           <Section id="corrections" title="Corrections and takedowns">

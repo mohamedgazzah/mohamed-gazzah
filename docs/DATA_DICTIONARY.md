@@ -50,3 +50,4 @@ Generated from `src/db/schema.ts` by `npm run dictionary`. Do not edit by hand.
 | `created_at` | datetime (UTC) |  | When the record was first drafted. |
 | `published_at` | datetime (UTC) |  | When the record was first published. |
 | `updated_at` | datetime (UTC) |  | When the published record last changed. |
+| `auto_published` | boolean |  | True when this version was published automatically by the news scan from one news report, before any editor reviewed it. Such a record is labelled “From news reports; not yet reviewed by an editor.”, is always V1, cites only that report and names no one. False for every record published after two-person review, including a former auto-published record once its reviewed version is published. See /methodology#news-records. |

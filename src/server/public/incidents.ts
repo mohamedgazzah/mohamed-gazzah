@@ -68,6 +68,7 @@ const listColumns = {
   sourceCount: pi.sourceCount,
   sourceTypes: pi.sourceTypes,
   isDemo: pi.isDemo,
+  autoPublished: pi.autoPublished,
 }
 export type IncidentListItem = { [K in keyof typeof listColumns]: PublicIncident[K] }
 
@@ -147,8 +148,8 @@ export async function latestIncidents(f: Filters, n = 10): Promise<IncidentListI
 }
 
 /** Every public record path, for static generation and the sitemap. */
-export async function allRecordPaths(): Promise<{ id: string; slug: string; updatedAt: string }[]> {
-  return publicDb().select({ id: pi.id, slug: pi.slug, updatedAt: pi.updatedAt }).from(pi).orderBy(asc(pi.id))
+export async function allRecordPaths(): Promise<{ id: string; slug: string; updatedAt: string; autoPublished: boolean }[]> {
+  return publicDb().select({ id: pi.id, slug: pi.slug, updatedAt: pi.updatedAt, autoPublished: pi.autoPublished }).from(pi).orderBy(asc(pi.id))
 }
 
 export async function lastUpdated(): Promise<string | null> {

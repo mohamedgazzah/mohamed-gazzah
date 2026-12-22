@@ -262,7 +262,7 @@ state, a table beside every chart, and downloads.
     relevance, confidence, reason, and the date, place, types, target, legal status and a
     neutral summary as stated. Relevant or unclear articles become leads; clearly irrelevant
     ones are kept with the reason in the scan log, for editors to check its judgment.
-58. **It never publishes.** It only adds leads (source "news monitor" or "organization feed");
+58. **It never publishes** (except as item 84 allows, when turned on). It only adds leads (source "news monitor" or "organization feed");
     an editor triages each, a draft is written and reviewed, and publishing takes two people,
     as the database enforces. The reading pre-fills triage (state, type, date, city) and is
     copied into the draft's private notes, marked unverified. The methodology page says an AI
@@ -395,9 +395,47 @@ and components stand.
     `NEXT_PUBLIC_SITE_URL`, and the role addresses (editors@, corrections@, privacy@, legal@)
     follow from it, so no code names the domain.
 
+## Publishing from news reports (December 22, 2026)
+
+84. **The news scan may publish likely incidents itself, off by default** (`NEWS_AUTOPUBLISH=on`;
+    `docs/DEPLOY.md`, step 8.5.4). The owner decided this on December 22, 2026, after being told the
+    risks, so that incidents reach the site without waiting for an editor; it overrides item 58 for
+    those records only. The safeguards, all on by default:
+    - **Only Claude's readings**, never the keyword rule, and only of a news article whose page was
+      read: a new incident (never a case update) at high confidence, with the date, state, type,
+      target, an anti-Muslim element and the severity stated, and any legal step dated.
+    - **No duplicates**: nothing in the same state and city within a week, checked again under a lock
+      so two passes cannot publish one incident twice. **At most `NEWS_AUTOPUBLISH_MAX_PER_DAY`**
+      (default 10) in any 24 hours, counted from the publications themselves.
+    - **No names**: the public title and summary come from fields the model writes to be published,
+      not from the editors' summary; they are checked against every person the article names (the
+      headline and address must name no one either), must say "allegedly" about anyone accused, and
+      the record has no names, statements or cases. Every sentence cites the article as source [1].
+    - **Labelled and kept apart**: the record is single-source (V1), so it stays out of the verified
+      counts, the default Explore view and the "verified" downloads; it says "From news reports; not
+      yet reviewed by an editor." on its page, in lists and in the print report, and is flagged in
+      the data (`auto_published`); its page is noindex and left out of the sitemap. Its first
+      change-log entry reads "Published automatically from a news report; not yet reviewed by an
+      editor."
+    - **One narrow path in the database**: `record.autopublish_incident()` publishes without a review
+      only for the news scan's own account (inactive, no password, unchangeable, not listed under
+      Users) and only a first publication of a draft that account wrote and no person edited. The
+      snapshot's approved review may be empty only on such a record, which must be V1 (check
+      constraints); every rule for records people publish is unchanged. The lead is created,
+      marked as a new incident and linked both ways, and the audit log records the creation and
+      the publication under the news scan's account.
+    - **Editors stay in charge**: confirming a record takes the usual path, an editor edits and a
+      second editor approves, which replaces the labelled snapshot; unpublishing and excluding work
+      as for any record. An "approve as is" shortcut was left out: it would let one person confirm
+      machine-written text alone, where every other reviewed record has two people behind it.
+
 ## Open questions (**Ask**)
 
 - Organizational home, media lawyer, and the contents of About (team, board, funding).
 - Final project name; then the favicon in `src/lib/site.ts`. (The domain is settled: item 83.)
 - Whether submissions should create drafts directly (item 16).
 - A US Muslim population source for per-capita rates (Phase 2 choropleth).
+- Whether records the news scan publishes should stay single-source (V1), outside the verified
+  counts and the default views, until an editor reviews them (item 84, the current rule), or count
+  as V2 at once. Making them V2 needs a migration (the database allows only V1) and would put
+  records no editor has read into the counts the site calls verified.

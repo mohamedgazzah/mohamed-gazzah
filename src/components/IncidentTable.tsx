@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { INCIDENT_TYPE_META, SEVERITY_META } from '@/db/enums'
+import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { formatDateRange, formatPlace, plural } from '@/lib/format'
 import { incidentPath } from '@/lib/slug'
 import type { IncidentListItem } from '@/server/public/incidents'
@@ -88,6 +89,11 @@ export function IncidentTable({
                     </span>
                     <span className="text-muted">{plural(r.sourceCount, 'source')}</span>
                   </span>
+                  {r.autoPublished ? (
+                    <span className="meta-line mt-1.5 text-xs">
+                      <span className="text-text">{AUTO_PUBLISHED_LABEL}</span>
+                    </span>
+                  ) : null}
                 </td>
               </tr>
             ))}

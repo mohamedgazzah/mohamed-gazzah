@@ -188,6 +188,14 @@ export const idCounters = recordSchema.table('id_counters', {
 // ---------------------------------------------------------------------------
 // People and sessions (admin only)
 // ---------------------------------------------------------------------------
+/**
+ * The morning news scan's own account (migration 0005): the author and
+ * publisher of the records it publishes from news reports. It cannot sign in
+ * (inactive, no password), the database refuses any change to it, and it is
+ * not listed under Users. Mirrored by record.news_scan_actor().
+ */
+export const NEWS_SCAN_ACTOR_ID = '00000000-0000-4000-8000-000000000001'
+
 export const users = recordSchema.table(
   'users',
   {
@@ -607,8 +615,9 @@ export const publications = recordSchema.table(
 
 /**
  * The published snapshot: what the public sees. Written only by
- * record.publish_incident(); a trigger re-checks every publish precondition on
- * each insert or update.
+ * record.publish_incident() and, for the news scan's own first publication of
+ * a record it drafted, record.autopublish_incident(); a trigger re-checks
+ * every publish precondition on each insert or update.
  */
 export const publishedIncidents = recordSchema.table(
   'published_incidents',
@@ -633,12 +642,17 @@ export const publishedIncidents = recordSchema.table(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
-    approvedReviewId: uuid('approved_review_id')
-      .notNull()
-      .references(() => reviews.id),
+    /** The second editor's approval. Empty only on an auto-published snapshot (see the checks below). */
+    approvedReviewId: uuid('approved_review_id').references(() => reviews.id),
     publishedBy: uuid('published_by')
       .notNull()
       .references(() => users.id),
+    /**
+     * Published by the news scan from one news report, with no editor's review
+     * (record.autopublish_incident()). Public, and labelled "From news reports;
+     * not yet reviewed by an editor." until a reviewed version replaces it.
+     */
+    autoPublished: boolean('auto_published').notNull().default(false),
     searchText: text('search_text').notNull(),
     searchDocument: tsvector('search_document').generatedAlwaysAs(
       sql`to_tsvector('english'::regconfig, search_text)`,
@@ -650,6 +664,10 @@ export const publishedIncidents = recordSchema.table(
   (t) => [
     check('published_not_v0', sql`${t.verificationLevel} <> 'V0'`),
     check('published_has_sources', sql`${t.sourceCount} >= 1`),
+    // Every snapshot carries a second editor's approval, except one the news scan published by itself…
+    check('published_review_or_auto', sql`(${t.approvedReviewId} IS NULL) = ${t.autoPublished}`),
+    // …which is always a single-source report, outside the verified (V2, V3) counts.
+    check('published_auto_single_source', sql`NOT ${t.autoPublished} OR ${t.verificationLevel} = 'V1'`),
     index('published_date_idx').on(t.dateStart, t.id),
     index('published_state_idx').on(t.stateCode),
     index('published_search_idx').using('gin', t.searchDocument),
@@ -780,6 +798,7 @@ export const publicIncidents = recordPublicSchema
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true, mode: 'string' }).notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
+    autoPublished: boolean('auto_published').notNull(),
     searchText: text('search_text').notNull(),
     searchDocument: tsvector('search_document').notNull(),
   })
@@ -976,6 +995,12 @@ export const PUBLIC_FIELD_DOCS: Record<keyof PublicIncident, FieldDoc> = {
   createdAt: { type: 'datetime (UTC)', description: 'When the record was first drafted.', exported: true },
   publishedAt: { type: 'datetime (UTC)', description: 'When the record was first published.', exported: true },
   updatedAt: { type: 'datetime (UTC)', description: 'When the published record last changed.', exported: true },
+  autoPublished: {
+    type: 'boolean',
+    description:
+      'True when this version was published automatically by the news scan from one news report, before any editor reviewed it. Such a record is labelled “From news reports; not yet reviewed by an editor.”, is always V1, cites only that report and names no one. False for every record published after two-person review, including a former auto-published record once its reviewed version is published. See /methodology#news-records.',
+    exported: true,
+  },
   searchText: { type: 'text', description: 'Internal: text indexed for search.', exported: false },
   searchDocument: { type: 'tsvector', description: 'Internal: full-text search index.', exported: false },
 }
