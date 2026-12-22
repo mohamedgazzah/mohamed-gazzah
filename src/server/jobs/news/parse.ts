@@ -1,7 +1,8 @@
 /**
- * Parsing for the news scan: feed formats (RSS 2.0, Atom, GDELT's article
- * list), article pages, and the normal forms used to recognize an article
- * seen before. No dependencies and no network, so it is all unit-tested.
+ * Parsing for the news scan: feed formats (RSS 2.0, Atom, Bing News RSS,
+ * GDELT's article list), article pages, and the normal forms used to
+ * recognize an article seen before. No dependencies and no network, so it is
+ * all unit-tested.
  */
 
 export type RawItem = { url: string; headline: string; outlet: string | null; publishedAt: string | null; snippet: string | null }
@@ -41,7 +42,7 @@ function toIso(date: string | null): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
 
-/** Items of an RSS 2.0 or Atom feed. */
+/** Items of an RSS 2.0 or Atom feed. An item's outlet is its <source>, or Bing's <News:Source>. */
 export function parseFeed(xml: string): RawItem[] {
   const items: RawItem[] = []
   for (const m of xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)) {
@@ -54,7 +55,7 @@ export function parseFeed(xml: string): RawItem[] {
     items.push({
       url,
       headline,
-      outlet: source ? stripTags(unwrap(source[1]!)) || null : null,
+      outlet: (source ? stripTags(unwrap(source[1]!)) : stripTags(tag(block, 'News:Source') ?? '')) || null,
       publishedAt: toIso(tag(block, 'pubDate') ?? tag(block, 'dc:date')),
       snippet: description ? stripTags(description) || null : null,
     })
@@ -74,6 +75,18 @@ export function parseFeed(xml: string): RawItem[] {
     })
   }
   return items
+}
+
+/**
+ * Items of a Bing News RSS search (bing.com/news/search?format=rss). Each
+ * item links to Bing's click-through page; the article's own address is taken
+ * from that link (bingArticleUrl), and an item without a public one is left out.
+ */
+export function parseBing(xml: string): RawItem[] {
+  return parseFeed(xml).flatMap((item) => {
+    const url = bingArticleUrl(item.url)
+    return url ? [{ ...item, url }] : []
+  })
 }
 
 /** Articles from GDELT's DOC 2.0 API (mode=artlist, format=json). */
@@ -158,6 +171,33 @@ export function isGoogleNewsLink(url: string): boolean {
   } catch {
     return false
   }
+}
+
+/** How every Google News link begins once normalized (normalizeUrl), so a database query can tell them apart too. */
+export const GOOGLE_NEWS_PREFIX = 'https://news.google.com/'
+
+const BING_HOST = /(^|\.)bing\.com$/i
+
+/** An address on Bing's own site. The scan never fetches one: a Bing News item is read at its publisher. */
+export function isBingLink(url: string): boolean {
+  try {
+    return BING_HOST.test(new URL(url).hostname)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The article's own address in a Bing News item. Bing links each item to its
+ * click-through page, bing.com/news/apiclick.aspx?…&url=<the article's
+ * address, encoded>; the address is decoded from that parameter here, so Bing
+ * is never asked for it. A link that is already the article's is kept. Null
+ * when there is none, when it is not a public web address, or when it leads
+ * back to Bing.
+ */
+export function bingArticleUrl(link: string): string | null {
+  const target = isBingLink(link) ? (new URL(link).searchParams.get('url') ?? '').trim() : link
+  return isPublicWebAddress(target) && !isBingLink(target) ? target : null
 }
 
 /**
