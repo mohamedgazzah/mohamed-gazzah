@@ -114,7 +114,7 @@ it surfaced a trade-off. Each says what was decided and why. Items marked
 28. **Demo records** are visible only where the database sets `record.allow_demo = on`
     (local and test databases). A production database never sets it, so even an accidental
     seed would not show.
-29. **No favicon** until the project has its final name and mark.
+29. **No favicon** until the project has its final name and mark. (Superseded by item 91.)
 
 ## Jobs and hosting
 
@@ -589,11 +589,18 @@ and components stand.
       does not do (every record checked by a second editor; the whole report encrypted;
       single-source reports shown only on request), the layout is kept and the words follow the
       method. Each case has a comment in the page's source.
+91. **The tab icon is the "R." monogram** (owner's choice, December 22, 2026, the "Your green"
+    row of the logo sheet): a DM Sans R in #265944 and the wordmark's diamond in #6BA688, its
+    full stop, on a #CADDD2 rounded square. The R is an outline taken from the font
+    (`scripts/build-icon.py`), since tab icons do not load web fonts; `scripts/build-icon.mjs`
+    renders `favicon.ico` (16, 32 and 48 px) and `apple-icon.png` (180 px, square, which iOS
+    rounds). The wordmark itself is drawn from DM Sans at weight 400 (its R matches that weight
+    exactly); the icon's R is weight 500, which holds up better at 16 px.
 
 ## Open questions (**Ask**)
 
 - Organizational home, media lawyer, and the contents of About (team, board, funding).
-- Final project name; then the favicon in `src/lib/site.ts`. (The domain is settled: item 83.)
+- Final project name. (The domain is settled: item 83; the tab icon, item 91.)
 - Whether submissions should create drafts directly (item 16).
 - A US Muslim population source for per-capita rates (Phase 2 choropleth).
 - Whether records the news scan publishes should stay single-source (V1), outside the verified
