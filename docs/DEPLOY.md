@@ -226,15 +226,17 @@ after each save.
 
 5. **Morning news scan** (`src/server/jobs/news/`). Every morning, about 6 a.m. Eastern,
    Vercel's cron calls `/api/jobs/news-scan`; with step 8.2 done, this workflow runs a second
-   pass at 10:45 UTC for anything left. The first pass collects new articles from eight
-   searches run on both Google News and Bing News, GDELT's news index and CAIR's press
-   releases (all free, with no account or key); each pass reads what is waiting and sends
-   possible incidents to **Admin → Leads**. Bing, GDELT and CAIR link to the article itself,
-   so Claude reads the whole article, and those articles are read first. Google News links are
-   redirects the scan cannot follow, so for those Claude sees only the headline and a snippet:
-   they can become leads but are never published (step 8.5.4), and on a busy morning they wait
-   for a later pass. Unless you turn on publishing from news reports (step 8.5.4), it never
-   drafts, edits or publishes a record.
+   pass at 10:45 UTC for anything left. The first pass collects new articles from eight Google
+   News searches, the same eight limited to Reuters and the Associated Press, GDELT's news index
+   (one query over US outlets, then one over Reuters and AP), and CAIR's press releases, all
+   free with no account or key; each pass reads what is waiting and sends possible incidents to
+   **Admin → Leads**. GDELT and CAIR link to the article itself, so Claude reads the whole
+   article (unless the site refuses automated reading, as Reuters may), and those articles are
+   read first. Google News links are redirects the scan cannot follow, so for those Claude sees
+   only the headline and a snippet: they can become leads but are never published (step 8.5.4),
+   and on a busy morning they wait for a later pass. Bing News searches are built but **off**,
+   pending a legal review of Bing's terms for its feeds (step 8.5.3). Unless you turn on
+   publishing from news reports (step 8.5.4), it never drafts, edits or publishes a record.
    1. With no setup it uses a keyword rule (a Muslim target and an incident word in the
       headline). To have Claude read each article against the inclusion criteria instead,
       create an API key at [console.anthropic.com](https://console.anthropic.com) and set a
@@ -247,7 +249,10 @@ after each save.
       log shows the tokens used and their cost over the last 7 days.
    3. Options: `NEWS_SCAN_MAX_LEADS_PER_DAY` (default 40), `NEWS_SCAN_EXTRA_FEEDS`
       (comma-separated RSS or Atom addresses, for example a state civil rights office's press
-      releases), `NEWS_SCAN_AI=off` (keyword rule even with a key).
+      releases), `NEWS_SCAN_AI=off` (keyword rule even with a key). `NEWS_SCAN_BING=on` adds the
+      same eight searches on Bing News, whose items link to the article itself; leave it unset
+      until a lawyer has confirmed that Bing's terms for its feeds allow this use (DECISIONS.md,
+      item 86). Unset, or any other value, and no request is made to Bing.
    4. **Publishing from news reports** (off by default; DECISIONS.md, item 84). Add
       `NEWS_AUTOPUBLISH=on` and redeploy, and the scan publishes a likely incident straight away
       instead of only making a lead. `NEWS_AUTOPUBLISH_MAX_PER_DAY` caps how many it publishes in
@@ -256,7 +261,7 @@ after each save.
       these hold, and otherwise stays a lead exactly as before (a new incident that was not
       published says why in its note in the scan log):
       - the article came from a news search (not an organization feed) and its page was read,
-        not just the feed's snippet (in practice, an article found through Bing or GDELT);
+        not just the feed's snippet (in practice, an article found through GDELT, or Bing when on);
       - Claude judged it a new incident (never an update to a known case) with high confidence;
       - the reading gives the incident date (2020 or later, not in the future), the state, at
         least one incident type, the target, at least one anti-Muslim element and the severity,
@@ -282,9 +287,19 @@ after each save.
       job answered 502 (Vercel → Logs, or the workflow run), no source could be reached. A
       source that failed is listed in the job's answer under `feedErrors` and in Vercel's logs
       (`[news-scan] sources failed`), for example `gdelt` with `HTTP 429 (4 tries)` or a timeout
-      (GDELT gets 30 s a request and is asked again for up to 90 s), or a `bing-…` search with
-      `Not an RSS or Atom feed` or `No article address in Bing’s links` if Bing stops serving its
-      feed to the server or changes its links. The other sources carry on either way.
+      (GDELT gets 30 s a request and is asked again, its two queries 6 s apart, for up to 90 s in
+      all), or, with Bing on, a `bing-…` search with `Not an RSS or Atom feed` or `No article
+      address in Bing’s links` if Bing stops serving its feed to the server or changes its links.
+      The other sources carry on either way.
+
+      If the job answers 502 with `aiError` (for example `authentication_error: invalid x-api-key`,
+      also in Vercel's logs), the Anthropic API refused the key or its permissions, or the model in
+      `NEWS_SCAN_MODEL` does not exist. The pass then stops reading at once: nothing is sent to the
+      inbox unread and no article loses a try. Fix the key or the model and redeploy; the next
+      pass reads everything that waited. Articles that an earlier version sent to the inbox unread
+      in that case (a lead whose scan note is only a `401` or `403` error) are read again the same
+      way, and their leads get the reading (or are published from it, step 8.5.4), unless an editor
+      has already triaged them.
    6. To run a pass by hand: Actions → Scheduled jobs → Run workflow → `news-scan`, or
       `npm run news:scan` locally against the database in `.env`.
 

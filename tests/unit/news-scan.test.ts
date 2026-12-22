@@ -1,8 +1,9 @@
+import { APIError } from '@anthropic-ai/sdk'
 import { describe, expect, it } from 'vitest'
 import { INCLUSION_CRITERIA, INCLUSION_EXCLUSIONS } from '@/lib/inclusion'
 import { NewsAssessmentSchema } from '@/lib/news-assessment'
-import { SYSTEM_PROMPT, articleMessage, assessArticle, type ScanClient } from '@/server/jobs/news/assess'
-import { FEED_TIMEOUT_MS, GDELT_POLICY, SEARCHES, dedupe, fetchFeeds, readArticle, readArticleText, sources, type FeedItem } from '@/server/jobs/news/feeds'
+import { SYSTEM_PROMPT, apiErrorText, articleMessage, assessArticle, type ScanClient } from '@/server/jobs/news/assess'
+import { FEED_TIMEOUT_MS, GDELT_POLICY, SEARCHES, bingEnabled, dedupe, fetchFeeds, readArticle, readArticleText, sources, type FeedItem } from '@/server/jobs/news/feeds'
 import {
   GOOGLE_NEWS_PREFIX,
   articleText,
@@ -32,6 +33,9 @@ const GOOGLE_RSS = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><ch
 
 const ATOM = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>CAIR calls for hate crime probe</title>
 <link rel="alternate" href="https://www.cair.example/press/probe/"/><updated>2026-10-26T12:00:00Z</updated><summary>CAIR asked police to investigate.</summary></entry></feed>`
+
+/** Bing News is off unless NEWS_SCAN_BING=on. */
+const BING_ON = { NEWS_SCAN_BING: 'on' }
 
 /** Bing News RSS (bing.com/news/search?format=rss): each link is Bing's click-through page, with the article's address in `url`. */
 const BING_RSS = `<?xml version="1.0" encoding="utf-8" ?><rss version="2.0" xmlns:News="https://www.bing.com:443/news/search?q=%22anti-Muslim%22&amp;format=rss"><channel>
@@ -228,6 +232,9 @@ describe('article text', () => {
   })
 })
 
+/** No waits between GDELT requests, for tests that are not about them. */
+const QUICK = { gdelt: { waits: [0, 0, 0], gapMs: 0 } }
+
 describe('sources', () => {
   it('searches news and feeds, and adds feeds from NEWS_SCAN_EXTRA_FEEDS', () => {
     const list = sources({ NEWS_SCAN_EXTRA_FEEDS: ' https://a.example/feed , https://b.example/rss ' } as unknown as NodeJS.ProcessEnv)
@@ -236,11 +243,71 @@ describe('sources', () => {
     expect(list.filter((s) => s.id.startsWith('extra-')).map((s) => (s as { url: string }).url)).toEqual(['https://a.example/feed', 'https://b.example/rss'])
   })
 
-  it('runs the Google News searches on Bing News too', () => {
+  it('searches Reuters and the Associated Press on their own, on Google News and on GDELT', () => {
     const list = sources({} as NodeJS.ProcessEnv)
-    const queries = (kind: string) => list.flatMap((s) => (s.kind === kind ? [(s as { query: string }).query] : []))
-    expect(queries('bing')).toEqual(queries('google'))
-    expect(queries('bing')).toEqual(SEARCHES)
+    const reutersAp = list.filter((s) => s.id.startsWith('google-reuters-ap-'))
+    expect(reutersAp.every((s) => s.kind === 'google')).toBe(true)
+    expect(reutersAp.map((s) => (s as { query: string }).query)).toEqual(SEARCHES.map((q) => `${q} site:reuters.com OR site:apnews.com`))
+    const gdelt = list.flatMap((s) => (s.kind === 'gdelt' ? [{ id: s.id, query: s.query }] : []))
+    expect(gdelt.map((g) => g.id)).toEqual(['gdelt', 'gdelt-reuters-ap'])
+    expect(gdelt[1]!.query).toContain('(domainis:reuters.com OR domainis:apnews.com)')
+    expect(gdelt[1]!.query).not.toContain('sourcecountry:')
+    // The same incident terms as the main query.
+    expect(gdelt[1]!.query.split(' (domainis:')[0]).toBe(gdelt[0]!.query.split(' sourcecountry:')[0])
+  })
+
+  it('collects Reuters and AP reports like those of any other news search', async () => {
+    const asked: string[] = []
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input)
+      asked.push(url)
+      const params = new URL(url).searchParams
+      if (url.startsWith('https://news.google.com/') && params.get('q')?.includes('site:apnews.com'))
+        return new Response(
+          '<rss version="2.0"><channel><item><title>Man charged with threatening a mosque - The Associated Press</title><link>https://news.google.com/rss/articles/CBMiAP1?oc=5</link><source url="https://apnews.com">The Associated Press</source></item></channel></rss>',
+        )
+      if (url.includes('api.gdeltproject.org') && params.get('query')?.includes('domainis:reuters.com'))
+        return Response.json({
+          articles: [{ url: 'https://www.reuters.com/world/us/mosque-fire-2026-12-21/', title: 'Fire at mosque investigated as a hate crime', domain: 'reuters.com', seendate: '20261221T120000Z' }],
+        })
+      if (url.includes('api.gdeltproject.org')) return Response.json({ articles: [] })
+      return new Response('<rss><channel></channel></rss>')
+    }) as typeof fetch
+    const { items, errors } = await fetchFeeds(fetchImpl, {} as NodeJS.ProcessEnv, QUICK)
+    expect(errors).toEqual([])
+    // GDELT's link is Reuters' own page, so it is read in full (unless Reuters refuses, when it stays headline-only).
+    expect(items.find((i) => i.outlet === 'reuters.com')).toMatchObject({ url: 'https://reuters.com/world/us/mosque-fire-2026-12-21', feed: 'gdelt-reuters-ap', leadSource: 'news_monitor' })
+    expect(items.find((i) => i.outlet === 'The Associated Press')).toMatchObject({ feed: 'google-reuters-ap-1', leadSource: 'news_monitor' })
+    // Google News is asked with the two sites, over the last day like the other searches.
+    expect(asked).toContain(`https://news.google.com/rss/search?q=${encodeURIComponent(`${SEARCHES[0]} site:reuters.com OR site:apnews.com when:1d`)}&hl=en-US&gl=US&ceid=US:en`)
+  })
+
+  it('runs the Google News searches on Bing News too, only with NEWS_SCAN_BING=on', () => {
+    const queries = (env: Record<string, string | undefined>, test: (id: string) => boolean) =>
+      sources(env as unknown as NodeJS.ProcessEnv).flatMap((s) => (test(s.id) && 'query' in s ? [s.query] : []))
+    const isBing = (id: string) => id.startsWith('bing-')
+    expect(queries(BING_ON, isBing)).toEqual(SEARCHES)
+    expect(queries(BING_ON, (id) => /^google-\d+$/.test(id))).toEqual(SEARCHES)
+    for (const off of [{}, { NEWS_SCAN_BING: 'off' }, { NEWS_SCAN_BING: 'true' }, { NEWS_SCAN_BING: 'ON' }, { NEWS_SCAN_BING: '' }]) {
+      expect(queries(off, isBing), JSON.stringify(off)).toEqual([])
+      expect(bingEnabled(off as unknown as NodeJS.ProcessEnv)).toBe(false)
+    }
+  })
+
+  it('makes no request to Bing by default', async () => {
+    for (const env of [{}, { NEWS_SCAN_BING: 'yes' }]) {
+      const asked: string[] = []
+      const fetchImpl = (async (input: string | URL | Request) => {
+        const url = String(input)
+        asked.push(url)
+        if (url.includes('api.gdeltproject.org')) return Response.json({ articles: [] })
+        return new Response('<rss><channel></channel></rss>')
+      }) as typeof fetch
+      const res = await fetchFeeds(fetchImpl, env as unknown as NodeJS.ProcessEnv, QUICK)
+      expect(res.errors).toEqual([])
+      expect(asked.length).toBeGreaterThan(0)
+      expect(asked.filter((u) => /bing\.com/i.test(new URL(u).hostname)), JSON.stringify(env)).toEqual([])
+    }
   })
 
   it("asks Bing for its RSS, keeps Bing's direct link over a Google News redirect, and leaves out old items", async () => {
@@ -252,12 +319,13 @@ describe('sources', () => {
     const fetchImpl = (async (input: string | URL | Request) => {
       const url = String(input)
       asked.push(url)
-      if (url.startsWith('https://news.google.com/')) return new Response(google)
+      // The plain searches find the story; those limited to Reuters and AP do not.
+      if (url.startsWith('https://news.google.com/')) return new Response(new URL(url).searchParams.get('q')!.includes('site:') ? '<rss><channel></channel></rss>' : google)
       if (url.startsWith('https://www.bing.com/')) return new Response(BING_RSS.replace('</channel>', `${lastWeek}</channel>`))
       if (url.includes('api.gdeltproject.org')) return Response.json({ articles: [] })
       return new Response('<rss><channel></channel></rss>')
     }) as typeof fetch
-    const { items, errors } = await fetchFeeds(fetchImpl, {} as NodeJS.ProcessEnv, { now: new Date('2026-10-27T10:10:00Z') })
+    const { items, errors } = await fetchFeeds(fetchImpl, BING_ON as unknown as NodeJS.ProcessEnv, { now: new Date('2026-10-27T10:10:00Z'), ...QUICK })
     expect(errors).toEqual([])
     // One article: found by every search on both sites, kept with Bing's link to the publisher.
     expect(items).toHaveLength(1)
@@ -283,15 +351,16 @@ describe('sources', () => {
         if (url.includes('api.gdeltproject.org')) return Response.json({ articles: [] })
         return new Response('<rss><channel></channel></rss>')
       }) as typeof fetch
-    const env = {} as NodeJS.ProcessEnv
+    const env = BING_ON as unknown as NodeJS.ProcessEnv
     const bingIds = SEARCHES.map((_, i) => `bing-${i + 1}`).sort()
-    const blocked = await fetchFeeds(answering('<!DOCTYPE html><html><body><p>Please solve this challenge to continue.</p></body></html>'), env)
+    const blocked = await fetchFeeds(answering('<!DOCTYPE html><html><body><p>Please solve this challenge to continue.</p></body></html>'), env, QUICK)
     expect(blocked.errors.map((e) => e.feed).sort()).toEqual(bingIds)
     expect(new Set(blocked.errors.map((e) => e.error))).toEqual(new Set(['Not an RSS or Atom feed']))
     // Links in another shape (here Bing web search's encoded ones): nothing can be read, so it says so.
     const changed = await fetchFeeds(
       answering('<rss version="2.0"><channel><item><title>A story</title><link>https://www.bing.com/ck/a?!&amp;&amp;p=abc&amp;u=a1aHR0cHM6Ly9uZXdzLmV4YW1wbGUub3JnL2E&amp;ntb=1</link></item></channel></rss>'),
       env,
+      QUICK,
     )
     expect(changed.errors.map((e) => e.feed).sort()).toEqual(bingIds)
     expect(new Set(changed.errors.map((e) => e.error))).toEqual(new Set(['No article address in Bing’s links']))
@@ -301,25 +370,46 @@ describe('sources', () => {
 describe('asking GDELT', () => {
   const env = {} as NodeJS.ProcessEnv
   const gdeltBody = JSON.stringify({ articles: [{ url: 'https://local.example/a', title: 'Mosque vandalized', domain: 'local.example', seendate: '20261222T100000Z' }] })
+  const empty = () => Promise.resolve(Response.json({ articles: [] }))
   const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+  type Reply = (call: number, init?: RequestInit) => Promise<Response>
 
-  /** Every other source answers with an empty feed; GDELT answers as `reply` says for each call. */
-  const withGdelt = (reply: (call: number, init?: RequestInit) => Promise<Response>) => {
-    let calls = 0
+  /** Every other source answers with an empty feed; GDELT's main query as `main` says for each call, its Reuters and AP query as `reutersAp` says. */
+  const withGdelt = (main: Reply, reutersAp: Reply = empty) => {
+    const calls = { main: 0, reutersAp: 0 }
+    const asked: { query: 'main' | 'reutersAp'; at: number }[] = []
     const impl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
-      if (url.includes('api.gdeltproject.org')) return reply(++calls, init)
-      return new Response('<rss><channel></channel></rss>', { status: 200 })
+      if (!url.includes('api.gdeltproject.org')) return new Response('<rss><channel></channel></rss>', { status: 200 })
+      const query = new URL(url).searchParams.get('query')!.includes('domainis:') ? 'reutersAp' : 'main'
+      asked.push({ query, at: Date.now() })
+      calls[query] += 1
+      return (query === 'main' ? main : reutersAp)(calls[query], init)
     }) as typeof fetch
-    return { impl, calls: () => calls }
+    return { impl, calls, asked }
   }
 
   it('gives GDELT longer than the other sources, and a limited time in all', () => {
     expect(GDELT_POLICY.timeoutMs).toBe(30_000)
     expect(FEED_TIMEOUT_MS).toBe(12_000)
-    // At most 90 s for GDELT, waits included: a pass stops starting reads 50 s before its 270 s are up.
+    // At most 90 s for all of GDELT's queries, waits included: a pass stops starting reads 50 s before its 270 s are up.
     expect(GDELT_POLICY.budgetMs).toBeLessThanOrEqual(90_000)
     expect(GDELT_POLICY.timeoutMs * 2 + GDELT_POLICY.waits[0]!).toBeLessThanOrEqual(GDELT_POLICY.budgetMs)
+    // GDELT allows one request every 5 seconds from an address.
+    expect(GDELT_POLICY.gapMs).toBeGreaterThanOrEqual(5_000)
+    expect(GDELT_POLICY.waits.every((w) => w >= 5_000)).toBe(true)
+  })
+
+  it('asks its queries one after another, a gap apart, and keeps an article found by both once', async () => {
+    const g = withGdelt(
+      () => Promise.resolve(new Response(gdeltBody)),
+      () => Promise.resolve(new Response(gdeltBody)),
+    )
+    const res = await fetchFeeds(g.impl, env, { gdelt: { waits: [0, 0, 0], gapMs: 60 } })
+    expect(res.errors).toEqual([])
+    expect(g.asked.map((a) => a.query)).toEqual(['main', 'reutersAp'])
+    expect(g.asked[1]!.at - g.asked[0]!.at).toBeGreaterThanOrEqual(50)
+    expect(res.items.filter((i) => i.url === 'https://local.example/a')).toEqual([expect.objectContaining({ feed: 'gdelt' })])
   })
 
   it('asks GDELT again when a request times out', async () => {
@@ -327,55 +417,59 @@ describe('asking GDELT', () => {
     const slow = withGdelt((call, init) =>
       call === 1 ? new Promise((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason))) : Promise.resolve(new Response(gdeltBody)),
     )
-    const res = await fetchFeeds(slow.impl, env, { gdelt: { timeoutMs: 50, waits: [0, 0, 0] } })
-    expect(slow.calls()).toBe(2)
+    const res = await fetchFeeds(slow.impl, env, { gdelt: { timeoutMs: 50, waits: [0, 0, 0], gapMs: 0 } })
+    expect(slow.calls).toEqual({ main: 2, reutersAp: 1 })
     expect(res.errors).toEqual([])
     expect(res.items.map((i) => i.url)).toContain('https://local.example/a')
   })
 
-  it('stops when another try would not end within its time, and says how many it made', async () => {
-    const always = withGdelt(() => Promise.reject(timedOut()))
+  it('keeps every try within its time, says how many it made, and skips a query with no time left', async () => {
     // The second try fits (it could end at about 1 s); a third would start after a 2 s wait and could end at about 3 s.
-    const res = await fetchFeeds(always.impl, env, { gdelt: { timeoutMs: 1_000, waits: [0, 2_000, 0], budgetMs: 2_500 } })
-    expect(always.calls()).toBe(2)
+    const twoTries = withGdelt(() => Promise.reject(timedOut()))
+    const res = await fetchFeeds(twoTries.impl, env, { gdelt: { timeoutMs: 1_000, waits: [0, 2_000, 0], gapMs: 0, budgetMs: 2_500 } })
+    expect(twoTries.calls).toEqual({ main: 2, reutersAp: 1 })
     expect(res.errors).toEqual([{ feed: 'gdelt', error: 'The operation was aborted due to timeout (2 tries)' }])
-    // With room for all of them, it tries once more after each wait.
-    const roomy = withGdelt(() => Promise.reject(timedOut()))
-    await fetchFeeds(roomy.impl, env, { gdelt: { timeoutMs: 1_000, waits: [0, 0, 0], budgetMs: 60_000 } })
-    expect(roomy.calls()).toBe(4)
+    // With room for every try, it asks once more after each wait; then the next query, 2 s later, could not end in time.
+    const spent = withGdelt(() => Promise.reject(timedOut()))
+    const out = await fetchFeeds(spent.impl, env, { gdelt: { timeoutMs: 1_000, waits: [0, 0, 0], gapMs: 2_000, budgetMs: 2_500 } })
+    expect(spent.calls).toEqual({ main: 4, reutersAp: 0 })
+    expect(out.errors).toEqual([
+      { feed: 'gdelt', error: 'The operation was aborted due to timeout (4 tries)' },
+      { feed: 'gdelt-reuters-ap', error: 'Not asked: no time left after the GDELT query before it' },
+    ])
   })
 
   it('asks GDELT again after a 429, and reports it only if it keeps refusing', async () => {
     const refusing = (refusals: number) =>
       withGdelt((call) => Promise.resolve(call <= refusals ? new Response('Too Many Requests', { status: 429 }) : new Response(gdeltBody, { status: 200 })))
     const twice = refusing(2)
-    const ok = await fetchFeeds(twice.impl, env, { gdelt: { waits: [0, 0, 0] } })
-    expect(twice.calls()).toBe(3)
+    const ok = await fetchFeeds(twice.impl, env, QUICK)
+    expect(twice.calls.main).toBe(3)
     expect(ok.errors).toEqual([])
     expect(ok.items.map((i) => i.url)).toContain('https://local.example/a')
 
     const always = refusing(99)
-    const failed = await fetchFeeds(always.impl, env, { gdelt: { waits: [0, 0, 0] } })
-    expect(always.calls()).toBe(4)
+    const failed = await fetchFeeds(always.impl, env, QUICK)
+    expect(always.calls.main).toBe(4)
     expect(failed.errors).toEqual([{ feed: 'gdelt', error: 'HTTP 429 (4 tries)' }])
   })
 
   it('does not ask GDELT again after other errors, nor any other source after a timeout', async () => {
     const down = withGdelt(() => Promise.resolve(new Response('down', { status: 503 })))
-    expect((await fetchFeeds(down.impl, env, { gdelt: { waits: [0, 0, 0] } })).errors).toEqual([{ feed: 'gdelt', error: 'HTTP 503' }])
-    expect(down.calls()).toBe(1)
+    expect((await fetchFeeds(down.impl, env, QUICK)).errors).toEqual([{ feed: 'gdelt', error: 'HTTP 503' }])
+    expect(down.calls.main).toBe(1)
 
     let googleCalls = 0
     const impl = (async (input: string | URL | Request) => {
       const url = String(input)
-      if (url.startsWith('https://news.google.com/') && url.includes(encodeURIComponent(SEARCHES[0]!))) {
+      if (url.startsWith('https://news.google.com/') && new URL(url).searchParams.get('q') === `${SEARCHES[0]} when:1d`) {
         googleCalls++
         throw timedOut()
       }
       if (url.includes('api.gdeltproject.org')) return Response.json({ articles: [] })
       return new Response('<rss><channel></channel></rss>')
     }) as typeof fetch
-    const res = await fetchFeeds(impl, env, { gdelt: { waits: [0, 0, 0] } })
+    const res = await fetchFeeds(impl, env, QUICK)
     expect(googleCalls).toBe(1)
     expect(res.errors).toEqual([{ feed: 'google-1', error: 'The operation was aborted due to timeout' }])
   })
@@ -471,6 +565,37 @@ describe('assessing an article', () => {
     expect((refused as { error: string }).error).toContain('declined')
     const cut = await assessArticle(fakeClient(() => ({ stop_reason: 'max_tokens', parsed_output: null, usage })), 'claude-opus-5-5', input)
     expect(cut).toMatchObject({ ok: false, retry: true })
+  })
+
+  it('treats a refused key, a missing permission or an unknown model as the setup failing, in the API’s own words', async () => {
+    const refusing = (status: number, body: object) =>
+      fakeClient(() => {
+        throw APIError.generate(status, body, undefined, new Headers())
+      })
+    const apiBody = (type: string, message: string) => ({ type: 'error', error: { type, message }, request_id: 'req_1' })
+    expect(await assessArticle(refusing(401, apiBody('authentication_error', 'Invalid bearer token')), 'claude-opus-5-5', input)).toEqual({
+      ok: false,
+      retry: false,
+      setup: true,
+      error: 'authentication_error: Invalid bearer token',
+    })
+    // A body without the outer envelope reads the same.
+    expect(await assessArticle(refusing(401, { type: 'authentication_error', message: 'Invalid bearer token' }), 'claude-opus-5-5', input)).toMatchObject({
+      setup: true,
+      error: 'authentication_error: Invalid bearer token',
+    })
+    expect(await assessArticle(refusing(403, apiBody('permission_error', 'Not allowed.')), 'claude-opus-5-5', input)).toMatchObject({ setup: true, error: 'permission_error: Not allowed.' })
+    expect(await assessArticle(refusing(404, apiBody('not_found_error', 'model: claude-nonexistent')), 'claude-nonexistent', input)).toMatchObject({
+      setup: true,
+      error: 'not_found_error: model: claude-nonexistent',
+    })
+    expect(apiErrorText(new Error('401 status code (no body)'))).toBe('401 status code (no body)')
+    // Bad requests, rate limits and outages concern the call, not the setup.
+    for (const status of [400, 408, 429, 500, 529]) {
+      const res = await assessArticle(refusing(status, apiBody('api_error', 'x')), 'claude-opus-5-5', input)
+      expect(res, String(status)).toMatchObject({ ok: false })
+      expect((res as { setup?: boolean }).setup, String(status)).toBeUndefined()
+    }
   })
 
   it('retries rate limits and server errors, not bad requests', async () => {
