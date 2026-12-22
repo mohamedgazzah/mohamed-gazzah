@@ -134,6 +134,8 @@ describe('closing readings without an editor', () => {
     expect(isAutoClosedLead({ status: 'out_of_scope', triagedBy: scan, triageReason: `${AUTO_CLOSED_REASON_PREFIX}x` }, scan)).toBe(true)
     expect(isAutoClosedLead({ status: 'out_of_scope', triagedBy: 'someone-else', triageReason: `${AUTO_CLOSED_REASON_PREFIX}x` }, scan)).toBe(false)
     expect(isAutoClosedLead({ status: 'out_of_scope', triagedBy: scan, triageReason: 'Outside the criteria.' }, scan)).toBe(false)
+    expect(isAutoClosedLead({ status: 'duplicate', triagedBy: scan, triageReason: `${AUTO_CLOSED_REASON_PREFIX}Reports US-2026-0001, already on the site.` }, scan)).toBe(true)
+    expect(isAutoClosedLead({ status: 'new', triagedBy: null, triageReason: null }, scan)).toBe(false)
   })
 })
 
@@ -200,6 +202,7 @@ const fakeClient = (reply: (params: Record<string, unknown>) => unknown): ScanCl
   }
 }
 const usage = { input_tokens: 900, output_tokens: 120, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+const ASSESSED = reading()
 const input = { headline: 'Mosque vandalized', outlet: 'Testville Daily', url: 'https://x.example/a', publishedAt: null, text: 'Police said…', today: '2026-10-27' }
 
 describe('comparing an article with records already here', () => {
@@ -218,6 +221,22 @@ describe('comparing an article with records already here', () => {
     expect(matchMessage({ article: input, reading: 'r', records })).toContain('Headline: Mosque vandalized')
     expect(MATCH_PROMPT).not.toMatch(/\d{4}-\d{2}-\d{2}/)
     expect(MATCH_PROMPT).toContain('Answer "none" unless')
+  })
+
+  it('reads with the compact schema if the API will not compile the full one, and keeps to it', async () => {
+    const compact = { ...ASSESSED }
+    for (const k of ['statements', 'legal_steps', 'county', 'incident_end_date', 'deaths', 'injuries', 'perpetrator_count'] as const) delete (compact as Record<string, unknown>)[k]
+    const client = fakeClient((params) => {
+      const schema = (params.output_config as { format: { schema: { properties: Record<string, unknown> } } }).format.schema
+      if ('statements' in schema.properties) throw APIError.generate(400, { type: 'error', error: { type: 'invalid_request_error', message: 'Schema is too complex for compilation.' } }, undefined, new Headers())
+      return { stop_reason: 'end_turn', parsed_output: compact, model: 'claude-opus-5-5', usage }
+    })
+    const res = await assessArticle(client, 'claude-opus-5-5', input)
+    expect(res).toMatchObject({ ok: true, assessment: { ...compact, statements: [], legal_steps: [], county: null, deaths: null } })
+    expect(client.calls).toHaveLength(2)
+    // From then on, straight to the compact one.
+    await assessArticle(client, 'claude-opus-5-5', input)
+    expect(client.calls).toHaveLength(3)
   })
 
   it('stops the pass on a request format the API refuses, as on a refused key', async () => {

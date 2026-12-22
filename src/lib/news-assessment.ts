@@ -242,7 +242,10 @@ export function autoClosedTriageReason(why: AutoCloseReason, modelReason: string
   return `${AUTO_CLOSED_REASON_PREFIX}${CLOSE_WHY[why]}${reason}`.slice(0, 2000)
 }
 
-/** A lead the scan closed by itself (or that was closed by hand the same way). */
+/**
+ * A lead the scan closed by itself (or that was closed by hand the same way):
+ * out of scope, or a duplicate of a record already here that it could add nothing to.
+ */
 export function isAutoClosedLead(lead: { status: string; triagedBy: string | null; triageReason: string | null }, newsScanActorId: string): boolean {
-  return lead.status === 'out_of_scope' && lead.triagedBy === newsScanActorId && !!lead.triageReason?.startsWith(AUTO_CLOSED_REASON_PREFIX)
+  return (lead.status === 'out_of_scope' || lead.status === 'duplicate') && lead.triagedBy === newsScanActorId && !!lead.triageReason?.startsWith(AUTO_CLOSED_REASON_PREFIX)
 }

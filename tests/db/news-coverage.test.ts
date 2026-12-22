@@ -25,7 +25,7 @@ import { GET as backfillRoute } from '@/app/api/jobs/news-backfill/route'
 import { NOT_STATED } from '../fixtures/news'
 import { CHECKLIST_ALL, asApp, asOwner, completeDraft, rejectionCode, team } from './helpers'
 
-type Article = { key: string; title: string; host: string; reading: NewsAssessment; page?: string; seen?: string }
+type Article = { key: string; title: string; host: string; reading: NewsAssessment; page?: string; seen?: string; unreadable?: boolean }
 
 let run = ''
 /** The articles the stand-in news index lists, by GDELT window day (YYYYMMDD) for a backfill, or 'now'. */
@@ -96,6 +96,7 @@ const fakeFetch = (async (input: string | URL | Request) => {
     })
   if (u.hostname === 'news.google.com' || u.hostname === 'www.cair.com') return new Response('<rss version="2.0"><channel></channel></rss>')
   const w = world.find((x) => href === url(x))
+  if (w?.unreadable) return new Response('Subscribe to read', { status: 403 })
   if (w) return new Response(w.page ?? page())
   return new Response('not found', { status: 404 })
 }) as typeof fetch
@@ -269,6 +270,25 @@ describe('adding further reports to a record the scan published', () => {
     expect((await candidate('update')).note).toContain('new development in the case, for an editor to add')
     expect(await leadOf('update')).toMatchObject({ matchedIncidentId: id })
     expect((await candidate('named')).note).toContain('names a person')
+    expect((await getIncident(id))?.sourceCount).toBe(1)
+  })
+
+  it('closes a report it could not read in full as a duplicate of the record, which it names', async () => {
+    const place = town()
+    const id = await publishOne(place)
+    world = [{ key: 'paywall', title: `Mosque defaced overnight ${run}`, host: 'paywalled.example', reading: publishable(place, '2026-09-10'), unreadable: true }]
+    sameIncident = () => same(id)
+    expect(await scan()).toMatchObject({ attached: 0, closed: 1, leads: 0 })
+    const c = await candidate('paywall')
+    expect(c.status).toBe('closed')
+    const [lead] = await adminDb().select().from(leads).where(eq(leads.id, c.leadId!))
+    expect(lead).toMatchObject({
+      status: 'duplicate',
+      incidentId: id,
+      matchedIncidentId: id,
+      triagedBy: NEWS_SCAN_ACTOR_ID,
+      triageReason: `${AUTO_CLOSED_REASON_PREFIX}Reports ${id}, already on the site; only the feed snippet could be read, not the article.`,
+    })
     expect((await getIncident(id))?.sourceCount).toBe(1)
   })
 

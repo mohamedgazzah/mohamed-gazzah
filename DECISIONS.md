@@ -598,6 +598,10 @@ and components stand.
       people publish.
     - **Records a person has reviewed or edited** are never changed by the scan: the article becomes
       an update lead for the editors with the record named (`leads.matched_incident_id`, item 92).
+      So does a report the scan could not add to its own record for a reason an editor can deal
+      with (an unsure match, a case update, a name in the headline). One it could not add because
+      only its headline could be read (a Google News link, a paywall) or the record already has 20
+      sources is closed as a duplicate of that record instead: there is nothing in it to add.
     - **Independent outlets** (`src/lib/news-sources.ts`, mirrored by `record.source_publisher()`
       and `record.independent_outlets()` in migration 0008): a source's publisher is the registered
       domain of its address (washingtonpost.com for www.washingtonpost.com, bbc.co.uk for
@@ -646,8 +650,11 @@ and components stand.
     review, no statement), every dated legal step, and up to three statements (quotes of 25 words
     at most). Leads and sources carry the outlet and date the article's page gives. The schema
     stays within the structured-output limits of Claude 5.5 models (13 nullable properties of the
-    16 allowed, none optional; tested), and a request the API refuses for its format stops the
-    pass like a refused key rather than sending every article on unread. Fields no article can
+    16 allowed, none optional; tested), but the API also limits a schema's compiled size, which
+    could not be tried from the build environment: if it refuses to compile the full reading, the
+    scan reads with a compact one (without the statements, legal steps, county, end date and
+    counts, left for editors) and says so in Vercel's logs; a request format the API refuses
+    otherwise stops the pass like a refused key rather than sending every article on unread. Fields no article can
     give are left to editors: coordinates and the county code (the project has no gazetteer of
     places), tags, related records and court cases.
 92. **The scan closes readings it judges not relevant, and names the record an update concerns.**
@@ -672,7 +679,9 @@ and components stand.
       find nothing.
     - **For the triage page**: a closed lead is `status = 'out_of_scope'`, `triaged_by =
       record.news_scan_actor()` and `triage_reason LIKE 'Closed automatically by the news scan:%'`
-      (`AUTO_CLOSED_REASON_PREFIX`, `isAutoClosedLead()` in `src/lib/news-assessment.ts`). An update
+      (`AUTO_CLOSED_REASON_PREFIX`, `isAutoClosedLead()` in `src/lib/news-assessment.ts`); a
+      report closed as a duplicate of a record (item 90) has `status = 'duplicate'` with
+      `incident_id` set, the same actor and the same prefix. An update
       lead names the record it concerns in `leads.matched_incident_id` (a suggestion; `incident_id`
       is set only at triage), and its article's reading holds the comparison in `assessment.match`
       (the record, confidence, reason, the sentences it supports, whether it adds information, and

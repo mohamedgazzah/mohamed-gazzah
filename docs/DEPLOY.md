@@ -327,8 +327,10 @@ after each save.
         labelled; its change log says "Updated automatically: …"). With two or more independent news
         outlets among its sources the record becomes **V2**. A wire story (AP, Reuters, AFP) carried
         by several outlets counts once, as the agency. Any other record is never changed: the
-        article becomes an **update lead** in the inbox with the record already named on it.
-        Each comparison costs about $0.01 more for that article.
+        article becomes an **update lead** in the inbox with the record already named on it. (A
+        report of the scan's own record that could not be read in full, a Google News headline
+        say, is closed as a duplicate of it instead.) Each comparison costs about $0.01 more for
+        that article.
       - Readings judged **not relevant**, whatever the confidence, **roundups** of headlines, and
         incidents **outside the United States** are closed without reaching the inbox: as leads with
         status Out of scope, triaged by the news scan, their reason starting "Closed automatically
@@ -337,6 +339,9 @@ after each save.
         says so; the first pass after this change does it, later ones find none.
       - The scan log lists articles added to a record ("Added to a record") and closed ones ("Closed
         automatically"); the job's answer counts them (`attached`, `closed`, `cleaned`).
+      - Claude now fills in every field of a record the article states. If Vercel's logs say `the
+        API would not compile the full reading`, the scan carries on with a shorter reading (no
+        statements, legal steps, county, end date or counts); tell the developers.
    8. **Bluesky** (optional, free; DECISIONS.md, item 90). To follow the public posts of
       organizations and public figures, add `NEWS_SCAN_BLUESKY_ACCOUNTS` with their handles,
       comma-separated (for example `cair.com,cairny.bsky.social`), and redeploy. Each pass reads

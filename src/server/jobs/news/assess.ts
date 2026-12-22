@@ -211,10 +211,38 @@ async function parseWith<S extends z.ZodType>(client: ScanClient, model: string,
   return { ok: true, output: response.parsed_output as z.infer<S>, model: response.model, usage }
 }
 
+/**
+ * The reading without its two lists and some numbers, used only if the API
+ * will not compile the full schema (structured outputs have limits on a
+ * schema's size, which the build environment could not try against the API).
+ * What it leaves out is stored as "not stated", for an editor to fill in.
+ */
+export const CompactAssessmentSchema = NewsAssessmentSchema.omit({
+  statements: true,
+  legal_steps: true,
+  county: true,
+  incident_end_date: true,
+  deaths: true,
+  injuries: true,
+  perpetrator_count: true,
+})
+const COMPACT_LEAVES_OUT = { statements: [], legal_steps: [], county: null, incident_end_date: null, deaths: null, injuries: null, perpetrator_count: null } satisfies Partial<NewsAssessment>
+/** The API's answer when a schema is too large to compile. */
+const TOO_COMPLEX = /too complex|compil|grammar/i
+/** Clients the API has refused the full schema for: they use the compact one from then on. */
+const compactFor = new WeakSet<ScanClient>()
+
 export async function assessArticle(client: ScanClient, model: string, input: ArticleInput, limits?: CallLimits): Promise<AssessResult> {
   // Room for adaptive thinking as well as the reply.
-  const res = await parseWith(client, model, { system: { text: SYSTEM_PROMPT, cache: true }, message: articleMessage(input), schema: NewsAssessmentSchema, maxTokens: 8000, limits })
-  return res.ok ? { ok: true, assessment: res.output, model: res.model, usage: res.usage } : res
+  const ask = (schema: typeof NewsAssessmentSchema | typeof CompactAssessmentSchema) =>
+    parseWith(client, model, { system: { text: SYSTEM_PROMPT, cache: true }, message: articleMessage(input), schema, maxTokens: 8000, limits })
+  let res = await ask(compactFor.has(client) ? CompactAssessmentSchema : NewsAssessmentSchema)
+  if (!res.ok && res.setup && !compactFor.has(client) && TOO_COMPLEX.test(res.error)) {
+    console.warn(`[news-scan] the API would not compile the full reading (${res.error}); reading with the compact one, which leaves the statements, legal steps, county, end date and counts for editors`)
+    compactFor.add(client)
+    res = await ask(CompactAssessmentSchema)
+  }
+  return res.ok ? { ok: true, assessment: { ...COMPACT_LEAVES_OUT, ...res.output } as NewsAssessment, model: res.model, usage: res.usage } : res
 }
 
 // ---------------------------------------------------------------------------

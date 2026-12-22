@@ -408,8 +408,15 @@ async function finish(c: Candidate, status: NewsCandidateStatus, patch: Partial<
     .where(eq(newsCandidates.id, c.id))
 }
 
-/** What a lead is made as: open for the editors (naming the record it updates, if any), or closed by the scan. */
-type LeadPlan = { close?: AutoCloseReason; matchedIncidentId?: string | null }
+/**
+ * What a lead is made as: open for the editors (naming the record it updates,
+ * if any), or closed by the scan, as out of scope (not relevant, a roundup,
+ * outside the US) or as a duplicate of a record it already has.
+ */
+type LeadPlan = {
+  close?: { status: 'out_of_scope' | 'duplicate'; reason: string; why: AutoCloseReason | 'covered'; incidentId?: string }
+  matchedIncidentId?: string | null
+}
 
 /** The article's outlet and date for a lead or a source: as its page gives them, else as the feed did. */
 function bestOutlet(c: Candidate, details: ArticleDetails | null | undefined): string | null {
@@ -425,14 +432,15 @@ function bestDate(c: Candidate, details: ArticleDetails | null | undefined): Dat
  * that already has its lead (sent there unread: requeueRefused) gets the
  * reading there instead of a second lead. A lead the scan closes by itself
  * (plan.close) is made, or its existing lead closed if no editor has triaged
- * it, as out of scope with the scan's reason, so it never shows in the inbox.
+ * it, as out of scope or a duplicate, with the scan's reason, so it never
+ * shows in the inbox.
  */
 async function makeLead(c: Candidate, patch: Partial<Candidate>, plan: LeadPlan = {}) {
   await adminDb().transaction(async (tx) => {
     const a = patch.assessment
     const details = { via: 'news_scan', candidate: c.id, relevance: a?.relevance ?? null, confidence: a?.confidence ?? null, ...(plan.matchedIncidentId ? { matched: plan.matchedIncidentId } : {}) }
     const closed = plan.close
-      ? { status: 'out_of_scope' as const, triageReason: autoClosedTriageReason(plan.close, a?.reason), triagedBy: NEWS_SCAN_ACTOR_ID, triagedAt: new Date() }
+      ? { status: plan.close.status, triageReason: plan.close.reason, triagedBy: NEWS_SCAN_ACTOR_ID, triagedAt: new Date(), ...(plan.close.incidentId ? { incidentId: plan.close.incidentId } : {}) }
       : null
     let leadId = c.leadId ? ((await tx.select({ id: leads.id }).from(leads).where(eq(leads.id, c.leadId)))[0]?.id ?? null) : null
     /** The lead is closed by the scan: made closed, or closed now (an editor's triage is left as it is). */
@@ -443,10 +451,9 @@ async function makeLead(c: Candidate, patch: Partial<Candidate>, plan: LeadPlan 
       if (closed) {
         const done = await tx.update(leads).set(closed).where(untriaged).returning({ id: leads.id })
         isClosed = done.length > 0
-        if (isClosed) await audit(tx, NEWS_SCAN_ACTOR_ID, 'lead.out_of_scope', 'lead', leadId, { ...details, auto_closed: true, reason: plan.close })
-      } else if (plan.matchedIncidentId) {
-        await tx.update(leads).set({ matchedIncidentId: plan.matchedIncidentId }).where(untriaged)
+        if (isClosed) await audit(tx, NEWS_SCAN_ACTOR_ID, `lead.${plan.close!.status}`, 'lead', leadId, { ...details, auto_closed: true, reason: plan.close!.why })
       }
+      if (plan.matchedIncidentId) await tx.update(leads).set({ matchedIncidentId: plan.matchedIncidentId }).where(eq(leads.id, leadId))
     } else {
       const published = bestDate(c, a?.article)
       const [lead] = await tx
@@ -464,7 +471,7 @@ async function makeLead(c: Candidate, patch: Partial<Candidate>, plan: LeadPlan 
         .returning({ id: leads.id })
       leadId = lead!.id
       await audit(tx, null, 'lead.create', 'lead', leadId, details)
-      if (closed) await audit(tx, NEWS_SCAN_ACTOR_ID, 'lead.out_of_scope', 'lead', leadId, { ...details, auto_closed: true, reason: plan.close })
+      if (closed) await audit(tx, NEWS_SCAN_ACTOR_ID, `lead.${plan.close!.status}`, 'lead', leadId, { ...details, auto_closed: true, reason: plan.close!.why })
     }
     await tx
       .update(newsCandidates)
@@ -680,7 +687,7 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
     }
     if (c.leadId) result.reread += 1
     result.closed += 1
-    return makeLead(c, patch, { close: why })
+    return makeLead(c, patch, { close: { status: 'out_of_scope', reason: autoClosedTriageReason(why, patch.assessment.reason), why } })
   }
 
   /**
@@ -750,6 +757,20 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
         return true
       }
       reasons = [out.reason]
+    }
+    // A headline the scan could not read in full, or a report of a record that has its fill of sources,
+    // adds nothing an editor could use: closed as a duplicate of that record, which names it.
+    const nothingToAdd = (r: string) => r.startsWith('only the feed snippet') || r.startsWith('no article address') || r.includes('sources already')
+    if (target!.scanOwned && gate.reasons.length && gate.reasons.every(nothingToAdd) && m.confidence === 'high' && patch.assessment.relevance === 'new_incident') {
+      if (taken) untake(c)
+      if (c.leadId) result.reread += 1
+      result.closed += 1
+      await makeLead(
+        c,
+        { ...patch, assessment: { ...patch.assessment, match: { ...match, outcome: 'none', why: reasons.join('; ') } }, note: `Reports ${target!.id}, already on the site; not added: ${reasons.join('; ')}.` },
+        { close: { status: 'duplicate', reason: `${AUTO_CLOSED_REASON_PREFIX}Reports ${target!.id}, already on the site; ${reasons.join('; ')}.`, why: 'covered', incidentId: target!.id }, matchedIncidentId: target!.id },
+      )
+      return true
     }
     // An update lead for the editors, naming the record; the scan never changes it.
     if (!taken) {
