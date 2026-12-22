@@ -317,7 +317,7 @@ after each save.
       has already triaged them.
    6. To run a pass by hand: Actions → Scheduled jobs → Run workflow → `news-scan`, or
       `npm run news:scan` locally against the database in `.env`.
-   7. **More coverage, fewer leads** (DECISIONS.md, items 90–92; needs the Anthropic key). Nothing
+   7. **More coverage, fewer leads** (DECISIONS.md, items 92–94; needs the Anthropic key). Nothing
       to set up:
       - When an article lands in the same state and city as a record within a week, Claude is asked
         a second question: does it report that same incident? Only a clear answer counts. If the
@@ -342,7 +342,7 @@ after each save.
       - Claude now fills in every field of a record the article states. If Vercel's logs say `the
         API would not compile the full reading`, the scan carries on with a shorter reading (no
         statements, legal steps, county, end date or counts); tell the developers.
-   8. **Bluesky** (optional, free; DECISIONS.md, item 90). To follow the public posts of
+   8. **Bluesky** (optional, free; DECISIONS.md, item 92). To follow the public posts of
       organizations and public figures, add `NEWS_SCAN_BLUESKY_ACCOUNTS` with their handles,
       comma-separated (for example `cair.com,cairny.bsky.social`), and redeploy. Each pass reads
       their posts of the last 36 hours from Bluesky's public API (no account or key). A post that

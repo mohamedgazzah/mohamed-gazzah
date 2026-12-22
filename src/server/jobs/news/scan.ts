@@ -3,7 +3,7 @@
  *  1. collects new articles from the feeds (src/server/jobs/news/feeds.ts),
  *     skipping any already seen, already a lead, or already a record's source;
  *  2. closes the leads it made earlier whose reading says not relevant, a
- *     roundup or outside the United States (closeAutoClosable; item 92);
+ *     roundup or outside the United States (closeAutoClosable; item 94);
  *  3. reads waiting articles until its time is up, those with their own
  *     address (Bing, GDELT, organization feeds, Bluesky) before Google News
  *     headlines: Claude judges each against the inclusion criteria and
@@ -11,7 +11,7 @@
  *  4. closes, without an editor, the articles judged not relevant (kept with
  *     the reason), adds an article that reports an incident already on the
  *     site to that record, or leaves the editors an update lead naming it
- *     (./coverage.ts; item 90), and turns the rest into leads.
+ *     (./coverage.ts; item 92), and turns the rest into leads.
  * By default nothing here publishes: a lead is a suggestion, records are
  * drafted and reviewed by editors, and publishing takes two people (enforced
  * in the database). The exception is opt-in (NEWS_AUTOPUBLISH=on): a Claude
@@ -340,7 +340,7 @@ const CLOSABLE_READING = sql`(
 )`
 
 /**
- * The cleanup of the inbox (DECISIONS.md, item 92), run by every pass and safe
+ * The cleanup of the inbox (DECISIONS.md, item 94), run by every pass and safe
  * to repeat: each open lead the scan made (untriaged, no record) whose reading
  * says not relevant, a roundup, or an incident outside the United States is
  * closed the way the scan closes them now, as out of scope, triaged by the

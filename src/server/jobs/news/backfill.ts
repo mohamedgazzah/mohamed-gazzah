@@ -1,5 +1,5 @@
 /**
- * A one-time scan of past news (DECISIONS.md, item 90): the last 90 days, so
+ * A one-time scan of past news (DECISIONS.md, item 92): the last 90 days, so
  * incidents reported before the morning scan began are found too. It runs in
  * short chunks, each answering in under about 90 seconds, so a call through
  * Cloudflare (which cuts a proxied request at 100 s) always gets its answer.

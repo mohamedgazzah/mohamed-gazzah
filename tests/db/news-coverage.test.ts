@@ -1,5 +1,5 @@
 /**
- * More coverage for records from news reports (DECISIONS.md, items 90–92),
+ * More coverage for records from news reports (DECISIONS.md, items 92–94),
  * against stand-in news searches, article pages, Bluesky and model: further
  * reports of an incident the scan published are added to it (V2 with two
  * independent outlets), records a person reviewed get an update lead instead,

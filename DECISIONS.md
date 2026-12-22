@@ -592,6 +592,85 @@ and components stand.
       single-source reports shown only on request), the layout is kept and the words follow the
       method. Each case has a comment in the page's source.
 
+## Read and vote in the leads inbox (December 22, 2026)
+
+91. **A lead the scan has read is voted on, not filled in.** The owner's rule, December 22, 2026:
+    "simply put, everything must be filled in, and the reviewers job at most is to read through it
+    and vote on it". Before, such a lead opened on a triage form (decision, record id, state, type,
+    reason) whose decision defaulted to "New incident" whatever Claude had judged.
+    - **What the page shows** (`src/app/admin/(app)/leads/[id]/page.tsx`,
+      `src/server/admin/lead-proposal.ts`): Claude's suggestion and the complete record built from
+      the reading, as the public page will show it; what that page does not show (verification,
+      location precision, map position, county, editor notes); what was filled in automatically,
+      and from where; what was left empty or left out, and why; and, one click away, every field of
+      the scan's reading (item 93) and its comparison with records already here. The record is built
+      by `buildAutoRecord()`, the function the scan publishes its own records with, so both read
+      the same.
+    - **Gaps are filled, not asked for.** An undated incident takes the article's date, and an
+      undated legal step the date of its step in the reading, else the article's date, each said on
+      the page; no severity, the least the
+      incident type involves (homicide 5; mass-casualty attack 4; assault and plot 3; vandalism,
+      arson and desecration 2; the rest 1); no target, Other; a mosque or Islamic center as the
+      target, the "target selection" indicator; no text written for publishing (readings older than
+      item 84), or text naming someone the article names, a title and summary written from the
+      fields, naming no one, each sentence citing the article. The map position and county come
+      from the project's own records of the same city (the commonest position among those placed at
+      the city, and the commonest county); with none, the record is mapped by state. Still not
+      filled automatically: the state when the article gives none and the incident type (no record
+      can be made), and an anti-Muslim element when the target is not a mosque (it cannot be
+      approved); the page says so and suggests Reject.
+    - **Everything the reading holds goes in** (item 93): the end date, the attributes of the person
+      targeted, deaths and injuries, property damage, who did it and how many, the agencies, every
+      dated legal step (one without a date, or dated before the incident, is left out and said),
+      and the statements of officials, of organizations, and of the defense once someone is
+      charged; a private person's statement is left out, as the methodology names a private person
+      only with their consent or a court record. The people the article names as charged are named
+      only once the record's status is charged or later, as the methodology allows, and the page
+      asks the editor to check it. An official finding of bias is the "official finding" indicator;
+      what authorities say otherwise ("not a hate crime", "under review"), which no field of the
+      record holds yet, and a county the article names without its code, go into the editor notes.
+      The article is filed as what it is (a news report, an organization's release, a Bluesky
+      post), with its byline, and, for a wire story another outlet carries, the news agency.
+    - **Three proposals.** A new record. Or the article added, as a further source, to the record it
+      reports on: the one the scan's comparison named (`leads.matched_incident_id`, item 94), with
+      the model's reason and why it was not added by itself, cited on the summary's sentences the
+      model found it reports; else another report of a recorded incident (same city and type
+      within three days, or nearly the same wording in the same state within a week, unless the
+      scan's comparison read that record against the article and judged it another incident; a
+      record that cites the article already is a duplicate and nothing changes), or, for what the
+      scan read as a case update, the best-matching record. It brings the dated legal steps, the
+      hate-crime charge, an official finding of bias, the agencies, the statements and the people
+      charged that the record lacks, and the facts it leaves unstated (nothing it states is
+      changed); and the record is independently reported (V2) once two independent news outlets
+      report it, counted as the scan counts them for its own additions (item 92: one per registered
+      domain, a wire story once), so there is one rule. Or closing it, with the scan's reason: a
+      reading judged not relevant, a roundup, or an incident outside the United States, as the scan
+      closes them (item 94).
+    - **Two votes, Approve and Reject.** While the project has one editor (item 86), Approve saves
+      the record, submits it, records the review with every checklist item confirmed (the page lists
+      them and says the vote confirms them) and publishes it, in one step; it then says "Reviewed
+      and published by one editor." With two or more editors it stops at the review queue. An
+      article added to a live record is published as an update, with a change-log note such as
+      "Added a report from …"; one added to a record not yet public goes into its working copy. A
+      refused step stops there, and the record page says where and why. Reject closes the lead as
+      out of scope with the editor's one-line note, or else the scan's reason. A vote applies only
+      to what was read: the page carries a fingerprint of the proposal, and the vote is refused if
+      it has changed since (a record nearby added or edited, the reading changed).
+    - **Corrections**: "Edit before approving" saves the record as a draft, or adds the article to
+      the record's working copy, and opens it in the editor without submitting anything; "Add the
+      article to US-… instead" and "Make it a new record" correct a wrong match. The triage form
+      remains only for leads with no reading (public submissions, the keyword rule, readings that
+      failed), with plain-language help for each decision and the closest record filled in.
+    - **This is the "approve as is" path item 84 left out**, allowed by the owner while one-editor
+      mode lasts: one person confirms machine-built text, having read it whole. The database rules
+      are unchanged: the editor who votes is the record's author, and the two-person rule applies
+      again by itself once a second editor exists.
+    - **Leads the scan closed by itself** (out of scope, or a duplicate of a record already here that
+      it could add nothing to; triaged by the news scan's account, with a reason starting "Closed
+      automatically by the news scan: ", `isAutoClosedLead()`) are listed only under "Closed
+      automatically", with their reason, and not under "Out of scope", "Duplicate" or "All". A lead
+      whose article the scan added to a record by itself says so on its page.
+
 ## More coverage for each incident (December 22, 2026)
 
 92. **Further reports of an incident are added to it; two independent outlets make it V2; Bluesky;
@@ -719,7 +798,7 @@ and components stand.
       production on December 22 used the same marker, so they are left as they are; leads an editor
       has triaged are never touched. The first pass after this change does the work; later passes
       find nothing.
-    - **For the triage page**: a closed lead is `status = 'out_of_scope'`, `triaged_by =
+    - **What the leads inbox reads** (item 91): a closed lead is `status = 'out_of_scope'`, `triaged_by =
       record.news_scan_actor()` and `triage_reason LIKE 'Closed automatically by the news scan:%'`
       (`AUTO_CLOSED_REASON_PREFIX`, `isAutoClosedLead()` in `src/lib/news-assessment.ts`); a
       report closed as a duplicate of a record (item 92) has `status = 'duplicate'` with

@@ -1,5 +1,5 @@
 /**
- * The one-time scan of past news (DECISIONS.md, item 90; the job itself is
+ * The one-time scan of past news (DECISIONS.md, item 92; the job itself is
  * src/server/jobs/news/backfill.ts): its limits, read from the environment,
  * and the counts it keeps. Pure, so the settings are unit-tested.
  */

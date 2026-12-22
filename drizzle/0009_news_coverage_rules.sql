@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Adding further news reports to a record the news scan published
--- (DECISIONS.md, item 90). One new function, for the news scan's own records
+-- (DECISIONS.md, item 92). One new function, for the news scan's own records
 -- only; nothing changes for records people publish.
 --
 --   record.autopublish_update() republishes such a record after the scan has

@@ -7,7 +7,7 @@
  * `public_summary` are written to be published as they are, naming no one,
  * for the few readings the scan may publish itself (NEWS_AUTOPUBLISH=on);
  * `person_names` lets it check that they really name no one. The rest is
- * every field of a record the article can state (DECISIONS.md, item 91), so a
+ * every field of a record the article can state (DECISIONS.md, item 93), so a
  * reviewer reads and checks rather than types.
  *
  * Structured outputs on Claude 5.5 and earlier models allow at most 16
@@ -200,7 +200,7 @@ export type NewsUsage = {
 }
 
 // ---------------------------------------------------------------------------
-// Closing readings without an editor (DECISIONS.md, item 92)
+// Closing readings without an editor (DECISIONS.md, item 94)
 // ---------------------------------------------------------------------------
 
 /**

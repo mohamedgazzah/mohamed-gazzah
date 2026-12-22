@@ -1,5 +1,5 @@
 /**
- * More coverage for records from news reports (DECISIONS.md, items 90–92), the
+ * More coverage for records from news reports (DECISIONS.md, items 92–94), the
  * parts with no database: counting independent outlets, the gate and the
  * source for an added report, readings closed without an editor, the complete
  * reading and its limits, article pages' details, Bluesky's feeds, and the

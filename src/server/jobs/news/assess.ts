@@ -3,12 +3,12 @@
  * published inclusion criteria, and what does it state? The reply is a
  * structured output (src/lib/news-assessment.ts), so it always parses. A
  * relevant reading goes to the editors as a lead, one judged not relevant is
- * closed without them (DECISIONS.md, item 92). Only with NEWS_AUTOPUBLISH=on,
+ * closed without them (DECISIONS.md, item 94). Only with NEWS_AUTOPUBLISH=on,
  * and only when it passes every check in ./autopublish.ts, is a reading
  * published at once, labelled as not yet reviewed by an editor; the editors
  * still see it. compareWithRecords() asks the second question, for an article
  * read near a record already on the site: is it the same incident
- * (./coverage.ts; DECISIONS.md, item 90)?
+ * (./coverage.ts; DECISIONS.md, item 92)?
  */
 import 'server-only'
 import type Anthropic from '@anthropic-ai/sdk'

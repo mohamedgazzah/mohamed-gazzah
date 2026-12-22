@@ -13,7 +13,7 @@
  * report labelled "From news reports; not yet reviewed by an editor."
  *
  * Later reports of the same incident are added to such a record as sources
- * (./coverage.ts; DECISIONS.md, item 90): attachGate() is what each must meet,
+ * (./coverage.ts; DECISIONS.md, item 92): attachGate() is what each must meet,
  * newSource() the source it becomes, and citeSentences() adds its number to
  * the summary sentences it also reports. With two or more independent news
  * outlets the record becomes V2 (src/lib/news-sources.ts).
@@ -188,7 +188,7 @@ export function sourceTitle(headline: string, outlet: string): string {
 }
 
 /** The legal event that backs a status: the one of the same name, which every status but "unknown" has. */
-function eventFor(status: Exclude<LegalStatus, 'unknown'>): LegalEventType {
+export function eventFor(status: Exclude<LegalStatus, 'unknown'>): LegalEventType {
   const evidence = LEGAL_STATUS_EVIDENCE[status]
   return evidence.includes(status as LegalEventType) ? (status as LegalEventType) : evidence[0]!
 }
