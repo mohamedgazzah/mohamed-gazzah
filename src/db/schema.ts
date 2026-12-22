@@ -18,6 +18,7 @@
  */
 import { sql } from 'drizzle-orm'
 import {
+  type AnyPgColumn,
   bigint,
   bigserial,
   boolean,
@@ -416,6 +417,12 @@ export const incidents = recordSchema.table(
     revisionTxid: bigint('revision_txid', { mode: 'number' }),
     isDemo: boolean('is_demo').notNull().default(false),
     leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
+    /**
+     * The record this one was combined into, because both described the same
+     * incident: set only by record.combine_incidents() (drizzle/0010), on a
+     * record it unpublishes; its address redirects there. Never itself.
+     */
+    combinedInto: text('combined_into').references((): AnyPgColumn => incidents.id),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => users.id),
@@ -441,7 +448,11 @@ export const incidents = recordSchema.table(
     check('incidents_lng', sql`${t.lng} IS NULL OR ${t.lng} BETWEEN -180 AND 180`),
     check('incidents_county_fips', sql`${t.countyFips} IS NULL OR ${t.countyFips} ~ '^[0-9]{5}$'`),
     check('incidents_excluded_reason', sql`${t.workflowStatus} <> 'excluded' OR coalesce(trim(${t.exclusionReason}), '') <> ''`),
+    check('incidents_combined_not_self', sql`${t.combinedInto} IS NULL OR ${t.combinedInto} <> ${t.id}`),
+    // A combined record stays unpublished: it cannot be edited, submitted or published again.
+    check('incidents_combined_unpublished', sql`${t.combinedInto} IS NULL OR ${t.workflowStatus} = 'unpublished'`),
     index('incidents_status_idx').on(t.workflowStatus),
+    index('incidents_combined_into_idx').on(t.combinedInto),
     index('incidents_date_idx').on(t.dateStart),
     index('incidents_geom_idx').using('gist', t.geom),
     index('incidents_title_trgm_idx').using('gin', sql`${t.title} gin_trgm_ops`),
@@ -480,6 +491,30 @@ export const incidentCases = recordSchema.table(
       .references(() => cases.id, { onDelete: 'restrict' }),
   },
   (t) => [primaryKey({ columns: [t.incidentId, t.caseId] })],
+)
+
+/**
+ * Two published records an editor judged to be different incidents ("Not the
+ * same incident" on the combine page), so the pair is not proposed again.
+ * Ordered pair (incident_a < incident_b). Written only through
+ * record.dismiss_duplicate() (drizzle/0010), which checks the role and audits.
+ */
+export const duplicateDismissals = recordSchema.table(
+  'duplicate_dismissals',
+  {
+    incidentA: text('incident_a')
+      .notNull()
+      .references(() => incidents.id),
+    incidentB: text('incident_b')
+      .notNull()
+      .references(() => incidents.id),
+    note: text('note'),
+    dismissedBy: uuid('dismissed_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.incidentA, t.incidentB] }), check('duplicate_dismissals_order', sql`${t.incidentA} < ${t.incidentB}`)],
 )
 
 export const sources = recordSchema.table(
@@ -866,8 +901,22 @@ export const publicIncidents = recordPublicSchema
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
     autoPublished: boolean('auto_published').notNull(),
     singleEditorReview: boolean('single_editor_review').notNull(),
+    combinedIds: text('combined_ids').array().notNull(),
     searchText: text('search_text').notNull(),
     searchDocument: tsvector('search_document').notNull(),
+  })
+  .existing()
+
+/**
+ * Records combined into another because both described the same incident
+ * (record.combine_incidents(), drizzle/0010): the retired id, the live record
+ * it now redirects to, and when it was combined. Nothing else.
+ */
+export const publicCombinedRecords = recordPublicSchema
+  .view('combined_records', {
+    id: text('id').notNull(),
+    combinedInto: text('combined_into').notNull(),
+    combinedAt: timestamp('combined_at', { withTimezone: true, mode: 'string' }).notNull(),
   })
   .existing()
 
@@ -1072,6 +1121,12 @@ export const PUBLIC_FIELD_DOCS: Record<keyof PublicIncident, FieldDoc> = {
     type: 'boolean',
     description:
       'True when one editor alone approved and published this version, while the project had a single editor (one-editor mode): they wrote or edited it, or it came from the news scan and no other person edited it. Such a record says “Reviewed and published by one editor.” False for every other record, including those the news scan published by itself (`auto_published`); with two or more editors, no record is published this way. See /methodology#process.',
+    exported: true,
+  },
+  combinedIds: {
+    type: 'string[]',
+    description:
+      'Ids of records combined into this one because they described the same incident. Their sources are among this record’s sources, and their addresses redirect to this record. Empty for most records. See /methodology#corrections.',
     exported: true,
   },
   searchText: { type: 'text', description: 'Internal: text indexed for search.', exported: false },
