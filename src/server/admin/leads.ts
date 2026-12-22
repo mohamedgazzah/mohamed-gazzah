@@ -13,7 +13,7 @@
  * vote is built from all of them (./lead-group.ts).
  */
 import 'server-only'
-import { and, count, desc, eq, exists, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
+import { and, count, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/admin'
 import { NEWS_SCAN_ACTOR_ID, incidents, leads, newsCandidates, publishedIncidents, sources, submissionFiles, submissionPrivate, submissions } from '@/db/schema'
 import { INCIDENT_TYPES, REVIEW_CHECKLIST, type IncidentType, type LeadSource, type LeadStatus } from '@/db/enums'
@@ -153,8 +153,10 @@ export async function triageLead(
     throw new WorkflowError('Enter the id of the existing record, e.g. US-2026-0412.')
   }
   if (incidentId && decision !== 'new_incident') {
-    const [exists] = await db.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, incidentId))
+    const [exists] = await db.select({ id: incidents.id, combinedInto: incidents.combinedInto }).from(incidents).where(eq(incidents.id, incidentId))
     if (!exists) throw new WorkflowError(`No record ${incidentId}.`)
+    // A record combined into another can no longer change; the one it was combined into cites all it did (DECISIONS.md, item 99).
+    if (exists.combinedInto) throw new WorkflowError(`${incidentId} was combined into ${exists.combinedInto}: enter ${exists.combinedInto}.`)
   }
 
   if (decision === 'new_incident') {
@@ -260,7 +262,8 @@ async function recordMatches(a: StoredAssessment, article: LeadArticle, today: s
     })
     .from(incidents)
     .leftJoin(publishedIncidents, eq(publishedIncidents.id, incidents.id))
-    .where(and(ne(incidents.workflowStatus, 'excluded'), or(...conds)))
+    // A record combined into another is never a match: the record it was combined into cites all it did (DECISIONS.md, item 99).
+    .where(and(ne(incidents.workflowStatus, 'excluded'), isNull(incidents.combinedInto), or(...conds)))
     .orderBy(desc(similarity), desc(incidents.dateStart))
     .limit(10)
   if (!rows.length) return []

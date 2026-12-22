@@ -4,12 +4,14 @@ import { ActionForm } from '@/components/admin/ActionForm'
 import { RecordEditor } from '@/components/admin/RecordEditor'
 import { StatusPill } from '@/components/admin/StatusPill'
 import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
-import { formatTimestamp } from '@/lib/format'
+import { formatDate, formatPlace, formatTimestamp } from '@/lib/format'
 import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { incidentPath } from '@/lib/slug'
+import { stateByFips } from '@/lib/states'
 import { caseOptions } from '@/server/admin/cases'
+import { STAGE_LABEL, combinedAt, combinedFrom, orientPairs, pairWhy } from '@/server/admin/combine'
 import { BLOCKER_MESSAGES, codeMessage } from '@/server/admin/errors'
-import { loadDraft, loadWorkflowContext } from '@/server/admin/incidents'
+import { findDuplicates, loadDraft, loadWorkflowContext, type DuplicateCandidate } from '@/server/admin/incidents'
 import { can } from '@/server/admin/permissions'
 import { requireUser } from '@/server/admin/session'
 import {
@@ -35,16 +37,33 @@ const DONE: Record<string, string> = {
   lead_attached: 'The lead’s article was added to this record’s working copy. Read it, then submit it for review.',
 }
 
-/** Where an approval from the leads inbox stopped (approveLead() in src/server/admin/leads.ts). */
-const STOPPED_AT: Record<string, string> = { submit: 'submitting it for review', approve: 'approving it', publish: 'publishing it' }
+/** After a vote on the combine page (src/app/admin/_actions/combine.ts), naming the other record. */
+const COMBINE_DONE: Record<string, (other: string) => string> = {
+  combined: (other) => `Combined. ${other} now leads to this record, and the combined record is public.`,
+  combine_submitted: (other) =>
+    `The combined record is saved and waiting for a second editor’s review. Once they approve it, approve the combination again to publish it and retire ${other}.`,
+  not_same: (other) => `Noted: ${other} is not the same incident. The pair will not be proposed again.`,
+}
 
-function stoppedMessage(step: unknown, why: unknown): string {
+/** Where an approval from the leads inbox or the combine page stopped (approveLead(), combineRecords()). */
+const STOPPED_AT: Record<string, string> = {
+  save: 'saving the combined record',
+  submit: 'submitting it for review',
+  approve: 'approving it',
+  publish: 'publishing it',
+  retire: 'retiring the other record',
+}
+
+function stoppedMessage(step: unknown, why: unknown, where = 'in the leads inbox'): string {
   const at = (typeof step === 'string' && STOPPED_AT[step]) || 'publishing it'
   const code = typeof why === 'string' ? why : ''
   const reason =
     code === 'approval_blocked' || code === 'publish_blocked' ? 'It does not meet every publishing precondition yet: what is missing is listed under Workflow.' : (codeMessage(code) ?? 'Open the workflow below to continue.')
-  return `Approved in the leads inbox and saved, but it stopped before ${at}. ${reason}`
+  return `Approved ${where}${step === 'save' ? '' : ' and saved'}, but it stopped before ${at}. ${reason}`
 }
+
+const placeLine = (d: Pick<DuplicateCandidate, 'dateStart' | 'city' | 'stateFips'>) =>
+  `${formatDate(d.dateStart)}, ${formatPlace(d.city, stateByFips(d.stateFips)?.code) || stateByFips(d.stateFips)?.name || ''}`
 
 export default async function RecordPage(props: PageProps<'/admin/incidents/[id]'>) {
   const me = await requireUser()
@@ -60,8 +79,28 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
   const liveIsCurrent = ctx.live?.revision === inc.revision
   // One-editor mode: the only editor may review and publish their own work.
   const alone = ctx.soleEditorId === me.id
-  const done = sp.done === 'submitted' && alone ? 'Submitted for review. You are the only editor, so you can review it yourself.' : typeof sp.done === 'string' ? DONE[sp.done] : undefined
-  const stopped = sp.done === 'lead_stopped' ? stoppedMessage(sp.step, sp.why) : undefined
+  const other = typeof sp.other === 'string' && /^(US|DEMO)-\d{4}-\d+$/.test(sp.other) ? sp.other : ''
+  const done =
+    sp.done === 'submitted' && alone
+      ? 'Submitted for review. You are the only editor, so you can review it yourself.'
+      : typeof sp.done === 'string'
+        ? (DONE[sp.done] ?? (other ? COMBINE_DONE[sp.done]?.(other) : undefined))
+        : undefined
+  const stopped =
+    sp.done === 'lead_stopped' ? stoppedMessage(sp.step, sp.why) : sp.done === 'combine_stopped' ? stoppedMessage(sp.step, sp.why, 'on the combine page') : undefined
+  // Combining: a record combined into another is frozen; a live one may have duplicates to combine (senior editors only).
+  const retiredInto = inc.combinedInto
+  const [retiredAt, keptFrom] = await Promise.all([retiredInto ? combinedAt(inc.id) : null, combinedFrom(inc.id)])
+  const mayCombine = can.publish(me.role) && !!ctx.live && !retiredInto
+  const dupes = mayCombine
+    ? (await findDuplicates({ id: inc.id, dateStart: inc.dateStart, stateFips: inc.stateFips, city: inc.city, lat: inc.lat, lng: inc.lng, text: `${inc.title} ${inc.summary}` })).filter(
+        (d) => d.live,
+      )
+    : []
+  const pairs = await orientPairs(
+    inc.id,
+    dupes.map((d) => d.id),
+  )
 
   return (
     <>
@@ -101,6 +140,67 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
           Review recorded: {sp.reviewed === 'approved' ? 'approved' : 'returned with comments'}.
         </p>
       ) : null}
+      {retiredInto ? (
+        <p role="note" className="card mt-3 p-3 text-base">
+          <span className="font-semibold">
+            Combined into <Link href={`/admin/incidents/${retiredInto}`}>{retiredInto}</Link>
+            {retiredAt ? ` on ${formatDate(retiredAt.toISOString().slice(0, 10), 'day', 'long')}` : ''}
+          </span>
+          , because both described the same incident. Its sources are among {retiredInto}’s, its public address leads there, and it can no longer be changed.
+        </p>
+      ) : null}
+      {keptFrom.length ? (
+        <p role="note" className="mt-3 text-base">
+          Combined from{' '}
+          {keptFrom.map((k, i) => (
+            <span key={k.id}>
+              {i ? ', ' : ''}
+              <Link href={`/admin/incidents/${k.id}`}>{k.id}</Link>
+              {k.at ? <span className="text-muted"> ({formatDate(k.at.toISOString().slice(0, 10))})</span> : null}
+            </span>
+          ))}
+          : {keptFrom.length === 1 ? 'it described' : 'they described'} the same incident, and {keptFrom.length === 1 ? 'its address leads' : 'their addresses lead'} here.
+        </p>
+      ) : null}
+
+      {dupes.length ? (
+        <section aria-labelledby="dupes-h" className="card mt-6 space-y-3 p-4 sm:p-5">
+          <h2 id="dupes-h" className="text-xl">
+            Possible duplicates
+          </h2>
+          <p className="hint">
+            Published records that may describe the same incident. Combine shows the two records and the combined one, field by field, for you to approve or to mark
+            as not the same incident.
+          </p>
+          <ul className="space-y-3 text-base">
+            {dupes.map((d) => {
+              const pair = pairs.get(d.id)
+              return (
+                <li key={d.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule pt-3">
+                  <span className="min-w-0">
+                    <Link href={`/admin/incidents/${d.id}`}>{d.id}</Link> — {d.title}
+                    <span className="block text-sm text-muted">
+                      {placeLine(d)} · {pairWhy({
+                        days: d.days,
+                        sameState: d.stateFips === inc.stateFips,
+                        sameCity: d.sameCity,
+                        cityMissing: d.cityMissing ? (d.city ? inc.id : d.id) : null,
+                        textScore: d.textScore,
+                        km: d.km,
+                      })}
+                    </span>
+                  </span>
+                  {pair ? (
+                    <Link href={`/admin/incidents/${pair.keep}/combine/${pair.retire}`} className="btn min-h-9">
+                      {STAGE_LABEL[pair.stage]}
+                    </Link>
+                  ) : null}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ) : null}
 
       <section aria-labelledby="wf-h" className="card mt-6 space-y-4 p-4 sm:p-5">
         <h2 id="wf-h" className="text-xl">
@@ -125,7 +225,7 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
             The public page shows revision {ctx.live.revision}. Changes in revision {inc.revision} are not public until reviewed and published.
           </p>
         ) : null}
-        {ctx.blockers.length ? (
+        {retiredInto ? null : ctx.blockers.length ? (
           <div>
             <p className="font-semibold">Before this can be approved or published:</p>
             <ul className="list-disc ps-5 text-base">
@@ -139,7 +239,8 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
         )}
         {status === 'excluded' ? <p className="text-base">Excluded: {inc.exclusionReason}</p> : null}
 
-        <div className="flex flex-wrap gap-6">
+        {retiredInto ? null : (
+          <div className="flex flex-wrap gap-6">
           {(status === 'draft' || status === 'returned' || status === 'unpublished') && canEdit ? (
             <ActionForm action={submitAction} submitLabel="Submit for review" className="space-y-2">
               <input type="hidden" name="id" value={inc.id} />
@@ -218,11 +319,16 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
               <input type="hidden" name="id" value={inc.id} />
             </ActionForm>
           ) : null}
-        </div>
+          </div>
+        )}
       </section>
 
       <div className="mt-8">
-        {canEdit ? (
+        {retiredInto ? (
+          <p className="card p-4">
+            This record was combined into <Link href={`/admin/incidents/${retiredInto}`}>{retiredInto}</Link> and can no longer be edited. Make any change there.
+          </p>
+        ) : canEdit ? (
           <RecordEditor key={`${inc.id}-${inc.revision}`} initial={loaded.draft} cases={cases} isNew={false} />
         ) : (
           <p className="card p-4">You can view this record but not edit it. Ask an editor to make changes.</p>

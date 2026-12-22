@@ -85,6 +85,20 @@
       "when": 1797974226863,
       "tag": "0011_agency_finding_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797978255741,
+      "tag": "0012_combine_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797978260212,
+      "tag": "0013_combine_records_rules",
+      "breakpoints": true
     }
   ]
 }

@@ -27,7 +27,7 @@ const GROUPS: { label: string; columns: string[] }[] = [
       'statements',
     ],
   },
-  { label: 'Sources', columns: ['source_types', 'source_count', 'sources', 'related_incident_ids'] },
+  { label: 'Sources', columns: ['source_types', 'source_count', 'sources', 'related_incident_ids', 'combined_ids'] },
   { label: 'Publication', columns: ['change_log', 'created_at', 'published_at', 'updated_at'] },
 ]
 

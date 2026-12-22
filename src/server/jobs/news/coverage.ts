@@ -28,7 +28,7 @@
  * one of them joins its lead as another report of the incident (item 98).
  */
 import 'server-only'
-import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { randomUUID } from 'node:crypto'
 import { withActor, type AdminTx } from '@/db/admin'
@@ -83,7 +83,7 @@ export type MatchTarget = {
   events: { date: string; event_type: LegalEventType }[]
 }
 
-/** Each listed record (excluded ones aside), with what the scan may do with it. */
+/** Each listed record (excluded ones, and ones combined into another, aside), with what the scan may do with it. */
 export async function loadMatchTargets(db: NodePgDatabase | AdminTx, ids: readonly string[]): Promise<MatchTarget[]> {
   if (!ids.length) return []
   const rows = await db
@@ -126,7 +126,8 @@ export async function loadMatchTargets(db: NodePgDatabase | AdminTx, ids: readon
     })
     .from(incidents)
     .leftJoin(publishedIncidents, eq(publishedIncidents.id, incidents.id))
-    .where(and(inArray(incidents.id, [...ids]), ne(incidents.workflowStatus, 'excluded')))
+    // Not a record combined into another (DECISIONS.md, item 99): it can no longer change.
+    .where(and(inArray(incidents.id, [...ids]), ne(incidents.workflowStatus, 'excluded'), isNull(incidents.combinedInto)))
     .orderBy(asc(incidents.id))
   return rows.map((r) => {
     const pub = r.live

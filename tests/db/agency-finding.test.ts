@@ -164,7 +164,8 @@ describe('the official finding and the investigating agencies, as published', ()
     })
     const nightly = await exportRows({ ...EMPTY_FILTERS, city: CITY })
     expect(nightly.find((r) => r.id === ids['under review, then a hate crime'])).toMatchObject({ official_finding: 'hate_crime', official_finding_date: '2026-05-04' })
-    expect(rowsToCsv(nightly).split('\r\n')[0]!.split(',').slice(-2)).toEqual(['official_finding', 'official_finding_date'])
+    // The last columns but one: combined_ids came after them (DECISIONS.md, item 99).
+    expect(rowsToCsv(nightly).split('\r\n')[0]!.split(',').slice(-3)).toEqual(['official_finding', 'official_finding_date', 'combined_ids'])
   })
 
   it('are readable by the public role, which cannot call the record schema’s functions', async () => {

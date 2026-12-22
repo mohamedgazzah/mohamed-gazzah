@@ -988,6 +988,80 @@ and components stand.
       full at its publisher about $0.005–0.01 more than its headline. About $0.02 an article, up to
       about $0.03.
 
+## Combining two records of one incident (December 22, 2026)
+
+99. **Two published records of one incident are combined into one, in one vote, by a senior editor,
+    and nothing is lost** (the owner, December 22, 2026: "combine the two coachella records";
+    US-2026-0002, from an advocacy group's roundup, and US-2026-0003, from a local news report, both
+    described the threat against a mosque in the Coachella Valley; "the more sources a single event
+    has the better"). The senior-editor role already included merging records.
+    - **Who.** Only a senior editor or an admin; in one-editor mode, the only editor, who is one
+      (`record.sole_editor()`). The database checks it itself: `record.combine_incidents()`
+      (migration 0013) refuses anyone else, and only it can set `combined_into`, which a trigger
+      guards whatever the app's own role does. A combined record can no longer change (a check: it
+      stays unpublished).
+    - **Found, not searched for.** A published record's admin page lists possible duplicates
+      (`findDuplicates()`: within three days, and the same city, similar text, within 25 km, or in
+      the same state with one giving no city and some similar text, as for the Coachella pair), and
+      the leads inbox lists such pairs of published records in one state at the top, the 20 most
+      recent, saying when there are more (`openDuplicatePairs()`).
+    - **Which is kept.** The one published first, else the lower number; the page offers "Keep the
+      other instead".
+    - **The combined record** is the kept record's next revision, built by fixed rules
+      (`mergeRecords()`, `src/server/admin/combine-proposal.ts`): every source of both, the kept
+      record's keeping their numbers and the other's added after them, so every citation stays
+      valid (archived copies carried over); the earlier date, unless the other's is only a month or
+      year that contains it; the more precise place, taken whole; every incident type, target
+      attribute, bias indicator, agency, tag, court case and related record of both; the higher
+      severity, deaths and injuries; property damage and a hate-crime charge yes over no over
+      unknown; the perpetrator the other gives when one says unknown; names only once the combined
+      legal status is charged or later; the furthest legal status, with every dated legal step of
+      both. A step both give (the same type, dated within three days, by the same agency or one
+      naming none) is listed once, as the report naming the agency gives it, else the earlier one;
+      each agency's official findings stay, so the official bias finding (item 97) is that of the
+      latest, and the "official finding" indicator follows it as in the leads inbox, unless the kept
+      record's editor had set it otherwise. Verification is the higher of the two, or V2 when two
+      independent news outlets now report it (`independentOutlets()`). Statements of both, once;
+      the editor notes of both, then "Combined from US-… on <date>…".
+    - **The text.** Claude (the news scan's model and client) rewrites the title and summary from
+      both records, under the rules for public text: only the records' facts, every sentence citing
+      its sources, a title of at most 110 characters, no one named by name or title, no capitalised
+      word the records do not use, "allegedly" while someone is accused, and a finding said only as
+      the combined record states it. If Claude is not set up, fails, or writes anything that does
+      not pass, the kept record's title and both records' own sentences are used (the other's
+      markers renumbered, four sentences at most), and the page says so.
+    - **The vote** (`/admin/incidents/<kept>/combine/<other>`): both records, the combined record as
+      it will read, and every field side by side, the changes marked. **Approve** saves the combined
+      revision, submits, approves (in one-editor mode the vote is the review, with the checklist) and
+      publishes it with the note "Combined with US-…, which described the same incident.", then
+      retires the other. With a second editor, Approve sends the combined revision to the review
+      queue, and once they approve it, Approve again publishes it and retires the other (or only
+      retires the other, if someone published it meanwhile). Approve applies only to what
+      the page showed. **Not the same incident** (an optional note) records the pair, which is not
+      proposed again.
+    - **The database's rule for retiring** (`record.combine_incidents()`): both records published,
+      different, and both real or both demonstration; the kept record's live version must already
+      cite every source of the other's live version (addresses compared without scheme, "www.",
+      fragment or trailing slash), so no record is retired while a source of it would be lost. It
+      then unpublishes the other as `record.unpublish_incident()` does, points it at the kept record,
+      and records the publication ("Combined into US-…, which describes the same incident.") and an
+      `incident.combined` audit entry. Every step is in the audit log: `incident.combine_approved`,
+      the save, submission, review and publication, `incident.combined`, and
+      `incident.duplicate_dismissed`.
+    - **Safe to repeat.** A combination that stopped halfway carries on from where it stopped: a
+      saved combined revision is submitted, approved and published; a published one only retires
+      the other; a finished pair does nothing.
+    - **Public.** The retired record's address, with or without its slug, and its citation files
+      redirect permanently (308) to the kept record, whose page says "US-… was combined into this
+      record on <date>, because both described the same incident." and lists it under "Combined
+      from"; its change log shows the update. Every export carries `combined_ids`, the public view's
+      new last column, and the public role reads only `record_public.combined_records` (the retired
+      id, the kept id and the date). The methodology's corrections section says how records are
+      combined. A retired record is never matched to a lead or a news report: the kept one is.
+    - **Not undone from the app.** Undoing a combination is a change by the schema owner (clear
+      `combined_into`; the record can then be edited and published again, and the kept record's
+      added sources removed by an editor).
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.

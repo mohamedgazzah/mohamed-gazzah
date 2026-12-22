@@ -9,9 +9,9 @@ import { explorePath, parseFilters, parseViewState } from '@/lib/filters'
 import { isoTimestamp, todayIso } from '@/lib/format'
 import { queryInWords } from '@/lib/provenance'
 import { absoluteUrl } from '@/lib/site'
-import { parseRecordParam } from '@/lib/slug'
+import { incidentPath, parseRecordParam } from '@/lib/slug'
 import { fileResponse, MIME } from '@/server/shared/download'
-import { getIncident } from './incidents'
+import { getCombination, getIncident } from './incidents'
 import { listReleases } from './releases'
 
 export type CitationFormat = 'bib' | 'ris'
@@ -44,7 +44,12 @@ export async function datasetCitationFile(format: CitationFormat): Promise<Respo
 export async function recordCitation(param: string, format: CitationFormat): Promise<Response> {
   const parsed = parseRecordParam(param)
   const inc = parsed ? await getIncident(parsed.id) : null
-  if (!inc) return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+  if (!inc) {
+    // A record combined into another: its citation is the kept record's.
+    const kept = parsed ? await getCombination(parsed.id) : null
+    if (kept) return new Response(null, { status: 308, headers: { Location: absoluteUrl(`${incidentPath(kept.id, kept.slug)}/citation.${format}`) } })
+    return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+  }
   const today = todayIso()
   const rec = {
     id: inc.id,

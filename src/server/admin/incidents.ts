@@ -505,9 +505,21 @@ export type DuplicateCandidate = {
   sameCity: boolean
   textScore: number
   km: number | null
+  /** Days between the two dates. */
+  days: number
+  /** The same state, and one of the two gives no city. */
+  cityMissing: boolean
+  /** It has a live version, so the two can be combined if both are published. */
+  live: boolean
 }
 
-/** Possible duplicates: within ±3 days, and the same city or similar text (Section 4). */
+/**
+ * Possible duplicates (Section 4): within ±3 days, and the same city, similar
+ * text, or within 25 km; in the same state with one of the two giving no city,
+ * less similar text is enough (a report that names the city and one that does
+ * not). Records combined into another, and records an editor said are not the
+ * same incident as this one, are left out.
+ */
 export async function findDuplicates(p: {
   id: string | null
   dateStart: string
@@ -519,6 +531,7 @@ export async function findDuplicates(p: {
 }): Promise<DuplicateCandidate[]> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(p.dateStart)) return []
   const text = p.text.slice(0, 2000)
+  const city = p.city?.trim() ?? ''
   const res = await adminDb().execute<{
     id: string
     title: string
@@ -530,19 +543,31 @@ export async function findDuplicates(p: {
     same_city: boolean
     text_score: number
     km: number | null
+    days: number
+    city_missing: boolean
+    live: boolean
   }>(sql`
     SELECT i.id, i.title, i.summary, i.date_start, i.city, i.state_fips, i.workflow_status,
-      (i.city IS NOT NULL AND lower(i.city) = lower(${p.city ?? ''}) AND i.state_fips = ${p.stateFips}) AS same_city,
+      (i.city IS NOT NULL AND lower(i.city) = lower(${city}) AND i.state_fips = ${p.stateFips}) AS same_city,
       similarity(i.title || ' ' || i.summary, ${text}) AS text_score,
       CASE WHEN ${p.lat}::float8 IS NOT NULL AND ${p.lng}::float8 IS NOT NULL AND i.geom IS NOT NULL
         THEN round((ST_DistanceSphere(i.geom, ST_SetSRID(ST_MakePoint(${p.lng}::float8, ${p.lat}::float8), 4326)) / 1000)::numeric, 1)::float8
-      END AS km
+      END AS km,
+      abs(i.date_start - ${p.dateStart}::date) AS days,
+      (i.state_fips = ${p.stateFips} AND (i.city IS NULL OR ${city} = '')) AS city_missing,
+      EXISTS (SELECT 1 FROM record.published_incidents pi WHERE pi.id = i.id) AS live
     FROM record.incidents i
     WHERE i.id <> ${p.id ?? ''}
+      AND i.combined_into IS NULL
       AND abs(i.date_start - ${p.dateStart}::date) <= 3
+      AND NOT EXISTS (
+        SELECT 1 FROM record.duplicate_dismissals d
+        WHERE d.incident_a = least(i.id, ${p.id ?? ''}) AND d.incident_b = greatest(i.id, ${p.id ?? ''})
+      )
       AND (
-        (i.city IS NOT NULL AND lower(i.city) = lower(${p.city ?? ''}) AND i.state_fips = ${p.stateFips})
+        (i.city IS NOT NULL AND lower(i.city) = lower(${city}) AND i.state_fips = ${p.stateFips})
         OR similarity(i.title || ' ' || i.summary, ${text}) > 0.2
+        OR (i.state_fips = ${p.stateFips} AND (i.city IS NULL OR ${city} = '') AND similarity(i.title || ' ' || i.summary, ${text}) > 0.1)
         OR (${p.lat}::float8 IS NOT NULL AND i.geom IS NOT NULL
             AND ST_DWithin(i.geom::geography, ST_SetSRID(ST_MakePoint(${p.lng}::float8, ${p.lat}::float8), 4326)::geography, 25000))
       )
@@ -559,6 +584,9 @@ export async function findDuplicates(p: {
     sameCity: r.same_city,
     textScore: Number(r.text_score),
     km: r.km === null ? null : Number(r.km),
+    days: Number(r.days),
+    cityMissing: r.city_missing,
+    live: r.live,
   }))
 }
 

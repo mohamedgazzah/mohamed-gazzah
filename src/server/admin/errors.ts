@@ -37,6 +37,21 @@ const MESSAGES: Record<string, string> = {
   incident_not_found: 'Record not found.',
   cannot_submit_from_draft: 'This record cannot be submitted from its current status.',
   news_scan_account_is_fixed: 'The news scan’s account cannot be changed or removed.',
+  combine_requires_senior_editor: 'Only senior editors can combine records.',
+  combine_requires_note: 'Give the public note for the record that is combined into the other.',
+  combine_requires_two_records: 'Choose two different records of the same kind to combine.',
+  combine_requires_live_records: 'Both records must be published to be combined.',
+  combine_sources_missing: 'The kept record’s published version must cite every source of the other record first, so that nothing is lost.',
+  combine_via_combine_incidents_only: 'Records are combined only through the combine step.',
+}
+
+/** Codes whose message from the database carries details worth showing after the plain words. */
+const WITH_DETAILS = new Set(['combine_requires_live_records', 'combine_sources_missing'])
+
+/** CHECK constraints an editor can run into, in plain words. */
+const CONSTRAINTS: Record<string, string> = {
+  incidents_combined_unpublished: 'This record was combined into another and can no longer be changed.',
+  incidents_combined_not_self: 'A record cannot be combined into itself.',
 }
 
 export const BLOCKER_MESSAGES: Record<string, string> = {
@@ -81,9 +96,14 @@ export function friendlyDbError(err: unknown): string {
     return [MESSAGES[code], ...list.map((b) => BLOCKER_MESSAGES[b] ?? b)].join(' ')
   }
   if (code?.startsWith('cannot_submit_from_')) return MESSAGES.cannot_submit_from_draft!
+  if (code && WITH_DETAILS.has(code)) {
+    const detail = raw.slice(code.length + 1).trim()
+    return detail ? `${MESSAGES[code]} (${detail}.)` : MESSAGES[code]!
+  }
   if (code && MESSAGES[code]) return MESSAGES[code]
   // Constraint violations from CHECK constraints
   const constraint = (err as { cause?: { constraint?: string } })?.cause?.constraint
+  if (constraint && CONSTRAINTS[constraint]) return CONSTRAINTS[constraint]
   if (constraint) return `The record violates the rule “${constraint}”.`
   console.error('[admin] unexpected database error', err)
   return 'Something went wrong saving this change. Nothing was saved.'

@@ -263,6 +263,8 @@ export async function recordsNear(a: Pick<NewsAssessment, 'state_code' | 'incide
     .where(
       and(
         eq(incidents.stateFips, state.fips),
+        // Not a record combined into another (DECISIONS.md, item 99): the one it was combined into is listed instead.
+        isNull(incidents.combinedInto),
         a.city ? sql`(${incidents.city} IS NULL OR lower(${incidents.city}) = lower(${a.city}))` : undefined,
         gte(incidents.dateStart, addDays(day, -7)),
         lt(incidents.dateStart, addDays(day, 8)),

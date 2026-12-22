@@ -127,7 +127,7 @@ export function namesIn(texts: readonly string[], names: readonly string[]): str
 }
 
 /** "Dr. Smith", "Mayor Jones": someone named by title, whether or not the model listed them. */
-const TITLED_NAME =
+export const TITLED_NAME =
   /\b(?:Mr|Mrs|Ms|Mx|Dr|Prof|Rev|Sgt|Det|Lt|Capt|Gov|Sen|Rep)\.?\s+[A-Z][a-z]|\b(?:Mayor|Governor|Senator|Judge|Imam|Sheikh|Officer|Detective|Sheriff|Pastor|Rabbi|Councilman|Councilwoman|Councilmember|Commissioner|Superintendent)\s+[A-Z][a-z]/
 
 /**
