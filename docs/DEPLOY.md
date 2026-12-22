@@ -226,9 +226,14 @@ after each save.
 
 5. **Morning news scan** (`src/server/jobs/news/`). Every morning, about 6 a.m. Eastern,
    Vercel's cron calls `/api/jobs/news-scan`; with step 8.2 done, this workflow runs a second
-   pass at 10:45 UTC for anything left. Each pass reads new articles from Google News
-   searches, GDELT's news index and CAIR's press releases, and sends possible incidents to
-   **Admin → Leads**. Unless you turn on publishing from news reports (step 8.5.4), it never
+   pass at 10:45 UTC for anything left. The first pass collects new articles from eight
+   searches run on both Google News and Bing News, GDELT's news index and CAIR's press
+   releases (all free, with no account or key); each pass reads what is waiting and sends
+   possible incidents to **Admin → Leads**. Bing, GDELT and CAIR link to the article itself,
+   so Claude reads the whole article, and those articles are read first. Google News links are
+   redirects the scan cannot follow, so for those Claude sees only the headline and a snippet:
+   they can become leads but are never published (step 8.5.4), and on a busy morning they wait
+   for a later pass. Unless you turn on publishing from news reports (step 8.5.4), it never
    drafts, edits or publishes a record.
    1. With no setup it uses a keyword rule (a Muslim target and an incident word in the
       headline). To have Claude read each article against the inclusion criteria instead,
@@ -251,7 +256,7 @@ after each save.
       these hold, and otherwise stays a lead exactly as before (a new incident that was not
       published says why in its note in the scan log):
       - the article came from a news search (not an organization feed) and its page was read,
-        not just the feed's snippet;
+        not just the feed's snippet (in practice, an article found through Bing or GDELT);
       - Claude judged it a new incident (never an update to a known case) with high confidence;
       - the reading gives the incident date (2020 or later, not in the future), the state, at
         least one incident type, the target, at least one anti-Muslim element and the severity,
@@ -274,7 +279,12 @@ after each save.
       publications; records already published keep their label until reviewed.
    5. After the first morning, open **Admin → Leads → Morning news scan**: what it found, the
       leads it made, and what it skipped, with the model's reason. If nothing was found and the
-      job answered 502 (Vercel → Logs, or the workflow run), no source could be reached.
+      job answered 502 (Vercel → Logs, or the workflow run), no source could be reached. A
+      source that failed is listed in the job's answer under `feedErrors` and in Vercel's logs
+      (`[news-scan] sources failed`), for example `gdelt` with `HTTP 429 (4 tries)` or a timeout
+      (GDELT gets 30 s a request and is asked again for up to 90 s), or a `bing-…` search with
+      `Not an RSS or Atom feed` or `No article address in Bing’s links` if Bing stops serving its
+      feed to the server or changes its links. The other sources carry on either way.
    6. To run a pass by hand: Actions → Scheduled jobs → Run workflow → `news-scan`, or
       `npm run news:scan` locally against the database in `.env`.
 

@@ -2,8 +2,9 @@
  * The morning news scan. Each pass:
  *  1. collects new articles from the feeds (src/server/jobs/news/feeds.ts),
  *     skipping any already seen, already a lead, or already a record's source;
- *  2. reads waiting articles until its time is up: Claude judges each against
- *     the inclusion criteria and extracts what it states;
+ *  2. reads waiting articles until its time is up, those with their own
+ *     address (Bing, GDELT, organization feeds) before Google News headlines:
+ *     Claude judges each against the inclusion criteria and extracts what it states;
  *  3. turns relevant or unclear ones into leads in the editors' inbox, and
  *     keeps the rest, with the reason, for editors to check.
  * By default nothing here publishes: a lead is a suggestion, records are
@@ -35,7 +36,7 @@ import { revalidateRecord } from '@/server/shared/revalidate'
 import { DEFAULT_SCAN_MODEL, assessArticle, type ScanClient } from './assess'
 import { autopublishGate, buildAutoRecord } from './autopublish'
 import { fetchFeeds, readArticleText } from './feeds'
-import { headlineKey, normalizeUrl } from './parse'
+import { GOOGLE_NEWS_PREFIX, headlineKey, normalizeUrl } from './parse'
 
 /** Tries per article before it is marked failed. */
 export const MAX_ATTEMPTS = 3
@@ -147,6 +148,10 @@ async function recentHeadlines(): Promise<Set<string>> {
 /**
  * Take up to n waiting articles; parallel passes never take the same one.
  * `exclude` holds the ones this pass already tried, so a failure waits for the next pass.
+ * Articles with their own address (Bing, GDELT, organization feeds) come before
+ * Google News links, whose pages cannot be read: only an article read in full can
+ * be published, so a pass's time and the daily lead limit go to those first.
+ * Oldest first within each.
  */
 async function claim(n: number, exclude: string[]): Promise<Candidate[]> {
   const db = adminDb()
@@ -161,7 +166,7 @@ async function claim(n: number, exclude: string[]): Promise<Candidate[]> {
     .select({ id: newsCandidates.id })
     .from(newsCandidates)
     .where(and(open, lt(newsCandidates.attempts, MAX_ATTEMPTS), exclude.length ? notInArray(newsCandidates.id, exclude) : undefined))
-    .orderBy(asc(newsCandidates.createdAt), asc(newsCandidates.id))
+    .orderBy(sql`starts_with(${newsCandidates.url}, ${GOOGLE_NEWS_PREFIX})`, asc(newsCandidates.createdAt), asc(newsCandidates.id))
     .limit(n)
     .for('update', { skipLocked: true })
   return db
@@ -332,9 +337,11 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
   }
 
   if (opts.collect !== false) {
-    const { items, errors, tried } = await fetchFeeds(fetchImpl)
+    const { items, errors, tried } = await fetchFeeds(fetchImpl, process.env, { now: now() })
     result.collected = items.length
     result.feedErrors = errors
+    // Also in the platform's logs, where the scheduled pass's answer is not kept.
+    if (errors.length) console.warn('[news-scan] sources failed:', JSON.stringify(errors))
     result.allFeedsFailed = tried > 0 && errors.length === tried
     const [known, seen] = await Promise.all([knownUrls(), recentHeadlines()])
     const fresh = items.filter((i) => !known.has(i.url) && !seen.has(headlineKey(i.headline, i.outlet)))

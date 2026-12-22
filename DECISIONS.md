@@ -254,14 +254,15 @@ state, a table beside every chart, and downloads.
 ## Morning news scan (October 27, 2026)
 
 57. **What it does** (`src/server/jobs/news/`): each morning it reads new articles from Google
-    News searches, GDELT's news index (direct article links) and CAIR's press releases (extra
-    feeds by setting), skipping any already seen, already a lead or already a record's source,
-    and the same story under another address. Claude reads each article (its text, or the
-    headline when the page cannot be read) against the inclusion criteria — the published
-    text, word for word, from `src/lib/inclusion.ts` — and returns a structured reading:
-    relevance, confidence, reason, and the date, place, types, target, legal status and a
-    neutral summary as stated. Relevant or unclear articles become leads; clearly irrelevant
-    ones are kept with the reason in the scan log, for editors to check its judgment.
+    News searches (and the same searches on Bing News, item 86), GDELT's news index (direct
+    article links) and CAIR's press releases (extra feeds by setting), skipping any already
+    seen, already a lead or already a record's source, and the same story under another
+    address. Claude reads each article (its text, or the headline when the page cannot be
+    read) against the inclusion criteria — the published text, word for word, from
+    `src/lib/inclusion.ts` — and returns a structured reading: relevance, confidence, reason,
+    and the date, place, types, target, legal status and a neutral summary as stated.
+    Relevant or unclear articles become leads; clearly irrelevant ones are kept with the
+    reason in the scan log, for editors to check its judgment.
 58. **It never publishes** (except as item 84 allows, when turned on). It only adds leads (source "news monitor" or "organization feed");
     an editor triages each, a draft is written and reviewed, and publishing takes two people,
     as the database enforces. The reading pre-fills triage (state, type, date, city) and is
@@ -435,6 +436,34 @@ and components stand.
     was made before any record was published, so no cited address changed meaning
     (`DEFAULT_EXPLORE_LEVELS` in `src/db/enums.ts`).
 
+## News sources (December 22, 2026)
+
+86. **Bing News added as a second search that gives the article's own address, and articles
+    read in full go first.** Two production passes found 71 articles, all through Google News,
+    and could publish none: a Google News link is a redirect through Google that the scan cannot
+    follow, so Claude saw only headlines, and nothing is published from a headline (item 84).
+    GDELT, then the only search giving the article's address, failed both times from Vercel
+    (HTTP 429, then a timeout).
+    - **Bing News RSS** (`bing.com/news/search?q=…&format=rss&setlang=en-US&cc=US`) runs the same
+      eight searches as Google News: free, no account, the scan's usual user agent. Each item
+      links to Bing's click-through page, whose `url` parameter holds the article's address; the
+      scan decodes it from the link and never asks Bing for an article, leaves out an item whose
+      address is not a public web address or leads back to Bing, and leaves out items older than
+      36 hours (GDELT's window), since the search address carries no date. Bing items are treated
+      like GDELT's everywhere: "news monitor" leads, kept over a Google News redirect for the same
+      story, read at the publisher, and eligible for publishing under item 84.
+    - **Read order**: waiting articles with their own address (Bing, GDELT, organization feeds)
+      are read before Google News links, oldest first within each, so a busy morning's time and
+      daily lead limit go first to the articles that could be published. Google News headlines
+      still become leads, later.
+    - **GDELT** may take 30 s a request (other sources 12 s) and is asked again after a timeout as
+      well as after a 429, after 6, 12 and 20 s, but only while a whole further try would end
+      within 90 s, so the feed stage leaves at least three minutes of a 270-second pass for reading.
+    - A reply that is not a feed, or Bing items whose links hold no article address, count as that
+      source failing (in the job's `feedErrors` and in Vercel's logs), so a change on Bing's side
+      shows on the first morning it happens. As with the other sources (item 61), Bing and GDELT
+      could not be reached from the build environment; their formats are tested with samples.
+
 ## Open questions (**Ask**)
 
 - Organizational home, media lawyer, and the contents of About (team, board, funding).
@@ -445,3 +474,8 @@ and components stand.
   counts and the default views, until an editor reviews them (item 84, the current rule), or count
   as V2 at once. Making them V2 needs a migration (the database allows only V1) and would put
   records no editor has read into the counts the site calls verified.
+- Bing's terms for its news RSS (item 86): its feeds have carried a copyright notice allowing the
+  results only to be shown in an RSS reader for personal, non-commercial use (not checked from
+  the build environment, which cannot reach Bing). The scan uses them only to find articles, which
+  it reads and cites at the publisher; Bing's pages and snippets are never published. Whether that
+  is within the notice, and the same question for Google News's feeds, is for the media lawyer.

@@ -29,6 +29,8 @@ let t: Awaited<ReturnType<typeof team>>
 let run = ''
 /** The articles the stand-in news index lists this test, and the model's reading of each. */
 let world: { key: string; title: string; reading: NewsAssessment }[] = []
+/** Which search lists them: GDELT (the default) or Bing News. */
+let via: 'gdelt' | 'bing' = 'gdelt'
 
 /** A reading that passes every check, for a mosque in a town of its own (Vermont), so no other test's records look like duplicates. */
 const publishable = (town: string, date: string, over: Partial<NewsAssessment> = {}): NewsAssessment => ({
@@ -62,11 +64,24 @@ const page = `<html><body><article>${[
   .map((p) => `<p>${p}</p>`)
   .join('')}</article></body></html>`
 
+/** Bing News RSS, dated now: each link is Bing's click-through page, with the article's address in its `url` parameter. */
+const bingRss = (items: typeof world) =>
+  `<rss version="2.0" xmlns:News="https://www.bing.com:443/news/search?format=rss"><channel>${items
+    .map(
+      (w) =>
+        `<item><title>${w.title}</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;aid=&amp;tid=T1&amp;url=${encodeURIComponent(article(w.key))}&amp;c=1&amp;mkt=en-us</link>` +
+        `<pubDate>${new Date().toUTCString()}</pubDate><News:Source>Auto News</News:Source></item>`,
+    )
+    .join('')}</channel></rss>`
+
 const fakeFetch = (async (input: string | URL | Request) => {
   const url = String(input instanceof Request ? input.url : input)
   const host = new URL(url).hostname
   if (host === 'api.gdeltproject.org')
-    return Response.json({ articles: world.map((w) => ({ url: article(w.key), title: w.title, domain: 'autonews.example', seendate: '20261026T140000Z' })) })
+    return Response.json({
+      articles: (via === 'gdelt' ? world : []).map((w) => ({ url: article(w.key), title: w.title, domain: 'autonews.example', seendate: '20261026T140000Z' })),
+    })
+  if (host === 'www.bing.com') return new Response(bingRss(via === 'bing' ? world : []))
   if (host === 'news.google.com' || host === 'www.cair.com') return new Response('<rss version="2.0"><channel></channel></rss>')
   if (url.includes(run)) return new Response(page)
   return new Response('not found', { status: 404 })
@@ -130,6 +145,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   world = []
+  via = 'gdelt'
   // Each test reads only its own articles.
   await adminDb().update(newsCandidates).set({ status: 'skipped' }).where(inArray(newsCandidates.status, ['pending', 'working']))
 })
@@ -174,6 +190,20 @@ describe('publishing from news reports', () => {
     const [src] = await adminDb().select().from(sources).where(eq(sources.incidentId, id))
     expect(sourceIds).toEqual([src!.id])
     expect(src).toMatchObject({ archiveStatus: 'pending', createdBy: NEWS_SCAN_ACTOR_ID })
+  })
+
+  it('publishes an article found through Bing News, read and cited at its publisher', async () => {
+    run = `auto${randomUUID().slice(0, 8)}`
+    via = 'bing'
+    world = [{ key: 'story', title: `Mosque spray-painted with slur ${run}`, reading: publishable(town(), '2026-01-20') }]
+    const res = await scan()
+    expect(res).toMatchObject({ published: 1, leads: 1 })
+    const [c] = await candidates()
+    expect(c).toMatchObject({ url: article('story'), leadSource: 'news_monitor', outlet: 'Auto News', note: `Published automatically as ${res.publishedRecords[0]!.id}.` })
+    expect(c!.feed).toMatch(/^bing-\d+$/)
+    const pub = (await getIncident(res.publishedRecords[0]!.id))!
+    expect(pub.autoPublished).toBe(true)
+    expect(pub.sources).toEqual([expect.objectContaining({ n: 1, url: article('story'), outlet: 'Auto News', title: `Mosque spray-painted with slur ${run}` })])
   })
 
   it('keeps every other reading a lead, exactly as before, and says why a new incident was not published', async () => {
