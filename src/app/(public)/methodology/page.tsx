@@ -166,8 +166,8 @@ export default function MethodologyPage() {
           <Section id="verification" title="Verification">
             {/* Drawn as "The site counts the first two levels unless you choose otherwise." Lists include all three since Dec 22, 2026. */}
             <p className="t-body">
-              How strong the sourcing is. The home page’s counts use the first two levels; lists, maps, charts and downloads include all three, each labelled,
-              unless you choose otherwise.
+              How strong the sourcing is. The home page, lists, maps, charts and downloads include all three levels, each labelled, unless you choose
+              otherwise; the home page also says how many of its records are verified (V2 or V3).
             </p>
             <dl className="defs">
               <div id="verification-v3">

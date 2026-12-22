@@ -176,14 +176,26 @@ test.describe('Explore URLs', () => {
 })
 
 test.describe('home', () => {
-  test('the year’s count matches the verified records “See the trends” opens', async ({ page }) => {
+  test('the year’s count matches the records “See the trends” opens, and says how many are verified', async ({ page }) => {
     await page.goto('/')
     const sentence = await page.locator('.stat-sentence').innerText()
     const n = Number(/^([\d,]+) incidents? recorded/.exec(sentence)![1]!.replace(/,/g, ''))
     expect(n).toBeGreaterThan(0)
+    const note = await page.locator('.stat-box p.t-small').innerText()
+    expect(note).toMatch(
+      /^(All independently verified\.|Independently verified\.|All single-source reports so far, labelled on each record\.|A single-source report, labelled on its record\.|[\d,]+ independently verified; [\d,]+ single-source, labelled on each record\.)$/,
+    )
     await page.getByRole('link', { name: 'See the trends' }).click()
-    await expect(page).toHaveURL(/\/incidents\?from=\d{4}-01-01&to=\d{4}-\d{2}-\d{2}&v=2,3&view=trends$/)
-    await expect(page.locator('#results-heading')).toHaveText(`${n} verified record${n === 1 ? '' : 's'}`)
+    await expect(page).toHaveURL(/\/incidents\?from=\d{4}-01-01&to=\d{4}-\d{2}-\d{2}&view=trends$/)
+    await expect(page.locator('#results-heading')).toHaveText(`${n} record${n === 1 ? '' : 's'}`)
+    // The note's split adds up to the count, and its verified part matches Explore's V2 and V3 filter.
+    const split = /^([\d,]+) independently verified; ([\d,]+) single-source/.exec(note)
+    if (split) {
+      const v = Number(split[1]!.replace(/,/g, ''))
+      expect(v + Number(split[2]!.replace(/,/g, ''))).toBe(n)
+      await page.goto(`${page.url().replace(/&view=trends$/, '')}&v=2,3&view=trends`)
+      await expect(page.locator('#results-heading')).toHaveText(`${v} verified record${v === 1 ? '' : 's'}`)
+    }
   })
 
   test('the latest records open their pages', async ({ page }) => {

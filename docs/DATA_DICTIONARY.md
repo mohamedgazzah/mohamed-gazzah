@@ -31,7 +31,7 @@ Generated from `src/db/schema.ts` by `npm run dictionary`. Do not edit by hand.
 | `perpetrator_count` | integer (nullable) |  | Number of perpetrators, when a source states it. |
 | `perpetrator_names` | string[] |  | Names of people charged and named by authorities or in public court records. Empty otherwise. Anyone not convicted is alleged. |
 | `bias_indicators` | enum[] | `slur`, `stated_motive`, `symbol`, `target_selection`, `official_finding`, `hate_crime_charge` | Anti-Muslim elements stated by a source. The project never infers motive. |
-| `verification_level` | enum | `V1`, `V2`, `V3` | V3 confirmed by authorities, V2 independently reported, V1 single-source report. Lists, maps and charts include all three by default; the home page headline counts use V2 and V3. |
+| `verification_level` | enum | `V1`, `V2`, `V3` | V3 confirmed by authorities, V2 independently reported, V1 single-source report. Every count on the site includes all three by default, each labelled; the home page also says how many are V2 or V3. |
 | `legal_status` | enum | `reported`, `under_investigation`, `suspect_identified`, `arrested`, `charged`, `in_court`, `convicted`, `acquitted`, `dismissed`, `plea_deal`, `deferred`, `sentenced`, `no_arrest`, `suspect_deceased`, `not_prosecuted`, `unknown` | Current stage in the legal status lifecycle. |
 | `hate_crime_charged` | enum | `yes`, `no`, `unknown` | Whether a hate-crime or bias-enhancement charge was filed. |
 | `agencies_involved` | string[] |  | Police, prosecutors and other agencies named in sources. |
