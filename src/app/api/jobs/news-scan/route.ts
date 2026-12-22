@@ -15,8 +15,8 @@ export async function GET(request: Request) {
   if (!authorizedJob(request)) return new Response('Unauthorized', { status: 401 })
   const collect = new URL(request.url).searchParams.get('collect') !== '0'
   const result = await runNewsScan({ collect, deadline: Date.now() + 270_000 })
-  // Sources of records the scan published are archived after the response, as an editor's save does; the scheduled job retries.
-  const sourceIds = result.publishedRecords.flatMap((r) => r.sourceIds)
+  // Sources of records the scan published or added to are archived after the response, as an editor's save does; the scheduled job retries.
+  const sourceIds = [...result.publishedRecords, ...result.updatedRecords].flatMap((r) => r.sourceIds)
   if (sourceIds.length) after(() => archivePending({ ids: sourceIds }).catch((e) => console.error('[archive]', (e as Error).message)))
   // A run that could reach no source, or could not use the model at all (aiError), reports failure, so the scheduler shows it.
   return Response.json({ job: 'news-scan', ...result }, { status: result.ok ? 200 : 502 })

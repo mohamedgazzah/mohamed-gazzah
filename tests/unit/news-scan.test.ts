@@ -19,6 +19,7 @@ import {
   parseGdelt,
 } from '@/server/jobs/news/parse'
 import { keywordMatch } from '@/server/jobs/news/scan'
+import { NOT_STATED } from '../fixtures/news'
 
 const GOOGLE_RSS = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>"anti-Muslim" - Google News</title>
 <item><title>Mosque in Testville vandalized with anti-Muslim graffiti - Testville Daily</title>
@@ -499,6 +500,7 @@ describe('the model prompt', () => {
 })
 
 const ASSESSMENT = NewsAssessmentSchema.parse({
+  ...NOT_STATED,
   relevance: 'new_incident',
   confidence: 'high',
   reason: 'A mosque was vandalized with a slur (criteria 1–3).',

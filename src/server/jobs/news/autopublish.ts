@@ -11,6 +11,12 @@
  * record.autopublish_incident(), which the database allows only for a record
  * that account drafted and no person has edited, as a single-source (V1)
  * report labelled "From news reports; not yet reviewed by an editor."
+ *
+ * Later reports of the same incident are added to such a record as sources
+ * (./coverage.ts; DECISIONS.md, item 90): attachGate() is what each must meet,
+ * newSource() the source it becomes, and citeSentences() adds its number to
+ * the summary sentences it also reports. With two or more independent news
+ * outlets the record becomes V2 (src/lib/news-sources.ts).
  */
 import { randomUUID } from 'node:crypto'
 import {
@@ -29,7 +35,8 @@ import { AUTO_PUBLISHED_VERIFICATION_LEVEL } from '@/lib/auto-publish'
 import { todayIso } from '@/lib/format'
 import type { StoredAssessment } from '@/lib/news-assessment'
 import { stateByCode } from '@/lib/states'
-import { incidentDraftInput, type IncidentDraftInput } from '@/lib/validation'
+import { lintSummary, splitSentences } from '@/lib/summary'
+import { incidentDraftInput, sourceInput, type IncidentDraftInput } from '@/lib/validation'
 
 export type GateInput = {
   assessment: StoredAssessment
@@ -168,11 +175,14 @@ function hostOf(url: string): string {
   return new URL(url).hostname.replace(/^www\./, '')
 }
 
-/** A Google News title ends with " - Outlet"; the source's title is the article's own. */
-function sourceTitle(headline: string, outlet: string): string {
+/** A Google News title ends with " - Outlet", and many pages' with " | Outlet"; the source's title is the article's own. */
+export function sourceTitle(headline: string, outlet: string): string {
   const h = headline.trim()
-  const suffix = ` - ${outlet}`
-  return h.length > suffix.length && h.toLowerCase().endsWith(suffix.toLowerCase()) ? h.slice(0, -suffix.length).trim() : h
+  for (const sep of [' - ', ' | ', ' – ', ' — ']) {
+    const suffix = `${sep}${outlet}`
+    if (h.length > suffix.length && h.toLowerCase().endsWith(suffix.toLowerCase())) return h.slice(0, -suffix.length).trim()
+  }
+  return h
 }
 
 /** The legal event that backs a status: the one of the same name, which every status but "unknown" has. */
@@ -185,7 +195,8 @@ export type AutoRecordInput = {
   /** A reading that passed autopublishGate(). */
   assessment: StoredAssessment
   model: string
-  article: { url: string; headline: string; outlet: string | null; publishedAt: Date | null }
+  /** `outlet` and `publishedAt` as the page gives them where it does; `wire` the news agency of a wire story another outlet carries. */
+  article: { url: string; headline: string; outlet: string | null; publishedAt: Date | null; wire?: string | null }
   leadId: string
   today: string
   newId?: () => string
@@ -255,7 +266,8 @@ export function buildAutoRecord(input: AutoRecordInput): IncidentDraftInput {
         publishedDate: article.publishedAt ? todayIso(article.publishedAt) : null,
         accessedDate: input.today,
         sourceType: 'news',
-        claimAttribution: null,
+        // A wire story carried by another outlet counts as the agency's (src/lib/news-sources.ts).
+        claimAttribution: article.wire ?? null,
       },
     ],
     legalEvents: eventType
@@ -263,4 +275,110 @@ export function buildAutoRecord(input: AutoRecordInput): IncidentDraftInput {
       : [],
     statements: [],
   })
+}
+
+// ---------------------------------------------------------------------------
+// Adding a further report to a record the scan published (./coverage.ts)
+// ---------------------------------------------------------------------------
+
+/** Sources a record from news reports may gather this way; past it, further reports wait for an editor. */
+export const MAX_AUTO_SOURCES = 20
+
+export type AttachInput = {
+  /** The reading of the new article. */
+  assessment: StoredAssessment
+  model: string | null
+  article: {
+    url: string
+    /** Its headline, and the outlet and title the source would show. */
+    headline: string
+    outlet: string
+    title: string
+    leadSource: LeadSource
+    /** The page itself was read (or, for a Bluesky post, its whole text). */
+    fullText: boolean
+  }
+  match: { confidence: string; sameRecord: boolean }
+  /** The record's sources so far. */
+  sourceCount: number
+}
+
+/**
+ * Whether an article may be added to a record the scan published, by itself.
+ * Anything else becomes an update lead for the editors, with the record named.
+ */
+export function attachGate(g: AttachInput): GateResult {
+  const a = g.assessment
+  const why: string[] = []
+  if (!g.model) why.push('not read by the model')
+  if (!g.match.sameRecord) why.push('not matched to the record')
+  else if (g.match.confidence !== 'high') why.push(`the match is ${g.match.confidence} confidence`)
+  if (a.relevance !== 'new_incident') why.push(a.relevance === 'case_update' ? 'it reports a new development in the case, for an editor to add' : `relevance is ${a.relevance}`)
+  if (!g.article.fullText) why.push('only the feed snippet could be read, not the article')
+  if (!isWebAddress(g.article.url) || /^https:\/\/news\.google\.com\//.test(g.article.url)) why.push('no article address')
+  // The source's outlet, title and address are published: they must name no one either.
+  if (!a.person_names) why.push('no list of the people the article names')
+  else {
+    if (namesIn([g.article.headline, g.article.title, g.article.outlet], a.person_names).length) why.push('the headline or outlet names a person')
+    if (namesIn([decoded(g.article.url)], a.person_names).length) why.push('the article address names a person')
+  }
+  if (TITLED_NAME.test(`${g.article.title} ${g.article.outlet}`)) why.push('the source names someone by title')
+  if (g.sourceCount >= MAX_AUTO_SOURCES) why.push(`the record has ${MAX_AUTO_SOURCES} sources already`)
+  return { ok: why.length === 0, reasons: why }
+}
+
+/** The source type of an article the scan found: a news report, an organization's release, or a social-media post. */
+export function sourceTypeFor(leadSource: LeadSource, url: string): 'news' | 'advocacy_org' | 'social_media' {
+  if (/^https:\/\/bsky\.app\//.test(url)) return 'social_media'
+  return leadSource === 'news_monitor' ? 'news' : 'advocacy_org'
+}
+
+export type NewSourceInput = {
+  url: string
+  headline: string
+  /** The outlet as the page names it, else the feed's, else the address's host. */
+  outlet: string | null
+  publishedAt: Date | null
+  wire: string | null
+  leadSource: LeadSource
+  today: string
+  id?: string
+}
+
+/** A complete source for an article: outlet, title, address and date, as an editor's draft would hold it. */
+export function newSource(n: NewSourceInput) {
+  const outlet = (n.outlet?.trim() || hostOf(n.url)).slice(0, 200)
+  return sourceInput.parse({
+    id: n.id ?? randomUUID(),
+    url: n.url,
+    outlet,
+    title: (sourceTitle(n.headline, outlet) || n.url).slice(0, 500),
+    author: null,
+    publishedDate: n.publishedAt ? todayIso(n.publishedAt) : null,
+    accessedDate: n.today,
+    sourceType: sourceTypeFor(n.leadSource, n.url),
+    claimAttribution: n.wire ?? null,
+  })
+}
+
+/**
+ * The summary with source [n] cited on the sentences the new article also
+ * reports (1 = the first sentence), after the markers already there. The
+ * words do not change; null if the result would not pass the summary check.
+ */
+export function citeSentences(summary: string, sentences: readonly number[], n: number, sourceCount: number): string | null {
+  const parts = splitSentences(summary)
+  const wanted = new Set(sentences.filter((i) => Number.isInteger(i) && i >= 1 && i <= parts.length))
+  // Each marker goes in right after its sentence, in the summary as written, so nothing else moves.
+  let out = ''
+  let from = 0
+  for (const [i, part] of parts.entries()) {
+    const at = summary.indexOf(part, from)
+    if (at < 0) return null
+    const end = at + part.length
+    out += summary.slice(from, end) + (wanted.has(i + 1) && !part.endsWith(`[${n}]`) ? `[${n}]` : '')
+    from = end
+  }
+  out += summary.slice(from)
+  return lintSummary(out, sourceCount).length ? null : out
 }

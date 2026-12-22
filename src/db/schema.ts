@@ -42,6 +42,7 @@ import {
 } from 'drizzle-orm/pg-core'
 import * as E from './enums'
 import type { NewsUsage, StoredAssessment } from '@/lib/news-assessment'
+import type { BackfillStats } from '@/lib/news-backfill'
 
 export const recordSchema = pgSchema('record')
 export const recordPublicSchema = pgSchema('record_public')
@@ -307,6 +308,12 @@ export const leads = recordSchema.table(
     matchedTerms: text('matched_terms').array().notNull().default(emptyArray),
     submissionId: uuid('submission_id').references(() => submissions.id, { onDelete: 'set null' }),
     incidentId: text('incident_id'),
+    /**
+     * The record the news scan judged this lead's article to report (an update
+     * or a duplicate), so triage can start from it. A suggestion only: the
+     * lead is linked to a record (incident_id) when an editor triages it.
+     */
+    matchedIncidentId: text('matched_incident_id'),
     triageReason: text('triage_reason'),
     triagedBy: uuid('triaged_by').references(() => users.id),
     triagedAt: timestamp('triaged_at', { withTimezone: true }),
@@ -322,6 +329,35 @@ export const leads = recordSchema.table(
 )
 
 export const newsCandidateStatusEnum = recordSchema.enum('news_candidate_status', E.NEWS_CANDIDATE_STATUSES)
+
+/**
+ * A one-time scan of past news (src/server/jobs/news/backfill.ts), run in
+ * short chunks: collection walks back from range_end to range_start one
+ * window at a time (cursor), then its articles are read. Its articles, leads
+ * and publications are counted apart from the morning scan's daily limits.
+ */
+export const newsBackfills = recordSchema.table(
+  'news_backfills',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    rangeStart: timestamp('range_start', { withTimezone: true }).notNull(),
+    rangeEnd: timestamp('range_end', { withTimezone: true }).notNull(),
+    /** The end of the next window to collect. Collection is done when it reaches range_start. */
+    cursor: timestamp('cursor', { withTimezone: true }).notNull(),
+    phase: text('phase').notNull().default('collect'),
+    blueskyDone: boolean('bluesky_done').notNull().default(false),
+    /** NEWS_BACKFILL_MAX_ARTICLES and NEWS_BACKFILL_MAX_PUBLISH when the run started. */
+    maxArticles: integer('max_articles').notNull(),
+    maxPublish: integer('max_publish').notNull(),
+    stats: jsonb('stats').$type<BackfillStats>().notNull().default({}),
+    /** A chunk holds the run until then, so two calls never collect the same window. */
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [check('news_backfills_phase', sql`${t.phase} IN ('collect', 'read', 'done')`), check('news_backfills_range', sql`${t.rangeStart} < ${t.rangeEnd}`)],
+)
 
 /**
  * Articles the morning news scan found (src/server/jobs/news). Private, like
@@ -348,11 +384,17 @@ export const newsCandidates = recordSchema.table(
     /** Why it was skipped without a model, or why reading it failed. */
     note: text('note'),
     leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
+    /** Found by a backfill run rather than the morning scan: read, and counted, by that run only. */
+    backfillId: uuid('backfill_id').references(() => newsBackfills.id, { onDelete: 'set null' }),
     claimedAt: timestamp('claimed_at', { withTimezone: true }),
     assessedAt: timestamp('assessed_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('news_candidates_url_key').on(t.url), index('news_candidates_status_idx').on(t.status, t.createdAt)],
+  (t) => [
+    uniqueIndex('news_candidates_url_key').on(t.url),
+    index('news_candidates_status_idx').on(t.status, t.createdAt),
+    index('news_candidates_backfill_idx').on(t.backfillId, t.status),
+  ],
 )
 
 // ---------------------------------------------------------------------------
@@ -684,8 +726,12 @@ export const publishedIncidents = recordSchema.table(
     check('published_has_sources', sql`${t.sourceCount} >= 1`),
     // Every snapshot carries an editor's approval, except one the news scan published by itself…
     check('published_review_or_auto', sql`(${t.approvedReviewId} IS NULL) = ${t.autoPublished}`),
-    // …which is always a single-source report, outside the verified (V2, V3) counts.
-    check('published_auto_single_source', sql`NOT ${t.autoPublished} OR ${t.verificationLevel} = 'V1'`),
+    // …which is a single-source report (V1), or independently reported (V2) once two or more
+    // independent news outlets are among its sources (record.independent_outlets(), migration 0008).
+    check(
+      'published_auto_news_levels',
+      sql`NOT ${t.autoPublished} OR ${t.verificationLevel} = 'V1' OR (${t.verificationLevel} = 'V2' AND record.independent_outlets(${t.sources}) >= 2)`,
+    ),
     // A record reviewed by one editor still has that editor's approval: it is never one the news scan published.
     check('published_single_editor_reviewed', sql`NOT ${t.singleEditorReview} OR ${t.approvedReviewId} IS NOT NULL`),
     index('published_date_idx').on(t.dateStart, t.id),
@@ -1019,7 +1065,7 @@ export const PUBLIC_FIELD_DOCS: Record<keyof PublicIncident, FieldDoc> = {
   autoPublished: {
     type: 'boolean',
     description:
-      'True when this version was published automatically by the news scan from one news report, before any editor reviewed it. Such a record is labelled “From news reports; not yet reviewed by an editor.”, is always V1, cites only that report and names no one. False for every record published after review by an editor (see `single_editor_review`), including a former auto-published record once its reviewed version is published. See /methodology#news-records.',
+      'True when this version was published automatically by the news scan from news reports, before any editor reviewed it. Such a record is labelled “From news reports; not yet reviewed by an editor.” and names no one. It is published from one news report as a single-source report (V1); the scan adds further reports of the same incident as sources, and with two or more independent news outlets among them the record becomes V2 (independently reported), still labelled. False for every record published after review by an editor (see `single_editor_review`), including a former auto-published record once its reviewed version is published. See /methodology#news-records.',
     exported: true,
   },
   singleEditorReview: {
