@@ -58,16 +58,26 @@ function HowItIsKept() {
   )
 }
 
+/** How many of the year's records are verified (V2 or V3); the rest are single-source reports. */
+function verificationNote(total: number, verified: number): string {
+  if (total === 0) return 'Single-source reports are labelled on each record.'
+  if (verified === total) return total === 1 ? 'Independently verified.' : 'All independently verified.'
+  if (verified === 0) return total === 1 ? 'A single-source report, labelled on its record.' : 'All single-source reports so far, labelled on each record.'
+  return `${formatNumber(verified)} independently verified; ${formatNumber(total - verified)} single-source, labelled on each record.`
+}
+
 export default async function HomePage() {
   const asOf = todayIso()
   const year = Number(asOf.slice(0, 4))
-  // The sentence counts verified records only (V2 and V3); the map and the list include single-source reports.
-  const verified: Filters = { ...EMPTY_FILTERS, v: [...DEFAULT_VERIFICATION_LEVELS] }
-  const thisYear: Filters = { ...verified, from: `${year}-01-01`, to: asOf }
+  // The sentence counts every published record, like the map and the list, and says how many are
+  // verified (V2 or V3); single-source reports (V1) are labelled on each record (DECISIONS item 85).
+  const thisYear: Filters = { ...EMPTY_FILTERS, from: `${year}-01-01`, to: asOf }
+  const verifiedYear: Filters = { ...thisYear, v: [...DEFAULT_VERIFICATION_LEVELS] }
   const charged: Filters = { ...thisYear, status: [...CHARGED_OR_LATER] }
 
-  const [yearCount, chargedCount, yearStates, latest, byState] = await Promise.all([
+  const [yearCount, verifiedCount, chargedCount, yearStates, latest, byState] = await Promise.all([
     countIncidents(thisYear),
+    countIncidents(verifiedYear),
     countIncidents(charged),
     countsByState(thisYear),
     latestIncidents(EMPTY_FILTERS, 4),
@@ -80,7 +90,7 @@ export default async function HomePage() {
   const c = chargedCount.incidents
   const sentence =
     n === 0
-      ? `No verified incidents recorded yet in ${year}.`
+      ? `No incidents recorded yet in ${year}.`
       : `${formatNumber(n)} ${n === 1 ? 'incident' : 'incidents'} recorded in ${year}, across ${placesInWords(Object.keys(yearStates))}. ${
           c === 0 ? 'None have' : `${formatNumber(c)} ${c === 1 ? 'has' : 'have'}`
         } led to charges.`
@@ -135,7 +145,7 @@ export default async function HomePage() {
                 <Link href={explorePath(thisYear, { view: 'trends' })} className="link">
                   See the trends
                 </Link>
-                <p className="t-small">Verified records only.</p>
+                <p className="t-small">{verificationNote(n, verifiedCount.incidents)}</p>
               </div>
             </div>
           </section>

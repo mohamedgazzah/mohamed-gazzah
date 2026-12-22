@@ -3,7 +3,7 @@ import { EMPTY_FILTERS, serializeFilters, type Filters } from '@/lib/filters'
 
 /**
  * The word a download's file name uses for what it holds: every published
- * record ("all"), every verified one, as the home page counts ("verified"), or a
+ * record ("all"), every verified one, V2 and V3 ("verified"), or a
  * filtered set ("results").
  */
 export function downloadScope(filters: Filters): 'all' | 'verified' | 'results' {
