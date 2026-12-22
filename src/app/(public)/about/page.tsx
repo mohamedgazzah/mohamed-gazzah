@@ -62,33 +62,35 @@ export default function AboutPage() {
           </Section>
 
           <Section id="contact" title="Contact">
-            <dl className="defs">
-              <div>
-                <dt>Editors</dt>
-                <dd>
-                  <Mail address={SITE.emails.editors} />. Questions about the record or the project.
-                </dd>
-              </div>
-              <div>
-                <dt>Corrections</dt>
-                <dd>
-                  <Mail address={SITE.emails.corrections} />. Reply within {SLA.correctionResponseHours} hours, or use the{' '}
-                  <Link href="/report?mode=correction">correction form</Link>.
-                </dd>
-              </div>
-              <div>
-                <dt>Privacy</dt>
-                <dd>
-                  <Mail address={SITE.emails.privacy} />. Removal within {SLA.privacyRemovalHours} hours.
-                </dd>
-              </div>
-              <div>
-                <dt>Legal</dt>
-                <dd>
-                  <Mail address={SITE.emails.legal} />. Subpoenas, takedown requests and other legal notices, handled by counsel.
-                </dd>
-              </div>
-            </dl>
+            <div className="boxed defs-box">
+              <dl className="defs">
+                <div>
+                  <dt>Editors</dt>
+                  <dd>
+                    <Mail address={SITE.emails.editors} />. Questions about the record or the project.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Corrections</dt>
+                  <dd>
+                    <Mail address={SITE.emails.corrections} />. Reply within {SLA.correctionResponseHours} hours, or use the{' '}
+                    <Link href="/report?mode=correction">correction form</Link>.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Privacy</dt>
+                  <dd>
+                    <Mail address={SITE.emails.privacy} />. Removal within {SLA.privacyRemovalHours} hours.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Legal</dt>
+                  <dd>
+                    <Mail address={SITE.emails.legal} />. Subpoenas, takedown requests and other legal notices, handled by counsel.
+                  </dd>
+                </div>
+              </dl>
+            </div>
           </Section>
 
           <Section id="privacy" title="Privacy">

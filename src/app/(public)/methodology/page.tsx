@@ -272,20 +272,22 @@ export default function MethodologyPage() {
           </Section>
 
           <Section id="standards" title="Editorial standards">
-            <ul className="doc-list">
-              <li>No incident is published without at least one public, linkable source. Each claim states who made it.</li>
-              <li>
-                The most authoritative source available is used for each fact, ranked from most to least authoritative:{' '}
-                {SOURCE_AUTHORITY_ORDER.map((t) => SOURCE_TYPE_META[t].label.toLowerCase()).join(', ')}.
-              </li>
-              <li>When sources conflict, the record shows both and says which source says what.</li>
-              <li>Summaries are two to four neutral sentences; each ends with a marker pointing to its source.</li>
-              <li>
-                Every source is archived (Internet Archive) when it is saved, so it survives link rot. Archived copies are for verification; articles are never
-                republished.
-              </li>
-              <li>The data pages carry no calls to action, donation prompts or political endorsements.</li>
-            </ul>
+            <div className="boxed">
+              <ul className="doc-list">
+                <li>No incident is published without at least one public, linkable source. Each claim states who made it.</li>
+                <li>
+                  The most authoritative source available is used for each fact, ranked from most to least authoritative:{' '}
+                  {SOURCE_AUTHORITY_ORDER.map((t) => SOURCE_TYPE_META[t].label.toLowerCase()).join(', ')}.
+                </li>
+                <li>When sources conflict, the record shows both and says which source says what.</li>
+                <li>Summaries are two to four neutral sentences; each ends with a marker pointing to its source.</li>
+                <li>
+                  Every source is archived (Internet Archive) when it is saved, so it survives link rot. Archived copies are for verification; articles are never
+                  republished.
+                </li>
+                <li>The data pages carry no calls to action, donation prompts or political endorsements.</li>
+              </ul>
+            </div>
           </Section>
 
           <Section id="process" title="How a record is made">

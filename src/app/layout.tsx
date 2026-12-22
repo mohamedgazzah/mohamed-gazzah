@@ -16,8 +16,7 @@ export const metadata: Metadata = {
   description: SITE.description,
   openGraph: { siteName: SITE.fullName, type: 'website' },
   robots: indexingEnabled() ? { index: true, follow: true } : { index: false, follow: false },
-  // No favicon until the project has its final name and mark (avoids a 404 request).
-  icons: { icon: 'data:,' },
+  // The tab icons are files in this folder (icon.svg, favicon.ico, apple-icon.png; scripts/build-icon.py).
 }
 
 export const viewport: Viewport = {

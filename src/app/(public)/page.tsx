@@ -38,7 +38,7 @@ function placesInWords(codes: string[]): string {
 function HowItIsKept() {
   return (
     <section aria-labelledby="method" className="wrap home-section">
-      <div className="section-head">
+      <div className="section-head ruled">
         <h2 id="method" className="t-section">
           How the record is kept
         </h2>
@@ -46,9 +46,9 @@ function HowItIsKept() {
           Read the methodology
         </Link>
       </div>
-      <div className="grid-row">
+      <div className="grid-row box-row">
         {PRINCIPLES.map((p) => (
-          <div key={p.title} className="col principle">
+          <div key={p.title} className="col principle boxed">
             <h3 className="t-sub">{p.title}</h3>
             <p className="t-body">{p.text}</p>
           </div>
@@ -129,17 +129,19 @@ export default async function HomePage() {
       {hasRecords ? (
         <>
           <section aria-label={`Verified incidents in ${year}`} className="wrap home-section">
-            <p className="stat-sentence">{sentence}</p>
-            <div className="split-row">
-              <Link href={explorePath(thisYear, { view: 'trends' })} className="link">
-                See the trends
-              </Link>
-              <p className="t-small">Verified records only.</p>
+            <div className="boxed stat-box">
+              <p className="stat-sentence">{sentence}</p>
+              <div className="split-row">
+                <Link href={explorePath(thisYear, { view: 'trends' })} className="link">
+                  See the trends
+                </Link>
+                <p className="t-small">Verified records only.</p>
+              </div>
             </div>
           </section>
 
           <section aria-labelledby="latest" className="wrap home-section home-latest">
-            <div className="section-head">
+            <div className="section-head ruled">
               <h2 id="latest" className="t-section">
                 Latest records
               </h2>
@@ -147,21 +149,25 @@ export default async function HomePage() {
                 See all records
               </Link>
             </div>
-            <RecordList items={latest} />
+            <div className="boxed list-box">
+              <RecordList items={latest} />
+            </div>
           </section>
         </>
       ) : (
         <section aria-labelledby="empty" className="wrap home-section">
-          <div className="grid-row empty-lead">
-            <div className="col empty-title">
-              <h2 id="empty">No records have been published yet.</h2>
-            </div>
-            <div className="col empty-text">
-              {/* Drawn as "Every record is reviewed by a second editor before it appears here." True only with two or more editors and the news scan's publishing off. */}
-              <p>Every record is reviewed by an editor before it appears here, or labelled until it is. An empty record is not evidence that nothing happened.</p>
-              <Link href="/report" className="link">
-                Know of an incident? Report it
-              </Link>
+          <div className="boxed empty-box">
+            <div className="grid-row empty-lead">
+              <div className="col empty-title">
+                <h2 id="empty">No records have been published yet.</h2>
+              </div>
+              <div className="col empty-text">
+                {/* Drawn as "Every record is reviewed by a second editor before it appears here." True only with two or more editors and the news scan's publishing off. */}
+                <p>Every record is reviewed by an editor before it appears here, or labelled until it is. An empty record is not evidence that nothing happened.</p>
+                <Link href="/report" className="link">
+                  Know of an incident? Report it
+                </Link>
+              </div>
             </div>
           </div>
         </section>
