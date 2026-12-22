@@ -511,8 +511,8 @@ export async function publishedByBackfill(backfillId: string, db: Db = adminDb()
   return row?.n ?? 0
 }
 
-/** How many records a pass may publish, and how many count against that already (read again under the publishing lock). */
-type PublishCap = { max: number; counted: (db: Db) => Promise<number> }
+/** How many records a pass may publish, how many count against that already (read again under the publishing lock), and how a reached cap is described. */
+type PublishCap = { max: number; counted: (db: Db) => Promise<number>; reason?: string }
 
 /**
  * A reading that passed the gate, published as a record by the news scan's own
@@ -549,7 +549,7 @@ async function publishFromNews(c: Candidate, reading: Reading, opts: { cap: Publ
         if (!lead) return { ok: false, reason: 'its lead was removed' }
         if (lead.status !== 'new' || lead.incidentId) return { ok: false, reason: 'an editor has already triaged its lead' }
       }
-      if ((await opts.cap.counted(tx)) >= opts.cap.max) return { ok: false, reason: 'daily limit reached' }
+      if ((await opts.cap.counted(tx)) >= opts.cap.max) return { ok: false, reason: opts.cap.reason ?? 'daily limit reached' }
       const duplicates = await possibleDuplicates(reading.assessment, draft.dateStart, tx)
       if (duplicates.length) return { ok: false, reason: `possible duplicate of ${duplicates.join(', ')}`, duplicates }
 
@@ -783,6 +783,7 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
       today,
       publishedLast24h: publishedRecently,
       maxPerDay: ctx.auto.cap.max,
+      limitReason: ctx.auto.cap.reason,
     })
     let reasons = gate.reasons
     let reading: StoredAssessment = a

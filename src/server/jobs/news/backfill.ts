@@ -285,7 +285,7 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
         concurrency: opts.concurrency ?? 6,
         callMs: BACKFILL_CALL_MS,
         limits: opts.limits ?? BACKFILL_CALL_LIMITS,
-        auto: { enabled: autoEnabled, cap: { max: run.maxPublish, counted: (db) => publishedByBackfill(run.id, db) } },
+        auto: { enabled: autoEnabled, cap: { max: run.maxPublish, counted: (db) => publishedByBackfill(run.id, db), reason: 'the backfill’s publishing limit (NEWS_BACKFILL_MAX_PUBLISH) reached' } },
         budget: { leads: Number.POSITIVE_INFINITY, articles: Math.max(0, run.maxArticles - already) },
         result: scan,
       })

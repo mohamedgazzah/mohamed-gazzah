@@ -144,7 +144,7 @@ BEGIN
     RAISE EXCEPTION 'autopublish_update_level: a record from news reports is V1, or V2 once independently reported';
   END IF;
   IF inc.verification_level = 'V2' AND record.independent_outlets(v_sources) < 2 THEN
-    RAISE EXCEPTION 'autopublish_v2_requires_independent_outlets: V2 needs two or more independent news outlets among the sources';
+    RAISE EXCEPTION 'autopublish_requires_independent_outlets: V2 needs two or more independent news outlets among the sources';
   END IF;
 
   SELECT max(p.revision) INTO last_published_revision FROM record.publications p

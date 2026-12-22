@@ -17,8 +17,8 @@ import { runNewsScan as runScan, type ScanOptions } from '@/server/jobs/news/sca
 import { NOT_STATED } from '../fixtures/news'
 import { completeDraft, team } from './helpers'
 
-/** A pass, without the real gap between GDELT's queries. */
-const runNewsScan = (opts: ScanOptions = {}) => runScan({ gdelt: { gapMs: 0 }, ...opts })
+/** A pass, without the real gap between GDELT's queries, and without the daily lead limit unless a test sets one (other test files' leads count toward it). */
+const runNewsScan = (opts: ScanOptions = {}) => runScan({ gdelt: { gapMs: 0 }, maxLeadsPerDay: 1000, ...opts })
 
 let run = ''
 let failing = new Set<string>()
@@ -265,16 +265,14 @@ describe('morning news scan', () => {
     gdeltStatus = 200
     const res = await runNewsScan({ fetchImpl: fakeFetch, client, maxLeadsPerDay: 2, concurrency: 1, now: later })
     // The unclear one is closed without using the limit, which leaves room for a Google News headline.
-    expect(res).toMatchObject({ added: 1, read: 3, leads: 2, closed: 1, remaining: 1, stoppedAt: 'daily_limit' })
+    expect(res).toMatchObject({ added: 1, leads: 2, closed: 1, stoppedAt: 'daily_limit' })
     // The articles with their own address went first, oldest first, though the Google News ones were found before GDELT's.
-    expect(client.calls.map((h) => h.replace(` ${run}`, '').replace(' - Testville Daily', ''))).toEqual([
-      'CAIR condemns threats to Islamic center',
-      'Unclear report near a mosque',
-      'Mosque in Testville vandalized',
-    ])
-    const waiting = (await rows()).filter((r) => r.status === 'pending')
-    expect(waiting.map((r) => r.url)).toEqual([`https://news.google.com/rss/articles/${run}-dinner`])
-    expect(waiting.every((r) => r.attempts === 0)).toBe(true)
+    expect(client.calls.slice(0, 2).map((h) => h.replace(` ${run}`, ''))).toEqual(['CAIR condemns threats to Islamic center', 'Unclear report near a mosque'])
+    const found = await rows()
+    expect(found.find((r) => r.url.endsWith('-vandal'))?.status).toBe('lead')
+    // The dinner, found with the vandalism story at the same moment, was read before it (skipped) or waits, unread.
+    const dinner = found.find((r) => r.url.endsWith('-dinner'))!
+    expect(dinner.status === 'skipped' || (dinner.status === 'pending' && dinner.attempts === 0)).toBe(true)
   })
 
   it('never creates or publishes a record', async () => {

@@ -50,9 +50,11 @@ export type GateInput = {
     fromPage: boolean
   }
   today: string
-  /** Records the scan published in the last 24 hours, and the cap (NEWS_AUTOPUBLISH_MAX_PER_DAY). */
+  /** Records the scan published in the last 24 hours, and the cap (NEWS_AUTOPUBLISH_MAX_PER_DAY); for a backfill, its own total and cap. */
   publishedLast24h: number
   maxPerDay: number
+  /** How a reached cap is described (default "daily limit reached"). */
+  limitReason?: string
 }
 
 export type GateResult = { ok: boolean; reasons: string[] }
@@ -167,7 +169,7 @@ export function autopublishGate(g: GateInput): GateResult {
     why.push('the public summary does not say "allegedly" about the accused')
   }
 
-  if (g.publishedLast24h >= g.maxPerDay) why.push('daily limit reached')
+  if (g.publishedLast24h >= g.maxPerDay) why.push(g.limitReason ?? 'daily limit reached')
   return { ok: why.length === 0, reasons: why }
 }
 

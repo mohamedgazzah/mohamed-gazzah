@@ -283,10 +283,18 @@ describe('publishing from news reports', () => {
   })
 
   it('stops at the daily cap, counted over the last 24 hours', async () => {
+    // As the scan counts them: its publications in the last 24 hours, leaving out a backfill's (tests/db/news-coverage.test.ts).
     const [done] = await adminDb()
       .select({ n: sql<number>`count(*)::int` })
       .from(publications)
-      .where(and(eq(publications.actorId, NEWS_SCAN_ACTOR_ID), sql`${publications.createdAt} > now() - interval '24 hours'`))
+      .where(
+        and(
+          eq(publications.actorId, NEWS_SCAN_ACTOR_ID),
+          eq(publications.action, 'published'),
+          sql`${publications.createdAt} > now() - interval '24 hours'`,
+          sql`NOT EXISTS (SELECT 1 FROM record.incidents i JOIN record.news_candidates c ON c.lead_id = i.lead_id WHERE i.id = ${publications.incidentId} AND c.backfill_id IS NOT NULL)`,
+        ),
+      )
     run = `auto${randomUUID().slice(0, 8)}`
     world = [
       { key: 'first', title: `Mosque spray-painted with slur ${run}`, reading: publishable(town(), '2026-04-01') },
