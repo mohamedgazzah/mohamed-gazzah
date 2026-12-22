@@ -10,7 +10,7 @@ import { appAlert, tabTo } from './helpers'
 test('a report can be completed and sent with the keyboard alone', async ({ page }) => {
   await page.goto('/report')
   await expect(page.getByText('If someone is in danger, call 911.')).toBeVisible()
-  await expect(page.getByText('Submissions are reviewed by editors and are not published automatically.', { exact: false }).first()).toBeVisible()
+  await expect(page.getByText('Submissions are reviewed by an editor and are not published automatically.', { exact: false }).first()).toBeVisible()
 
   await tabTo(page, page.getByLabel(/What happened\?/))
   await page.keyboard.type('A man shouted slurs at a family outside a grocery store and followed them to their car.')

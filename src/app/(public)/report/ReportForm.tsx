@@ -263,7 +263,7 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
             <>
               <li>An editor reads it. Nothing is published automatically.</li>
               <li>They look for public sources: news reports, police statements, court records.</li>
-              <li>A record is published only after a second editor reviews it, never with your name, contact details or exact address.</li>
+              <li>A record is published only after an editor reviews it (a second editor, whenever the project has more than one), and never with your name, contact details or exact address.</li>
             </>
           )}
         </ol>

@@ -1,5 +1,5 @@
 {
-  "id": "760aa5f0-a5b2-43c0-b811-f37ca7f0da2a",
+  "id": "2805a185-2f5c-4412-98f2-6f36f1a2419e",
   "prevId": "cc0a55f8-2ff6-4ebe-998b-5bc7626bd04b",
   "version": "7",
   "dialect": "postgresql",
@@ -65,9 +65,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "audit_log_entity_idx": {
           "name": "audit_log_entity_idx",
@@ -86,25 +86,25 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "audit_log_actor_id_users_id_fk": {
           "name": "audit_log_actor_id_users_id_fk",
           "tableFrom": "audit_log",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "actor_id"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -212,16 +212,16 @@
         "cases_created_by_users_id_fk": {
           "name": "cases_created_by_users_id_fk",
           "tableFrom": "cases",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "created_by"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -314,39 +314,39 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "change_log_incident_id_incidents_id_fk": {
           "name": "change_log_incident_id_incidents_id_fk",
           "tableFrom": "change_log",
+          "tableTo": "incidents",
+          "schemaTo": "record",
           "columnsFrom": [
             "incident_id"
           ],
-          "tableTo": "incidents",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "change_log_actor_id_users_id_fk": {
           "name": "change_log_actor_id_users_id_fk",
           "tableFrom": "change_log",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "actor_id"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -455,39 +455,39 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "correction_tickets_submission_id_submissions_id_fk": {
           "name": "correction_tickets_submission_id_submissions_id_fk",
           "tableFrom": "correction_tickets",
+          "tableTo": "submissions",
+          "schemaTo": "record",
           "columnsFrom": [
             "submission_id"
           ],
-          "tableTo": "submissions",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "correction_tickets_assigned_to_users_id_fk": {
           "name": "correction_tickets_assigned_to_users_id_fk",
           "tableFrom": "correction_tickets",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "assigned_to"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -574,10 +574,10 @@
       "uniqueConstraints": {
         "dataset_releases_version_unique": {
           "name": "dataset_releases_version_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "version"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -631,30 +631,30 @@
         "incident_cases_incident_id_incidents_id_fk": {
           "name": "incident_cases_incident_id_incidents_id_fk",
           "tableFrom": "incident_cases",
+          "tableTo": "incidents",
+          "schemaTo": "record",
           "columnsFrom": [
             "incident_id"
           ],
-          "tableTo": "incidents",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "incident_cases_case_id_cases_id_fk": {
           "name": "incident_cases_case_id_cases_id_fk",
           "tableFrom": "incident_cases",
+          "tableTo": "cases",
+          "schemaTo": "record",
           "columnsFrom": [
             "case_id"
           ],
-          "tableTo": "cases",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -706,30 +706,30 @@
         "incident_edits_incident_id_incidents_id_fk": {
           "name": "incident_edits_incident_id_incidents_id_fk",
           "tableFrom": "incident_edits",
+          "tableTo": "incidents",
+          "schemaTo": "record",
           "columnsFrom": [
             "incident_id"
           ],
-          "tableTo": "incidents",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "incident_edits_actor_id_users_id_fk": {
           "name": "incident_edits_actor_id_users_id_fk",
           "tableFrom": "incident_edits",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "actor_id"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1064,8 +1064,8 @@
           "primaryKey": false,
           "notNull": false,
           "generated": {
-            "type": "stored",
-            "as": "CASE WHEN lat IS NULL OR lng IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint(lng, lat), 4326) END"
+            "as": "CASE WHEN lat IS NULL OR lng IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint(lng, lat), 4326) END",
+            "type": "stored"
           }
         }
       },
@@ -1081,9 +1081,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "incidents_date_idx": {
           "name": "incidents_date_idx",
@@ -1096,9 +1096,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "incidents_geom_idx": {
           "name": "incidents_geom_idx",
@@ -1111,54 +1111,54 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "gist",
-          "concurrently": false
+          "with": {}
         },
         "incidents_title_trgm_idx": {
           "name": "incidents_title_trgm_idx",
           "columns": [
             {
               "expression": "\"title\" gin_trgm_ops",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "gin",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "incidents_lead_id_leads_id_fk": {
           "name": "incidents_lead_id_leads_id_fk",
           "tableFrom": "incidents",
+          "tableTo": "leads",
+          "schemaTo": "record",
           "columnsFrom": [
             "lead_id"
           ],
-          "tableTo": "leads",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         },
         "incidents_created_by_users_id_fk": {
           "name": "incidents_created_by_users_id_fk",
           "tableFrom": "incidents",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "created_by"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1325,39 +1325,39 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "leads_submission_id_submissions_id_fk": {
           "name": "leads_submission_id_submissions_id_fk",
           "tableFrom": "leads",
+          "tableTo": "submissions",
+          "schemaTo": "record",
           "columnsFrom": [
             "submission_id"
           ],
-          "tableTo": "submissions",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         },
         "leads_triaged_by_users_id_fk": {
           "name": "leads_triaged_by_users_id_fk",
           "tableFrom": "leads",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "triaged_by"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1446,53 +1446,53 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "legal_events_incident_id_incidents_id_fk": {
           "name": "legal_events_incident_id_incidents_id_fk",
           "tableFrom": "legal_events",
+          "tableTo": "incidents",
+          "schemaTo": "record",
           "columnsFrom": [
             "incident_id"
           ],
-          "tableTo": "incidents",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "legal_events_case_id_cases_id_fk": {
           "name": "legal_events_case_id_cases_id_fk",
           "tableFrom": "legal_events",
+          "tableTo": "cases",
+          "schemaTo": "record",
           "columnsFrom": [
             "case_id"
           ],
-          "tableTo": "cases",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         },
         "legal_events_source_id_sources_id_fk": {
           "name": "legal_events_source_id_sources_id_fk",
           "tableFrom": "legal_events",
+          "tableTo": "sources",
+          "schemaTo": "record",
           "columnsFrom": [
             "source_id"
           ],
-          "tableTo": "sources",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1639,9 +1639,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "news_candidates_status_idx": {
           "name": "news_candidates_status_idx",
@@ -1660,25 +1660,25 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "news_candidates_lead_id_leads_id_fk": {
           "name": "news_candidates_lead_id_leads_id_fk",
           "tableFrom": "news_candidates",
+          "tableTo": "leads",
+          "schemaTo": "record",
           "columnsFrom": [
             "lead_id"
           ],
-          "tableTo": "leads",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1767,53 +1767,53 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "publications_incident_id_incidents_id_fk": {
           "name": "publications_incident_id_incidents_id_fk",
           "tableFrom": "publications",
+          "tableTo": "incidents",
+          "schemaTo": "record",
           "columnsFrom": [
             "incident_id"
           ],
-          "tableTo": "incidents",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "publications_actor_id_users_id_fk": {
           "name": "publications_actor_id_users_id_fk",
           "tableFrom": "publications",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "actor_id"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "publications_review_id_reviews_id_fk": {
           "name": "publications_review_id_reviews_id_fk",
           "tableFrom": "publications",
+          "tableTo": "reviews",
+          "schemaTo": "record",
           "columnsFrom": [
             "review_id"
           ],
-          "tableTo": "reviews",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2151,6 +2151,13 @@
           "notNull": true,
           "default": false
         },
+        "single_editor_review": {
+          "name": "single_editor_review",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "search_text": {
           "name": "search_text",
           "type": "text",
@@ -2163,8 +2170,8 @@
           "primaryKey": false,
           "notNull": false,
           "generated": {
-            "type": "stored",
-            "as": "to_tsvector('english'::regconfig, search_text)"
+            "as": "to_tsvector('english'::regconfig, search_text)",
+            "type": "stored"
           }
         },
         "geom": {
@@ -2173,8 +2180,8 @@
           "primaryKey": false,
           "notNull": false,
           "generated": {
-            "type": "stored",
-            "as": "CASE WHEN lat IS NULL OR lng IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint(lng, lat), 4326) END"
+            "as": "CASE WHEN lat IS NULL OR lng IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint(lng, lat), 4326) END",
+            "type": "stored"
           }
         }
       },
@@ -2196,9 +2203,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "published_state_idx": {
           "name": "published_state_idx",
@@ -2211,9 +2218,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "published_search_idx": {
           "name": "published_search_idx",
@@ -2226,24 +2233,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "gin",
-          "concurrently": false
+          "with": {}
         },
         "published_search_trgm_idx": {
           "name": "published_search_trgm_idx",
           "columns": [
             {
               "expression": "\"search_text\" gin_trgm_ops",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "gin",
-          "concurrently": false
+          "with": {}
         },
         "published_types_idx": {
           "name": "published_types_idx",
@@ -2256,9 +2263,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "gin",
-          "concurrently": false
+          "with": {}
         },
         "published_geom_idx": {
           "name": "published_geom_idx",
@@ -2271,53 +2278,53 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "gist",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "published_incidents_id_incidents_id_fk": {
           "name": "published_incidents_id_incidents_id_fk",
           "tableFrom": "published_incidents",
+          "tableTo": "incidents",
+          "schemaTo": "record",
           "columnsFrom": [
             "id"
           ],
-          "tableTo": "incidents",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "published_incidents_approved_review_id_reviews_id_fk": {
           "name": "published_incidents_approved_review_id_reviews_id_fk",
           "tableFrom": "published_incidents",
+          "tableTo": "reviews",
+          "schemaTo": "record",
           "columnsFrom": [
             "approved_review_id"
           ],
-          "tableTo": "reviews",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "published_incidents_published_by_users_id_fk": {
           "name": "published_incidents_published_by_users_id_fk",
           "tableFrom": "published_incidents",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "published_by"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2339,6 +2346,10 @@
         "published_auto_single_source": {
           "name": "published_auto_single_source",
           "value": "NOT \"record\".\"published_incidents\".\"auto_published\" OR \"record\".\"published_incidents\".\"verification_level\" = 'V1'"
+        },
+        "published_single_editor_reviewed": {
+          "name": "published_single_editor_reviewed",
+          "value": "NOT \"record\".\"published_incidents\".\"single_editor_review\" OR \"record\".\"published_incidents\".\"approved_review_id\" IS NOT NULL"
         }
       },
       "isRLSEnabled": false
@@ -2461,6 +2472,13 @@
           "notNull": true,
           "default": false
         },
+        "single_editor_review": {
+          "name": "single_editor_review",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2487,39 +2505,39 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "reviews_incident_id_incidents_id_fk": {
           "name": "reviews_incident_id_incidents_id_fk",
           "tableFrom": "reviews",
+          "tableTo": "incidents",
+          "schemaTo": "record",
           "columnsFrom": [
             "incident_id"
           ],
-          "tableTo": "incidents",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "reviews_reviewer_id_users_id_fk": {
           "name": "reviews_reviewer_id_users_id_fk",
           "tableFrom": "reviews",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "reviewer_id"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2592,25 +2610,25 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "sessions_user_id_users_id_fk": {
           "name": "sessions_user_id_users_id_fk",
           "tableFrom": "sessions",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2763,9 +2781,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "sources_archive_idx": {
           "name": "sources_archive_idx",
@@ -2784,39 +2802,39 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "sources_incident_id_incidents_id_fk": {
           "name": "sources_incident_id_incidents_id_fk",
           "tableFrom": "sources",
+          "tableTo": "incidents",
+          "schemaTo": "record",
           "columnsFrom": [
             "incident_id"
           ],
-          "tableTo": "incidents",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "sources_created_by_users_id_fk": {
           "name": "sources_created_by_users_id_fk",
           "tableFrom": "sources",
+          "tableTo": "users",
+          "schemaTo": "record",
           "columnsFrom": [
             "created_by"
           ],
-          "tableTo": "users",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2916,39 +2934,39 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "statements_incident_id_incidents_id_fk": {
           "name": "statements_incident_id_incidents_id_fk",
           "tableFrom": "statements",
+          "tableTo": "incidents",
+          "schemaTo": "record",
           "columnsFrom": [
             "incident_id"
           ],
-          "tableTo": "incidents",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "statements_source_id_sources_id_fk": {
           "name": "statements_source_id_sources_id_fk",
           "tableFrom": "statements",
+          "tableTo": "sources",
+          "schemaTo": "record",
           "columnsFrom": [
             "source_id"
           ],
-          "tableTo": "sources",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3032,16 +3050,16 @@
         "submission_files_submission_id_submissions_id_fk": {
           "name": "submission_files_submission_id_submissions_id_fk",
           "tableFrom": "submission_files",
+          "tableTo": "submissions",
+          "schemaTo": "record",
           "columnsFrom": [
             "submission_id"
           ],
-          "tableTo": "submissions",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3085,16 +3103,16 @@
         "submission_private_submission_id_submissions_id_fk": {
           "name": "submission_private_submission_id_submissions_id_fk",
           "tableFrom": "submission_private",
+          "tableTo": "submissions",
+          "schemaTo": "record",
           "columnsFrom": [
             "submission_id"
           ],
-          "tableTo": "submissions",
-          "schemaTo": "record",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3218,16 +3236,16 @@
         "submissions_state_fips_us_states_fips_fk": {
           "name": "submissions_state_fips_us_states_fips_fk",
           "tableFrom": "submissions",
+          "tableTo": "us_states",
+          "schemaTo": "record",
           "columnsFrom": [
             "state_fips"
           ],
-          "tableTo": "us_states",
-          "schemaTo": "record",
           "columnsTo": [
             "fips"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3281,10 +3299,10 @@
       "uniqueConstraints": {
         "us_states_code_unique": {
           "name": "us_states_code_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "code"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -3412,15 +3430,15 @@
           "columns": [
             {
               "expression": "lower(\"email\")",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -3738,10 +3756,11 @@
     "record_public": "record_public",
     "record": "record"
   },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
   "views": {
     "record_public.dataset_files": {
-      "name": "dataset_files",
-      "schema": "record_public",
       "columns": {
         "version": {
           "name": "version",
@@ -3774,12 +3793,12 @@
           "notNull": true
         }
       },
-      "materialized": false,
-      "isExisting": true
+      "name": "dataset_files",
+      "schema": "record_public",
+      "isExisting": true,
+      "materialized": false
     },
     "record_public.dataset_releases": {
-      "name": "dataset_releases",
-      "schema": "record_public",
       "columns": {
         "version": {
           "name": "version",
@@ -3842,12 +3861,12 @@
           "notNull": true
         }
       },
-      "materialized": false,
-      "isExisting": true
+      "name": "dataset_releases",
+      "schema": "record_public",
+      "isExisting": true,
+      "materialized": false
     },
     "record_public.incidents": {
-      "name": "incidents",
-      "schema": "record_public",
       "columns": {
         "id": {
           "name": "id",
@@ -4131,6 +4150,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "single_editor_review": {
+          "name": "single_editor_review",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
         "search_text": {
           "name": "search_text",
           "type": "text",
@@ -4144,13 +4169,12 @@
           "notNull": true
         }
       },
-      "materialized": false,
-      "isExisting": true
+      "name": "incidents",
+      "schema": "record_public",
+      "isExisting": true,
+      "materialized": false
     }
   },
-  "sequences": {},
-  "roles": {},
-  "policies": {},
   "_meta": {
     "columns": {},
     "schemas": {},

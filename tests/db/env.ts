@@ -10,4 +10,6 @@ process.env.STORAGE_LOCAL_DIR = '.data/test-uploads'
 // Publishing from news reports is off unless a test turns it on (tests/db/news-autopublish.test.ts), whatever .env says.
 delete process.env.NEWS_AUTOPUBLISH
 delete process.env.NEWS_AUTOPUBLISH_MAX_PER_DAY
+// So is Bing News (NEWS_SCAN_BING=on): only the tests about it turn it on.
+delete process.env.NEWS_SCAN_BING
 Object.assign(process.env, TEST_KEYS)

@@ -3,7 +3,7 @@
  * stable code (see drizzle/0002_rules.sql). This maps them to plain language.
  */
 
-/** news_scan_revision_unedited (drizzle/0006_news_scan_two_person_rule.sql), also shown on the record and review pages. */
+/** news_scan_revision_unedited (drizzle/0008_news_scan_two_person_rule.sql), also shown on the record and review pages. */
 export const NEWS_SCAN_TEXT_UNEDITED =
   'The news scan wrote this revision and no editor has changed it, so no one can approve it as it stands. An editor checks it against the article and edits it, and a second editor approves it.'
 

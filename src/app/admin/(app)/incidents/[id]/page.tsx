@@ -5,6 +5,7 @@ import { RecordEditor } from '@/components/admin/RecordEditor'
 import { StatusPill } from '@/components/admin/StatusPill'
 import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { formatTimestamp } from '@/lib/format'
+import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { incidentPath } from '@/lib/slug'
 import { caseOptions } from '@/server/admin/cases'
 import { BLOCKER_MESSAGES, NEWS_SCAN_TEXT_UNEDITED } from '@/server/admin/errors'
@@ -44,6 +45,9 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
   const canEdit = can.editAnyRecord(me.role) || (isAuthor && !inc.firstPublishedAt)
   const status = inc.workflowStatus
   const liveIsCurrent = ctx.live?.revision === inc.revision
+  // One-editor mode: the only editor may review and publish their own work.
+  const alone = ctx.soleEditorId === me.id
+  const done = sp.done === 'submitted' && alone ? 'Submitted for review. You are the only editor, so you can review it yourself.' : typeof sp.done === 'string' ? DONE[sp.done] : undefined
 
   return (
     <>
@@ -68,9 +72,9 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
           Draft saved.
         </p>
       ) : null}
-      {typeof sp.done === 'string' && DONE[sp.done] ? (
+      {done ? (
         <p role="status" className="mt-3 font-semibold text-confirmed">
-          {DONE[sp.done]}
+          {done}
         </p>
       ) : null}
       {sp.reviewed ? (
@@ -87,7 +91,14 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
           <p className="text-base">
             <strong>Published automatically by the news scan</strong> from one news article, with no editor’s review. The public page says{' '}
             <q>{AUTO_PUBLISHED_LABEL}</q> To confirm it, check every fact against the article, fix what needs fixing (at least the map position),
-            save and submit it: once a second editor approves it and it is published, the label goes away. If it should not be public, unpublish it.
+            save and submit it: once it is approved (by a second editor, or by you while you are the only editor) and published, the label goes away. If
+            it should not be public, unpublish it.
+          </p>
+        ) : null}
+        {ctx.live?.singleEditorReview ? (
+          <p className="text-base">
+            <strong>Reviewed and published by one editor</strong> (one-editor mode): the public page says <q>{SINGLE_EDITOR_LABEL}</q> A later revision
+            approved by a second editor and published replaces it.
           </p>
         ) : null}
         {ctx.live && !liveIsCurrent ? (
@@ -124,17 +135,30 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
             </ActionForm>
           ) : null}
           {status === 'in_review' && can.review(me.role) ? (
-            isAuthor || editedThisRevision ? (
+            (isAuthor || editedThisRevision) && !alone ? (
               <p className="max-w-sm text-base">
                 {isAuthor ? 'You wrote this record' : 'You edited this revision'}, so another editor must review it.
               </p>
             ) : (
-              <Link href={`/admin/review/${inc.id}`} className="btn">
-                Review this record
-              </Link>
+              <div className="max-w-sm space-y-2">
+                <Link href={`/admin/review/${inc.id}`} className="btn">
+                  Review this record
+                </Link>
+                {isAuthor || editedThisRevision ? (
+                  <p className="text-base">
+                    {isAuthor ? 'You wrote this record' : 'You edited this revision'}. You are the only editor, so you may review it yourself (one-editor mode).
+                  </p>
+                ) : null}
+              </div>
             )
           ) : null}
-          {status === 'approved' && can.publish(me.role) ? (
+          {status === 'approved' && can.publish(me.role) && ctx.approvalLapsed ? (
+            <p className="max-w-md text-base">
+              This revision was approved by one editor alone, while they were the only editor. Another account can review now, so a second editor
+              must approve it before it is published: withdraw it from review and submit it again.
+            </p>
+          ) : null}
+          {status === 'approved' && can.publish(me.role) && !ctx.approvalLapsed ? (
             <ActionForm action={publishAction} submitLabel={ctx.publications.length ? 'Publish update' : 'Publish'} className="w-full max-w-md space-y-2">
               <input type="hidden" name="id" value={inc.id} />
               {ctx.publications.some((p) => p.action !== 'unpublished') ? (
@@ -147,6 +171,9 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
               ) : (
                 <p className="hint">The first public change-log entry will read “Published.”</p>
               )}
+              {ctx.approval?.singleEditorReview ? (
+                <p className="hint">Approved by you alone, as the only editor: the public page will say “{SINGLE_EDITOR_LABEL}”</p>
+              ) : null}
             </ActionForm>
           ) : null}
           {ctx.live && can.publish(me.role) ? (
@@ -223,6 +250,7 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
             {ctx.reviews.map((r) => (
               <li key={r.id}>
                 <span className="tabular text-muted">{formatTimestamp(r.createdAt)}</span> — revision {r.revision}: <strong>{r.decision}</strong> by {r.reviewer}
+                {r.singleEditorReview ? <span className="text-muted"> (one-editor mode: the only editor, with no second person)</span> : null}
                 {r.comments ? <span className="block ps-4">“{r.comments}”</span> : null}
               </li>
             ))}

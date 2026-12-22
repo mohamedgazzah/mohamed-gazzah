@@ -49,8 +49,8 @@ const PRINCIPLES = [
   },
   {
     Icon: UsersRound,
-    title: 'Checked by a second editor',
-    text: 'Verified records are published only after an editor who did not write them reviews them; the database enforces the rule. Records taken straight from news reports say so until an editor has reviewed them.',
+    title: 'Reviewed by an editor',
+    text: 'Verified records are published only after an editor reviews them: one who did not write them whenever the project has two or more editors. A record one editor reviewed alone says so, and so do records taken straight from news reports until an editor has reviewed them. The database enforces the rule.',
     href: '/methodology#process',
     link: 'How review works',
   },
@@ -117,8 +117,8 @@ export default async function HomePage() {
           Anti-Muslim incidents in the United States, documented and sourced.
         </h1>
         <p className="lede mt-5 max-w-[54ch] text-pretty">
-          A public record of incidents since 2020. Every entry links to its sources, is checked by a second editor, and follows the case through
-          the courts.
+          A public record of incidents since 2020. Every entry links to its sources, is reviewed by an editor or labelled until it is, and follows
+          the case through the courts.
         </p>
         <p className="mt-7 flex flex-wrap gap-3">
           <Link href="/incidents" className="btn btn-lg w-full sm:w-auto">

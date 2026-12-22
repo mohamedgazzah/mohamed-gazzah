@@ -3,7 +3,9 @@ import { notFound } from 'next/navigation'
 import { ActionForm } from '@/components/admin/ActionForm'
 import { IncidentView } from '@/components/IncidentView'
 import { REVIEW_CHECKLIST } from '@/db/enums'
+import { NEWS_SCAN_ACTOR_ID } from '@/db/schema'
 import { draftToView } from '@/lib/draft-view'
+import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { lintSummary } from '@/lib/summary'
 import { caseOptions } from '@/server/admin/cases'
 import { BLOCKER_MESSAGES, NEWS_SCAN_TEXT_UNEDITED } from '@/server/admin/errors'
@@ -19,7 +21,13 @@ export default async function ReviewPage(props: PageProps<'/admin/review/[id]'>)
   const [loaded, ctx, cases] = await Promise.all([loadDraft(id), loadWorkflowContext(id), caseOptions()])
   if (!loaded || !ctx) notFound()
   const inc = ctx.incident
-  const blocked = inc.createdBy === me.id ? 'You wrote this record.' : ctx.editorsOfRevision.some((e) => e.actorId === me.id) ? 'You edited this revision.' : null
+  const ownWork = inc.createdBy === me.id ? 'You wrote this record.' : ctx.editorsOfRevision.some((e) => e.actorId === me.id) ? 'You edited this revision.' : null
+  // One-editor mode: the only editor may review their own work; anyone else may not.
+  const alone = ctx.soleEditorId === me.id
+  const blocked = alone ? null : ownWork
+  // What the database will mark single_editor_review (drizzle/0007_single_editor_rules.sql): no second person behind the review.
+  const fromNewsUnedited = inc.createdBy === NEWS_SCAN_ACTOR_ID && ctx.editorsOfRevision.every((e) => e.actorId === NEWS_SCAN_ACTOR_ID || e.actorId === me.id)
+  const byOneEditor = alone && (!!ownWork || fromNewsUnedited)
   const lastPublished = ctx.publications.find((p) => p.action !== 'unpublished')
   const changedSince = lastPublished
     ? Array.from(new Set(ctx.changeLog.filter((c) => c.revision > lastPublished.revision && !['workflow_status', 'editor_notes'].includes(c.field)).map((c) => c.field)))
@@ -35,7 +43,7 @@ export default async function ReviewPage(props: PageProps<'/admin/review/[id]'>)
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="card p-4 sm:p-6">
           <p className="mb-4 rounded border border-dashed border-control p-2 text-sm text-muted">What the public page will show once published.</p>
-          <IncidentView data={draftToView(loaded.draft, cases)} preview />
+          <IncidentView data={{ ...draftToView(loaded.draft, cases), singleEditorReview: byOneEditor }} preview />
         </div>
         <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start">
           {lastPublished ? (
@@ -69,6 +77,13 @@ export default async function ReviewPage(props: PageProps<'/admin/review/[id]'>)
             <p className="card p-4">{blocked} Another editor must review it.</p>
           ) : (
             <div className="card p-4">
+              {byOneEditor ? (
+                <p className="mb-4 text-base">
+                  <strong>One-editor mode.</strong> {ownWork ?? 'The news scan wrote this revision and no one else has edited it.'} You are the only
+                  editor, so you may review it yourself. If you approve and publish it, the public record says “{SINGLE_EDITOR_LABEL}” This ends as soon
+                  as a second account that can review exists.
+                </p>
+              ) : null}
               <h2 className="mb-3 text-xl">Checklist</h2>
               {ctx.newsScanTextUnedited ? <p className="mb-3 text-base">{NEWS_SCAN_TEXT_UNEDITED} You can still return it with comments.</p> : null}
               <ActionForm action={reviewAction} submitLabel="Record decision" className="space-y-3">

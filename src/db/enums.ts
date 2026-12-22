@@ -529,9 +529,9 @@ export const WORKFLOW_STATUSES = [
 export type WorkflowStatus = (typeof WORKFLOW_STATUSES)[number]
 export const WORKFLOW_STATUS_META: Record<WorkflowStatus, Meta> = {
   draft: { label: 'Draft', description: 'Being written. Changes since the last review are not public.' },
-  in_review: { label: 'In review', description: 'Waiting for a second editor.' },
+  in_review: { label: 'In review', description: 'Waiting for a second editor (or, in one-editor mode, the only editor).' },
   returned: { label: 'Returned', description: 'The reviewer returned it with comments.' },
-  approved: { label: 'Approved', description: 'Approved by a second editor. Ready to publish.' },
+  approved: { label: 'Approved', description: 'Approved by a second editor (or, in one-editor mode, the only editor). Ready to publish.' },
   published: { label: 'Published', description: 'This revision is live.' },
   unpublished: { label: 'Unpublished', description: 'Taken down from the public site.' },
   excluded: { label: 'Excluded', description: 'Out of scope under the inclusion criteria. Kept with a reason.' },

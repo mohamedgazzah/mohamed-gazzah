@@ -1,25 +1,27 @@
 -- ============================================================================
 -- Two people behind every reviewed version of the news scan's text
--- (DECISIONS.md, item 84).
+-- (DECISIONS.md, item 84), except in one-editor mode (item 86).
 --
 -- A record the news scan wrote is confirmed the usual way: a person edits it
 -- and a second person approves it. Until now the database asked only that the
 -- reviewer be neither the record's author (here the news scan's account) nor
--- an editor of the revision under review, so one senior editor could take a
--- record the scan published off the site, submit it, approve it unedited and
--- publish it again as a reviewed record, alone.
+-- an editor of the revision under review, so with two or more editors, one
+-- senior editor could take a record the scan published off the site, submit
+-- it, approve it unedited and publish it again as a reviewed record, alone.
 --
 --   1. record.news_scan_text_unedited(): the news scan's account wrote this
 --      revision and no person other than the reviewer has edited it.
 --   2. record.reviews_before_insert() refuses to approve such a revision
---      (news_scan_revision_unedited). Returning it with comments is allowed.
+--      (news_scan_revision_unedited), unless the database marks the review
+--      single_editor_review: the sole editor confirming it alone, which
+--      one-editor mode allows and the record then says. Returning it with
+--      comments is allowed.
 --   3. record.enforce_publish_rules() refuses a new snapshot approved that
 --      way, so an approval given before this migration cannot publish it
 --      either. A snapshot already public is not judged again: the archiving
 --      job's updates to it decide nothing.
 --
--- Both functions are otherwise unchanged from 0002_rules.sql and
--- 0005_news_autopublish_rules.sql.
+-- Both functions are otherwise unchanged from 0007_single_editor_rules.sql.
 -- ============================================================================
 
 -- 1. The news scan's text, unedited ------------------------------------------
@@ -42,6 +44,7 @@ DECLARE
   inc record.incidents%ROWTYPE;
   reviewer_role record.user_role;
   blockers text[];
+  own_work boolean;
 BEGIN
   SELECT * INTO inc FROM record.incidents WHERE id = NEW.incident_id FOR UPDATE;
   IF NOT FOUND THEN
@@ -57,18 +60,17 @@ BEGIN
   IF inc.workflow_status <> 'in_review' THEN
     RAISE EXCEPTION 'review_requires_in_review_status';
   END IF;
-  IF NEW.reviewer_id = inc.created_by THEN
-    RAISE EXCEPTION 'reviewer_is_author';
-  END IF;
-  IF EXISTS (
+  -- Two-person review: not the author, and not an editor of this revision,
+  -- unless the reviewer is the only editor the project has.
+  own_work := NEW.reviewer_id = inc.created_by OR EXISTS (
     SELECT 1 FROM record.incident_edits e
     WHERE e.incident_id = inc.id AND e.revision = inc.revision AND e.actor_id = NEW.reviewer_id
-  ) THEN
+  );
+  IF own_work AND NEW.reviewer_id IS DISTINCT FROM record.sole_editor() THEN
+    IF NEW.reviewer_id = inc.created_by THEN
+      RAISE EXCEPTION 'reviewer_is_author';
+    END IF;
     RAISE EXCEPTION 'reviewer_edited_revision';
-  END IF;
-  -- The news scan's text needs a person who edited it and a second who approves it (0006).
-  IF NEW.decision = 'approved' AND record.news_scan_text_unedited(inc.id, inc.revision, NEW.reviewer_id) THEN
-    RAISE EXCEPTION 'news_scan_revision_unedited: no person other than the reviewer has edited the news scan''s text';
   END IF;
   IF NEW.decision = 'approved' THEN
     blockers := record.publish_blockers(inc.id);
@@ -77,18 +79,37 @@ BEGIN
     END IF;
   END IF;
   NEW.revision := inc.revision;
+  -- Set here, never taken from the caller: no second person stands behind this
+  -- review. Either the sole editor reviewed their own work, or a revision the
+  -- news scan wrote that no other person edited.
+  NEW.single_editor_review := own_work OR (
+    inc.created_by = record.news_scan_actor()
+    AND NEW.reviewer_id IS NOT DISTINCT FROM record.sole_editor()
+    AND NOT EXISTS (
+      SELECT 1 FROM record.incident_edits e
+      WHERE e.incident_id = inc.id AND e.revision = inc.revision
+        AND e.actor_id <> NEW.reviewer_id AND e.actor_id <> record.news_scan_actor()
+    )
+  );
+  -- The news scan's text needs a person who edited it and a second who approves it (0008),
+  -- unless the sole editor reviews it alone, which single_editor_review above marks.
+  IF NEW.decision = 'approved' AND NOT NEW.single_editor_review
+     AND record.news_scan_text_unedited(inc.id, inc.revision, NEW.reviewer_id) THEN
+    RAISE EXCEPTION 'news_scan_revision_unedited: no person other than the reviewer has edited the news scan''s text';
+  END IF;
   NEW.created_at := now();
   RETURN NEW;
 END
 $$;
 --> statement-breakpoint
 
--- 3. Publish rules --------------------------------------------------------------
+-- 3. Publishing ---------------------------------------------------------------
 CREATE OR REPLACE FUNCTION record.enforce_publish_rules() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = record, pg_catalog, pg_temp AS $$
 DECLARE
   inc record.incidents%ROWTYPE;
   rev record.reviews%ROWTYPE;
+  own_work boolean;
   skip_cols text[] := ARRAY['sources', 'updated_at', 'search_document', 'geom'];
 BEGIN
   SELECT * INTO inc FROM record.incidents WHERE id = NEW.id;
@@ -98,6 +119,7 @@ BEGIN
   IF NEW.auto_published THEN
     -- Published by the news scan without review: written only by record.autopublish_incident(),
     -- only by the scan's account, only for a record it drafted, and no person edited this revision.
+    -- Unchanged from 0005_news_autopublish_rules.sql.
     IF TG_OP = 'INSERT' AND coalesce(current_setting('record.autopublishing', true), '') <> NEW.id THEN
       RAISE EXCEPTION 'autopublish_via_autopublish_incident_only';
     END IF;
@@ -111,22 +133,38 @@ BEGIN
       RAISE EXCEPTION 'publish_requires_second_editor_approval: a person edited this revision';
     END IF;
   ELSE
-    -- Everything people publish: as in 0002_rules.sql, and the news scan's text only once a person has edited it.
+    -- Everything people publish.
     SELECT * INTO rev FROM record.reviews WHERE id = NEW.approved_review_id;
     IF NOT FOUND OR rev.incident_id <> NEW.id OR rev.decision <> 'approved' OR rev.revision <> NEW.revision THEN
       RAISE EXCEPTION 'publish_requires_second_editor_approval';
     END IF;
-    IF rev.reviewer_id = inc.created_by THEN
-      RAISE EXCEPTION 'publish_requires_second_editor_approval: reviewer is the author';
+    -- The snapshot says whether one editor reviewed it, exactly as its review does.
+    IF NEW.single_editor_review IS DISTINCT FROM rev.single_editor_review THEN
+      RAISE EXCEPTION 'publish_requires_second_editor_approval: single_editor_review must match the approving review';
     END IF;
-    IF EXISTS (
+    own_work := rev.reviewer_id = inc.created_by OR EXISTS (
       SELECT 1 FROM record.incident_edits e
       WHERE e.incident_id = NEW.id AND e.revision = rev.revision AND e.actor_id = rev.reviewer_id
-    ) THEN
-      RAISE EXCEPTION 'publish_requires_second_editor_approval: reviewer edited this revision';
+    );
+    -- The two-person rule, as before, except for a review the database marked
+    -- single_editor_review. That one holds only while its reviewer is still the
+    -- only editor, and only when they publish it; a later write to the same
+    -- snapshot (an archived link) keeps it.
+    IF (own_work AND NOT rev.single_editor_review)
+       OR (rev.single_editor_review AND TG_OP = 'INSERT'
+           AND NOT (rev.reviewer_id IS NOT DISTINCT FROM record.sole_editor() AND NEW.published_by IS NOT DISTINCT FROM rev.reviewer_id)) THEN
+      IF rev.reviewer_id = inc.created_by THEN
+        RAISE EXCEPTION 'publish_requires_second_editor_approval: reviewer is the author';
+      ELSIF own_work THEN
+        RAISE EXCEPTION 'publish_requires_second_editor_approval: reviewer edited this revision';
+      END IF;
+      RAISE EXCEPTION 'publish_requires_second_editor_approval: approved by one editor alone while they were the only editor';
     END IF;
-    -- New snapshots only (0006): one already public is not judged again.
-    IF TG_OP = 'INSERT' AND record.news_scan_text_unedited(NEW.id, rev.revision, rev.reviewer_id) THEN
+    -- The news scan's text needs a person who edited it and a second who approves it (0008),
+    -- unless the sole editor reviewed it alone (single_editor_review). New snapshots only:
+    -- one already public is not judged again.
+    IF TG_OP = 'INSERT' AND NOT rev.single_editor_review
+       AND record.news_scan_text_unedited(NEW.id, rev.revision, rev.reviewer_id) THEN
       RAISE EXCEPTION 'news_scan_revision_unedited: no person other than the reviewer has edited the news scan''s text';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM record.users u WHERE u.id = NEW.published_by AND u.role IN ('senior_editor', 'admin')) THEN

@@ -135,6 +135,15 @@ write, whoever the caller is:
   revision**;
 - the publisher is a senior editor.
 
+**One-editor mode** (DECISIONS.md, item 86; `drizzle/0007_single_editor_rules.sql`): while
+exactly one active account can review (an editor, senior editor or admin, the news scan's
+account aside) and that account may also publish, its holder may approve and publish their own
+work. The database marks every review the only editor gives with no second person behind it,
+and the snapshot published on it, `single_editor_review` (never the app); the record page says
+"Reviewed and published by one editor.", and the audit log says so. A second account that can
+review ends it at once, with no setting to switch: the rules above then apply unchanged, and an
+approval given alone can no longer be published.
+
 Any content change (including a source or legal event) creates a new revision,
 voids pending approvals and leaves the live page unchanged until the new
 revision is reviewed and published. Every field change is written to an

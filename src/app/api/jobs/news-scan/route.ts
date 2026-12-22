@@ -18,6 +18,6 @@ export async function GET(request: Request) {
   // Sources of records the scan published are archived after the response, as an editor's save does; the scheduled job retries.
   const sourceIds = result.publishedRecords.flatMap((r) => r.sourceIds)
   if (sourceIds.length) after(() => archivePending({ ids: sourceIds }).catch((e) => console.error('[archive]', (e as Error).message)))
-  // A run that could reach no source at all reports failure, so the scheduler shows it.
-  return Response.json({ ok: !result.allFeedsFailed, job: 'news-scan', ...result }, { status: result.allFeedsFailed ? 502 : 200 })
+  // A run that could reach no source, or could not use the model at all (aiError), reports failure, so the scheduler shows it.
+  return Response.json({ job: 'news-scan', ...result }, { status: result.ok ? 200 : 502 })
 }

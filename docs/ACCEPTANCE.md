@@ -42,10 +42,22 @@ DECISIONS.md item 84): the news scan's own account may publish a single-source
 record it drafted, labelled as not yet reviewed. `tests/db/news-autopublish.test.ts`
 proves the database allows nothing else: not for a person, not for a record a
 person drafted or edited, not twice, not above V1, not written directly. It also
-proves that confirming such a record takes two people: no one may approve the
-scan's text until a person other than the reviewer has edited it, so a senior
-editor alone can no longer unpublish, submit, approve and republish it, and an
-approval of the unedited text given before that rule cannot publish it.
+proves that confirming such a record takes two people, except in one-editor mode
+(next): no one may approve the scan's text until a person other than the reviewer
+has edited it, so a senior editor alone can no longer unpublish, submit, approve
+and republish it, and an approval of the unedited text given before that rule
+cannot publish it. Also
+since December 22, 2026, one-editor mode (DECISIONS.md item 86): while exactly
+one active account can review, and it may publish, its holder may approve and
+publish their own work, marked `single_editor_review`. `tests/db/single-editor.test.ts`
+proves both states. With one editor: self-approval and publishing work, and the
+review, the snapshot, the public view, the downloads and the audit log carry the
+mark (also for a news-scan record the editor confirmed, edited or not, while the
+news scan's own path is unchanged); a contributor's record the editor only reviewed is ordinary
+two-person review. With a second account that can review: the author's and an
+editor of the revision's approvals are refused as before, the second editor's
+approval publishes with the mark false, and an approval given alone can no longer
+be published, not even by the schema owner writing the snapshot.
 
 **2. V0 records and editor notes never appear in any public page, API response,
 sitemap, or download.** **Pass** for every public surface that exists in Phase 1.
