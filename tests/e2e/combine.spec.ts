@@ -38,9 +38,28 @@ test.beforeAll(() => {
   pairs = fixture('pairs')
 })
 
-// The explore specs count the demo seed's records: these leave the public record as it was, whatever the tests reached.
-test.afterAll(() => {
-  if (pairs) fixture('cleanup', pairs.combine.keep, pairs.combine.retire, pairs.dismiss.keep, pairs.dismiss.retire)
+// The explore specs compare the home page's counts with Explore's, over the demo seed's records. These records are taken
+// down as an editor would, so the public pages that counted them are refreshed too; the fixture takes down anything left.
+test.afterAll(async ({ browser }, testInfo) => {
+  if (!pairs) return
+  testInfo.setTimeout(120_000)
+  const ids = [pairs.combine.keep, pairs.combine.retire, pairs.dismiss.keep, pairs.dismiss.retire]
+  const page = await browser.newPage({ baseURL: testInfo.project.use.baseURL })
+  page.on('dialog', (d) => d.accept())
+  try {
+    await signIn(page, 'senior')
+    for (const id of ids) {
+      await page.goto(`/admin/incidents/${id}`)
+      const unpublish = page.getByRole('button', { name: 'Unpublish now' })
+      if (!(await unpublish.count())) continue
+      await page.getByLabel('Reason (legal or factual basis, or a privacy request)').fill('End-to-end test record, removed after the test.')
+      await unpublish.click()
+      await expect(page).toHaveURL(new RegExp(`/admin/incidents/${id}\\?done=unpublished`))
+    }
+  } finally {
+    await page.close()
+    fixture('cleanup', ...ids)
+  }
 })
 
 test('a senior editor combines the pair from the leads inbox, in one vote after the second editor’s review', async ({ page }) => {
