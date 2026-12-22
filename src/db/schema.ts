@@ -1005,7 +1005,7 @@ export const PUBLIC_FIELD_DOCS: Record<keyof PublicIncident, FieldDoc> = {
   },
   verificationLevel: {
     type: 'enum',
-    description: 'V3 confirmed by authorities, V2 independently reported, V1 single-source report. Lists, maps and charts include all three by default; the home page headline counts use V2 and V3.',
+    description: 'V3 confirmed by authorities, V2 independently reported, V1 single-source report. Every count on the site includes all three by default, each labelled; the home page also says how many are V2 or V3.',
     allowed: allowed(E.PUBLIC_VERIFICATION_LEVELS),
     exported: true,
   },

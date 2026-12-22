@@ -441,6 +441,9 @@ and components stand.
     verified-only (V2 and V3) and say so. A URL without `v` now means V1, V2 and V3; the change
     was made before any record was published, so no cited address changed meaning
     (`DEFAULT_EXPLORE_LEVELS` in `src/db/enums.ts`).
+    - **Updated the same day:** the home page's headline sentence now counts every published record
+      too and says how many are verified (V2 or V3), because a verified-only count read "No verified
+      incidents" while single-source records were published (the owner asked why).
 
 ## One editor, for now (December 22, 2026)
 

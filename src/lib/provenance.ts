@@ -91,7 +91,7 @@ export function provenance(input: {
     data_dictionary: absoluteUrl('/data#dict-h'),
     notes: [
       'Built from the live published records when downloaded. dataset_version names the latest nightly release; the records can include changes made since.',
-      'Lists, summaries and charts include every verification level unless the query says otherwise; single-source (V1) reports are labelled. The home page’s headline counts use V2 and V3. Coded values are explained in the data dictionary.',
+      'Lists, summaries and charts include every verification level unless the query says otherwise; single-source (V1) reports are labelled. The home page counts all three levels and says how many are verified. Coded values are explained in the data dictionary.',
       ...(input.unreviewed
         ? [
             `${input.unreviewed === 1 ? '1 of these records was' : `${input.unreviewed} of these records were`} published automatically by the news scan from one news report and ${input.unreviewed === 1 ? 'is' : 'are'} not yet reviewed by an editor (auto_published = true; “${AUTO_PUBLISHED_LABEL}”).`,
