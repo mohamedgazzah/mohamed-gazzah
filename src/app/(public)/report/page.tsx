@@ -44,7 +44,7 @@ export default async function ReportPage(props: PageProps<'/report'>) {
         </div>
         <div className="grid-row form-body">
           <ReportForm key={mode} mode={mode} recordId={recordId} siteKey={siteKey} today={todayIso()} />
-          <aside aria-label="About this form" className="col form-aside report-rail">
+          <aside aria-label="About this form" className="col form-aside report-rail boxed box-side">
             <div className="side-note">
               <h2 className="t-panel">It stays private</h2>
               {/* The design said the whole report is encrypted; the contact details, address and files are (src/server/public/submissions.ts). */}

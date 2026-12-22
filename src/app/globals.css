@@ -196,6 +196,43 @@
     min-width: 0;
   }
 
+  /*
+   * Boxes and rules: what separates one group of words from the next.
+   * A box has a 1px rule on every side, a 2px deep-green line on top, and the
+   * same padding on every side: 32px, 20px on phones, the same as the gap
+   * between boxes in a row. A ruled heading sits on a 1px rule. Rules are
+   * decoration (--rule); what they separate is also told apart by headings.
+   */
+  .boxed {
+    --pad: var(--gutter);
+    box-sizing: border-box;
+    border: 1px solid var(--rule);
+    border-top: 2px solid var(--accent);
+    background: var(--surface);
+    padding: var(--pad);
+  }
+  .ruled {
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--rule);
+  }
+  /* A box in a four-column side column (a record's facts, the notes beside a form) keeps 24px. */
+  .boxed.box-side {
+    --pad: 24px;
+  }
+  /* Boxes side by side: one height, one gap. */
+  .box-row {
+    align-items: stretch;
+  }
+  @media (max-width: 47.99rem) {
+    .boxed,
+    .boxed.box-side {
+      --pad: 20px;
+    }
+    .box-row {
+      --row-gap: 20px;
+    }
+  }
+
   /* ---------- Type ---------- */
 
   .t-display {
@@ -521,6 +558,7 @@
 
   .site-footer {
     background: var(--tint);
+    border-top: 1px solid var(--rule);
   }
   .footer-inner {
     padding-top: 72px;
@@ -564,6 +602,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px 32px;
+    padding-top: 24px;
+    border-top: 1px solid var(--rule-strong);
   }
   .footer-bottom p {
     margin: 0;
@@ -698,6 +738,31 @@
     align-items: center;
     gap: 8px 32px;
   }
+  /* The year's numbers in a box; the link and its note on a rule below them. */
+  .stat-box {
+    display: flex;
+    flex-direction: column;
+    gap: var(--pad);
+  }
+  .stat-box .split-row {
+    padding-top: var(--pad);
+    border-top: 1px solid var(--rule);
+  }
+  /* A list in a box: the box draws its top and bottom, the rows' rules divide it. */
+  .list-box {
+    padding-block: 0;
+  }
+  .list-box .record-list {
+    border-bottom: 0;
+  }
+  .list-box .record-list > li:first-child {
+    border-top: 0;
+  }
+  /* The box takes 66px from the row: tighter columns keep each one as wide as on an open page. */
+  .list-box .record-row {
+    --gutter: 20px;
+    column-gap: 20px;
+  }
   .section-head {
     display: flex;
     flex-wrap: wrap;
@@ -739,6 +804,9 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+  .empty-box .empty-lead {
+    align-items: flex-start;
   }
   @media (max-width: 47.99rem) {
     .home-section {
@@ -982,6 +1050,21 @@
     flex-direction: column;
     gap: 72px;
   }
+  /* Every section's heading sits on a rule, as on the home page. A list that starts right under it
+     lets the heading's rule be its first. */
+  .doc-section > h2 {
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .doc-section > h2 + .download-list > li:first-child,
+  .doc-section > h2 + .defs > div:first-child,
+  .doc-section > h2 + .ruled-list > li:first-child {
+    border-top: 0;
+  }
+  /* A box under a ruled heading keeps the home page's 40px, so the two lines read as two. */
+  .doc-section > h2 + :is(.boxed, .cite-box) {
+    margin-top: 20px;
+  }
   .doc-section {
     display: flex;
     flex-direction: column;
@@ -1081,8 +1164,11 @@
     color: var(--accent-soft);
   }
   .cite-box {
-    background: var(--tint);
-    padding: 32px;
+    box-sizing: border-box;
+    border: 1px solid var(--rule);
+    border-top: 2px solid var(--accent);
+    background: var(--surface);
+    padding: var(--gutter);
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -1103,7 +1189,7 @@
   }
   @media (max-width: 47.99rem) {
     .cite-box {
-      padding: 24px 20px;
+      padding: 20px;
     }
   }
 
@@ -1256,6 +1342,11 @@
   .record-block.case {
     gap: 24px;
   }
+  /* Every block's heading sits on a rule: the lists draw their own; the case steps get one. */
+  .record-block.case .steps {
+    padding-top: 28px;
+    border-top: 1px solid var(--rule);
+  }
   .record-side {
     --n: 4;
     --min: 270px;
@@ -1290,6 +1381,23 @@
   .facts {
     margin: 0;
     border-bottom: 1px solid var(--rule);
+  }
+  .facts-box .facts,
+  .defs-box .defs {
+    border-bottom: 0;
+  }
+  .defs-box .defs > div:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .defs-box .defs > div:last-child {
+    padding-bottom: 0;
+  }
+  .facts-box .facts > div:last-child {
+    padding-bottom: 0;
+  }
+  .facts-box .facts > div:first-child {
+    padding-top: 0;
   }
   .facts > div {
     display: flex;
@@ -1468,6 +1576,15 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+  .form-aside.boxed {
+    align-self: flex-start;
+    gap: 0;
+  }
+  .form-aside.boxed .side-note + .side-note {
+    margin-top: 24px;
+    padding-top: 24px;
+    border-top: 1px solid var(--rule);
   }
   .side-note p {
     margin: 0;
