@@ -462,3 +462,12 @@ export async function rewriteCombined(client: ScanClient, model: string, input: 
   const res = await parseWith(client, model, { system: { text: COMBINE_PROMPT, cache: false }, message: combineMessage(input), schema: CombinedTextSchema, maxTokens: 4000, limits })
   return res.ok ? { ok: true, text: res.output, model: res.model, usage: res.usage } : res
 }
+
+// ---------------------------------------------------------------------------
+// Calls made elsewhere, the same way (a prepared update: ./update-calls.ts)
+// ---------------------------------------------------------------------------
+
+/** One structured call, made as every call here is made (parseWith): for the calls of a prepared update. */
+export function parseStructured<S extends z.ZodType>(client: ScanClient, model: string, req: ParseRequest<S>) {
+  return parseWith(client, model, req)
+}

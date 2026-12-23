@@ -192,9 +192,20 @@ export function buildGroupRecord(input: { reports: readonly LeadReport[]; leadId
  */
 export function attachGroup(
   current: IncidentDraftInput,
-  input: { reports: readonly LeadReport[]; recordId: string; leadId: string; today: string; newId?: () => string },
+  input: {
+    reports: readonly LeadReport[]
+    recordId: string
+    leadId: string
+    today: string
+    newId?: () => string
+    /** Reports added but not counted as independent reporting: copies or reprints of another source (a prepared update, ./update-proposal.ts). */
+    notCounted?: readonly string[]
+    /** How the editor notes name where each report came from (attachToRecord's noteLabel). */
+    noteLabel?: string
+  },
 ): Attachment & { reports: ReportAdded[] } {
   const { reports, recordId, leadId, today } = input
+  const notCounted = new Set(input.notCounted ?? [])
   const attach = (draft: IncidentDraftInput, r: LeadReport, group?: { stepsFrom: { date: string; what: string } }) =>
     attachToRecord(draft, {
       reading: group ? withEveryAgency(r.reading) : r.reading,
@@ -204,9 +215,11 @@ export function attachGroup(
       today,
       newId: input.newId,
       supportedSentences: r.reading.match?.incident_id === recordId ? r.reading.match.supported_sentences : undefined,
+      noteLabel: input.noteLabel,
       ...(group ? { keepLevel: true, stepsFrom: group.stepsFrom } : {}),
     })
-  if (reports.length <= 1) {
+  // One report counts by attachToRecord's own rule; one that must not count is added as one of a group, which counts only those that do.
+  if (reports.length <= 1 && !reports.some((r) => notCounted.has(r.id))) {
     const only = reports[0]
     if (!only) return { draft: structuredClone(current), changes: [], skipped: [], publicNote: '', citesArticle: false, statusChanged: false, reports: [] }
     const att = attach(current, only)
@@ -230,8 +243,8 @@ export function attachGroup(
     if (grew) {
       const n = att.draft.sources.length
       const source = att.draft.sources[n - 1]!
-      if (r.readInFull) counted.push(source)
-      else notes.push(headlineOnlyNote(n, source, r))
+      if (r.readInFull && !notCounted.has(r.id)) counted.push(source)
+      else if (!r.readInFull) notes.push(headlineOnlyNote(n, source, r))
     }
     added.push({ id: r.id, source: grew ? att.draft.sources.length : null, readInFull: r.readInFull, changes: att.changes })
     changes.push(...att.changes)

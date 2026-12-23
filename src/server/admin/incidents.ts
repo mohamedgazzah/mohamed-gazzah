@@ -220,7 +220,18 @@ export async function saveIncident(
   user: SessionUser,
   input: IncidentDraftInput,
   reason: string,
-  opts: { idPrefix?: 'US' | 'DEMO'; leadId?: string | null } = {},
+  opts: {
+    idPrefix?: 'US' | 'DEMO'
+    leadId?: string | null
+    /**
+     * For an existing record, in the same transaction once the record is locked
+     * and before it changes: a vote claims what it approves here, so a save and
+     * its claim stand or fall together (a prepared update, ./prepared-updates.ts).
+     */
+    beforeSave?: (tx: AdminTx, current: Incident) => Promise<void>
+    /** In the same transaction, once everything is saved, with the record's new revision. */
+    afterSave?: (tx: AdminTx, saved: { id: string; revision: number }) => Promise<void>
+  } = {},
 ): Promise<SaveResult> {
   if (!can.draft(user.role)) throw new WorkflowError('You cannot draft records.')
   const d = incidentDraftInput.parse(input)
@@ -243,11 +254,13 @@ export async function saveIncident(
     } else {
       const current = await lockIncident(tx, id)
       assertCanEdit(user, current)
+      await opts.beforeSave?.(tx, current)
       await tx.update(incidents).set(incidentValues(d)).where(eq(incidents.id, id))
       await audit(tx, user.id, 'incident.save', 'incident', id, { reason: why })
     }
     const newSourceIds = await syncChildren(tx, id, d, user.id)
     const [row] = await tx.select({ revision: incidents.revision }).from(incidents).where(eq(incidents.id, id))
+    await opts.afterSave?.(tx, { id, revision: row!.revision })
     return { id, revision: row!.revision, newSourceIds }
   })
 }
