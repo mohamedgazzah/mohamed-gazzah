@@ -462,15 +462,18 @@ after each save.
        page ("Prepare an update", with up to five article addresses to read as well); the
        update's page carries it on while it is open, and its cost is shown there. The job does
        the same as the news scan's account, called again and again until it answers
-       `"next": "done"`:
+       `"next": "done"` (the loop also stops on an answer without `next`, an error):
 
        ```
        url="https://your-domain.org/api/jobs/prepare-update?id=US-2026-0006&urls=https://example.org/a,https://example.org/b"
        while true; do
          out=$(curl -s --max-time 100 -H "Authorization: Bearer $CRON_SECRET" "$url")
          echo "$out"
-         echo "$out" | grep -q '"next":"done"' && break
-         echo "$out" | grep -q '"next":"wait"' && sleep 15 || sleep 2
+         case "$out" in
+           *'"next":"wait"'*) sleep 15 ;;
+           *'"next":"continue"'*) sleep 2 ;;
+           *) break ;;
+         esac
        done
        ```
 
@@ -482,7 +485,8 @@ after each save.
        15 seconds). `urls` is optional; `&restart=1` sets an open one aside and starts again. It
        answers 400 for a bad id or address, 404 for an unknown record, 409 for one that cannot
        have an update (never published, combined into another, excluded), 503 without the
-       Anthropic key, and 502 if it stopped (its `message` says why; call again to carry on). The
+       Anthropic key, and 502 if it stopped: a preparation that failed says why in its `message`,
+       and calling again prepares it anew; after an error (`error`), calling again carries on. The
        leads inbox lists the updates ready for a vote. Nothing in the record changes until an
        editor approves one.
 

@@ -187,7 +187,7 @@ function Progress({ view }: { view: UpdateView }) {
   )
 }
 
-const typeLabel = (t: string | null) => (t ? (SOURCE_TYPE_META[t as SourceType]?.label ?? t) : 'Not sorted')
+const typeLabel = (t: string | null) => (t ? (SOURCE_TYPE_META[t as SourceType]?.label ?? t) : '—')
 
 function SourceCells({ s }: { s: SourceRow }) {
   return (
@@ -198,7 +198,7 @@ function SourceCells({ s }: { s: SourceRow }) {
         </a>
         <span className="block text-sm text-muted">{s.outlet}</span>
         {s.note ? <span className="block text-sm">{s.note}</span> : null}
-        {s.copy ? <span className="block text-sm font-semibold">Copy or reprint: {s.copy} Cited, not counted as independent reporting.</span> : null}
+        {s.copy ? <span className="block text-sm font-semibold">{s.copy} Cited, not counted as independent reporting.</span> : null}
         {s.harassment ? <span className="block text-sm font-semibold">Part of the harassment, never a source: {s.harassment}</span> : null}
       </td>
       <td>{typeLabel(s.type)}</td>

@@ -767,11 +767,20 @@ export async function updateView(user: SessionUser, incidentId: string): Promise
   const proposed = p.proposed
   const textOf = new Map(p.texts.map((t) => [t.sourceId, t]))
   const byUrl = new Map(cands.map((c) => [sourceKey(c.readUrl ?? c.url), c]))
-  const sources: SourceRow[] = (proposed?.sources ?? loaded.draft.sources).map((s, i) => {
+  const listed = proposed?.sources ?? loaded.draft.sources
+  const numberOf = new Map(listed.map((s, i) => [sourceKey(s.url), i + 1]))
+  // What a copy copies: one of the record's sources ("[n]"), or another report found, by its number once added.
+  const copied = (of: string) => {
+    if (of.startsWith('[')) return of
+    const other = cands.find((o) => o.key === of)
+    const n = other ? numberOf.get(sourceKey(other.readUrl ?? other.url)) : undefined
+    return n ? `[${n}]` : other?.outlet ? `${other.outlet}’s report` : 'another report found'
+  }
+  const sources: SourceRow[] = listed.map((s, i) => {
     const isNew = i >= loaded.draft.sources.length
     const c = isNew ? byUrl.get(sourceKey(s.url)) : undefined
     const t = textOf.get(s.id)
-    const copy = c?.copyOf ? `${c.copyReason || 'A copy or reprint.'} (of ${c.copyOf.startsWith('[') ? c.copyOf : `the report ${c.copyOf}`})` : null
+    const copy = c?.copyOf ? `A copy or reprint of ${copied(c.copyOf)}: ${c.copyReason || 'Claude judged it a copy.'}` : null
     return {
       n: i + 1,
       outlet: s.outlet,
@@ -798,7 +807,8 @@ export async function updateView(user: SessionUser, incidentId: string): Promise
       published: c.publishedAt ? c.publishedAt.slice(0, 10) : null,
       isNew: true,
       readInFull: !!c.fromPage,
-      note: c.reason ?? (c.read ? null : 'Not read yet.'),
+      // The harassment's own line says why it is left out.
+      note: c.outcome === 'harassment' ? null : (c.reason ?? (c.read ? null : 'Not read yet.')),
       copy: null,
       harassment: c.outcome === 'harassment' ? (c.harassmentReason ?? 'Part of the harassment.') : null,
     }))

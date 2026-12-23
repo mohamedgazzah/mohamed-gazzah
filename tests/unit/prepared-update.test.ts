@@ -353,7 +353,7 @@ describe('the reports that match, sorted', () => {
     const byKey = Object.fromEntries(sorted.map((c) => [c.key, c]))
     expect(byKey.A).toMatchObject({ outcome: 'match', sourceType: 'news', copyOf: '[1]', copyReason: 'It runs the group’s press release word for word.', harassment: false })
     expect(byKey.B).toMatchObject({ outcome: 'match', sourceType: 'news', copyOf: null, harassment: false })
-    expect(byKey.C).toMatchObject({ outcome: 'harassment', harassment: true, harassmentReason: 'A video by the men who confronted the community, repeating their claims about the residents.' })
+    expect(byKey.C).toMatchObject({ outcome: 'harassment', harassment: true, sourceType: 'social_media', harassmentReason: 'A video by the men who confronted the community, repeating their claims about the residents.' })
     expect(byKey.D).toMatchObject({ outcome: 'failed' })
     expect(byKey.E).toMatchObject({ outcome: 'not_same' })
     expect(addedReports(sorted).map((c) => c.key)).toEqual(['B', 'A'])

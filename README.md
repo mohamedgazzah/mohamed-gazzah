@@ -92,15 +92,19 @@ Reset the local database at any time with `npm run db:setup -- --reset`.
 
 An editor starts one from the record's page ("Prepare an update"). The job does the same as the
 news scan's account, for a record published at least once (DECISIONS.md, item 100). Call it until
-it answers `"next": "done"`, then read and vote on it at the `page` it gives:
+it answers `"next": "done"`, then read and vote on it at the `page` it gives (the loop also stops
+on an answer without `next`, an error, and prints it):
 
 ```
 url="https://your-domain.org/api/jobs/prepare-update?id=US-2026-0006&urls=https://example.org/a,https://example.org/b"
 while true; do
   out=$(curl -s --max-time 100 -H "Authorization: Bearer $CRON_SECRET" "$url")
   echo "$out"
-  echo "$out" | grep -q '"next":"done"' && break
-  echo "$out" | grep -q '"next":"wait"' && sleep 15 || sleep 2
+  case "$out" in
+    *'"next":"wait"'*) sleep 15 ;;
+    *'"next":"continue"'*) sleep 2 ;;
+    *) break ;;
+  esac
 done
 ```
 

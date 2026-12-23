@@ -303,8 +303,9 @@ describe('Approve, with one editor', () => {
       [2, true],
       [3, true],
     ])
-    expect(view.sources[2]!.copy).toMatch(/word for word/)
-    expect(view.others.find((o) => o.url === s.urls.video)!.harassment).toMatch(/confronted the community/)
+    expect(view.sources[2]!.copy).toBe('A copy or reprint of [1]: It runs the group’s press release word for word.')
+    // The harassment listed with its kind and why, once.
+    expect(view.others.find((o) => o.url === s.urls.video)).toMatchObject({ type: 'social_media', note: null, harassment: expect.stringMatching(/confronted the community/) })
     expect(view.changeLog.at(-1)).toMatchObject({ action: 'updated', note: PUBLIC_NOTE })
 
     await expect(approveUpdate(owner, recordId, proposalId, 'not-what-was-shown')).rejects.toThrow(/changed since the page was opened/)

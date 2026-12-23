@@ -5,7 +5,7 @@ import { RecordEditor } from '@/components/admin/RecordEditor'
 import { StatusPill } from '@/components/admin/StatusPill'
 import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { formatDate, formatPlace, formatTimestamp } from '@/lib/format'
-import { MAX_GIVEN_URLS, UPDATE_STATUS_LABELS } from '@/lib/prepared-update'
+import { MAX_GIVEN_URLS } from '@/lib/prepared-update'
 import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { incidentPath } from '@/lib/slug'
 import { stateByFips } from '@/lib/states'
@@ -495,10 +495,7 @@ function PreparedUpdatePanel({ incidentId, proposal: p, live }: { incidentId: st
         The record read again from its sources, with the coverage found since, and written again whole: for you to read, field by field, and vote on. Nothing
         changes until you approve it{live ? '' : '; once it is approved and published, the record is public again'}.
       </p>
-      <p className="text-base">
-        <span className="text-muted">{p ? `${UPDATE_STATUS_LABELS[p.status]}. ` : ''}</span>
-        {line}
-      </p>
+      <p className="text-base">{line}</p>
       {p ? (
         <p>
           <Link href={updatePage(incidentId)} className={open ? 'btn min-h-9' : ''}>

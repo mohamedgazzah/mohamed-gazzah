@@ -215,10 +215,18 @@ export function applyClasses(
     if (c.outcome !== 'match') return c
     const k = byKey.get(c.key)
     if (!k) return { ...c, outcome: 'failed', reason: 'Claude did not say what kind of report it is, or whether it is part of the harassment: left out to be safe. Add it by hand if it belongs.' }
-    if (k.harassment) {
-      return { ...c, outcome: 'harassment', harassment: true, harassmentReason: squash(k.harassment_reason) || 'Claude judged it part of the harassment.', reason: 'Part of the harassment: listed, never added, and nothing in it is used.' }
-    }
     const type = k.source_type.trim()
+    if (k.harassment) {
+      return {
+        ...c,
+        outcome: 'harassment',
+        harassment: true,
+        // Its kind is shown where it is listed; it is never a source.
+        ...(oneOf(SOURCE_TYPES, type) ? { sourceType: type } : {}),
+        harassmentReason: squash(k.harassment_reason) || 'Claude judged it part of the harassment.',
+        reason: 'Part of the harassment: listed, never added, and nothing in it is used.',
+      }
+    }
     const sourceType: SourceType = oneOf(SOURCE_TYPES, type) ? type : 'news'
     const raw = k.copy_of.trim().toUpperCase()
     const n = /^\[?(\d{1,3})\]?$/.exec(raw)?.[1]
