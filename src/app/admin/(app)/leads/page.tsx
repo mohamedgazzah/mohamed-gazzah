@@ -178,12 +178,17 @@ export default async function LeadsPage(props: PageProps<'/admin/leads'>) {
                   {l.reports > 1 ? 'Best-informed report' : 'Report'}: {l.headline}
                 </p>
               ) : null}
-              {l.reports > 1 ? <p className="mt-1 text-sm">{l.reports} news reports of this incident</p> : null}
+              {l.reports > 1 ? (
+                <p className="mt-1 text-sm">
+                  {l.reports} {l.source === 'research' ? 'sources' : 'news reports'} of this incident
+                </p>
+              ) : null}
               {filter === 'auto_closed' && l.triageReason ? (
                 <p className="mt-1 text-sm">Closed: {l.triageReason.slice(AUTO_CLOSED_REASON_PREFIX.length)}</p>
               ) : l.scan ? (
                 <p className="mt-1 text-sm">
-                  Scan: {RELEVANCE_LABELS[l.scan.relevance]} ({l.scan.confidence} confidence)
+                  {/* Research's reading of a research lead's source (DECISIONS.md, item 107), not the scan's. */}
+                  {l.source === 'research' ? 'Research' : 'Scan'}: {RELEVANCE_LABELS[l.scan.relevance]} ({l.scan.confidence} confidence)
                   {l.scan.city || l.scan.state_code ? ` · ${[l.scan.city, l.scan.state_code].filter(Boolean).join(', ')}` : ''}
                   {l.scan.incident_types.length ? ` · ${l.scan.incident_types.map((t) => INCIDENT_TYPE_META[t].label).join(', ')}` : ''}
                   {l.scan.possible_duplicates.length ? ` · possible duplicate of ${l.scan.possible_duplicates.join(', ')}` : ''}
