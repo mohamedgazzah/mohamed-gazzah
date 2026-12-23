@@ -1254,6 +1254,44 @@ and components stand.
        several reports is still not published by itself; an editor builds and votes on its
        record.
 
+## Reading the inbox again in full (December 23, 2026)
+
+103. **Articles of open leads that the scan read from their headline only are looked up again,
+     at a pace GDELT allows, and read again in full** (the owner, December 23, 2026: "Yes, write
+     the job and run it"). After the sort of item 102, the inbox had 66 open leads with 467
+     articles, and 56 of those leads had no article read in full. During the look back, GDELT,
+     through which the scan finds a Google News item's own article (item 98), did not answer most
+     lookups in time. A headline alone rarely says which incident a follow-up story is about, or
+     whether it reports one at all. A report read from its headline only does not count toward
+     independent reporting (V2).
+     - **Which articles.** `rereadLeads()` (src/server/jobs/news/reread.ts) looks at the reports
+       of open leads (made by the scan, untriaged, of the last 120 days) that were read from their
+       headline only. The leads with the fewest reports read in full go first, then those with
+       the fewest reports. One article of each lead is taken in turn, until a lead has three
+       read in full or eight of its articles were looked up. Within a lead, an outlet not yet
+       read in full goes first, then the earliest published. A lead with three read in full is
+       left as it is.
+     - **How.** A Google News item is looked up in GDELT by its headline, as the scan does: one
+       request at a time, at least 8 seconds apart (GDELT allows one every 5), and further apart,
+       up to 30 seconds, while GDELT does not answer. Any other address is read again from its
+       page. A page found is read by the model as a new article is, with the known incidents it
+       may report. The article then has its publisher's address and headline, and this new
+       reading. It stays a report of its lead, and the lead shows its best-informed article. What
+       the new reading cost is added to what the first one cost.
+     - **What is marked.** Each lookup is kept with the article (`reread`): read, not found, the
+       same article as one the scan has already (not read again), GDELT did not answer, or the
+       reading failed. An article not found is not looked up again. One that GDELT did not answer
+       for, or whose reading failed, is tried again after 30 minutes, three times in all.
+     - **What follows.** A lead whose every reading now says to close it (not relevant, a roundup,
+       outside the United States) is closed the way the scan closes such leads (item 95). The job
+       publishes nothing. It joins and splits no leads: the sort of the inbox (item 102) and the
+       regrouping do that with the new readings. It changes no lead an editor has triaged.
+     - **Running it.** `/api/jobs/news-reread` answers at once (202) and works for about four
+       and a half minutes; called again, it goes on with the articles left. `?dry=1` lists what
+       it would look up, by lead, and `?max=N` caps the readings of one run (40 by default). Each
+       run is in the audit log (`inbox.reread`), with every article it looked up, and each
+       reading before and after.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.

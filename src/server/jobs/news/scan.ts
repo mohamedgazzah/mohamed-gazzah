@@ -683,7 +683,7 @@ async function publishFromNews(c: Candidate, reading: Reading, opts: { cap: Publ
 }
 
 /** The article's own details from its page, for a complete lead or source. `foundVia`: the Google News link it was found through. */
-function articleDetails(c: Candidate, read: ArticleRead, foundVia?: string | null): ArticleDetails {
+export function articleDetails(c: Pick<Candidate, 'outlet' | 'publishedAt'>, read: ArticleRead, foundVia?: string | null): ArticleDetails {
   return {
     outlet: read.meta?.siteName ?? c.outlet ?? null,
     title: read.meta?.title ?? null,
