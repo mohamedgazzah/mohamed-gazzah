@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, like } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { GET as rereadRoute } from '@/app/api/jobs/news-reread/route'
 import { adminDb } from '@/db/admin'
 import { NEWS_SCAN_ACTOR_ID, auditLog, leads, newsCandidates } from '@/db/schema'
 import type { NewsAssessment, StoredAssessment } from '@/lib/news-assessment'
@@ -285,5 +286,39 @@ describe('reading again in full', () => {
     const urbana = await candidate(made.urbana!.candidate.id)
     expect(urbana).toMatchObject({ url: PAGES.urbana, headline: HEADLINES.urbana })
     expect(urbana.assessment).toMatchObject({ state_code: 'IL', reread: { outcome: 'read', tries: 2 } })
+  })
+})
+
+describe('the web search trial', () => {
+  it('searches with the model asked for, only one whose list prices are known, for the articles it is given', async () => {
+    const saved = { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY, NEWS_SCAN_AI: process.env.NEWS_SCAN_AI }
+    // A client is made but never called: no article asked for exists, so nothing is searched for.
+    process.env.ANTHROPIC_API_KEY = 'test-key'
+    delete process.env.NEWS_SCAN_AI
+    const call = (query: string, secret = process.env.CRON_SECRET) =>
+      rereadRoute(new Request(`http://localhost/api/jobs/news-reread?${query}`, { headers: { authorization: `Bearer ${secret}` } }))
+    try {
+      const missing = randomUUID()
+      const asked = await call(`trial=1&ids=${missing}&model=claude-haiku-5-5`)
+      expect(asked.status).toBe(200)
+      expect(await asked.json()).toMatchObject({
+        ok: true,
+        trial: true,
+        model: 'claude-haiku-5-5',
+        rows: [],
+        skipped: [{ candidate: missing, why: 'no such article' }],
+        totals: { looked: 0, cost: 0 },
+      })
+      const unpriced = await call(`trial=1&ids=${missing}&model=another-model`)
+      expect(unpriced.status).toBe(400)
+      expect(await unpriced.json()).toMatchObject({ ok: false, error: expect.stringContaining('list prices') })
+      expect((await call('trial=1&ids=not-an-id&model=claude-haiku-5-5')).status).toBe(400)
+      expect((await call(`trial=1&ids=${missing}`, 'wrong')).status).toBe(401)
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name]
+        else process.env[name] = value
+      }
+    }
   })
 })

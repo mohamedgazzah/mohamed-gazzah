@@ -1391,6 +1391,18 @@ and components stand.
        a dollar. If it finds and reads 15 or more, and the owner agrees, the re-read job looks
        articles up with it instead of GDELT, and what is read in full is decided by this
        measure.
+     - **The first run** (December 23, 2026), with the scan's model: lookups cost more than
+       expected, so it stopped after 10 of the 20 articles, at $0.93. Of the 10, 8 were found at
+       their outlet and read in full, each the right page. NJ.com's article came up only as
+       Yahoo's copy, which the checks turned away, and the New York Times one was in no result. A
+       lookup cost 9 cents on average, 7 with one search and 15 with two; 86% of it was the
+       model reading the results.
+     - **The low-cost model** (the owner, December 23, 2026: "test Haiku on the 20 articles
+       first"). The model only writes the searches, and the code checks every page, so a
+       cheaper model cannot let a wrong page in. `&model=` has the trial search with another
+       model whose list prices are known (src/server/jobs/news/cost.ts): Claude Haiku 5.5, at
+       $0.10 a million tokens in and $0.50 out, five times that for a call over 100,000
+       tokens. It is run on the same 20 articles.
 
 ## Open questions (**Ask**)
 

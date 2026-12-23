@@ -198,6 +198,22 @@ describe('a trial lookup', () => {
     expect(row.cost).toBeCloseTo(0.036 + 0.006 + 0.01, 4)
   })
 
+  it('prices a lookup by the model that answered, the low-cost one at its own prices, and asks no fallback of a model that has none', async () => {
+    const haiku = 'claude-haiku-5-5'
+    const { client, sent } = model([searched(`"${HEADLINE}" WTST`), results([{ url: URL_OF_PAGE, title: `${HEADLINE} | WTST` }]), { type: 'text', text: URL_OF_PAGE }], { input_tokens: 20_000, output_tokens: 400 })
+    const { fetchImpl } = publisher({ [URL_OF_PAGE]: page(paragraphs(12), ld({ wordCount: 600 })) })
+    const row = await trialLookup(client, haiku, fetchImpl, article, options)
+    expect(sent[0]).toMatchObject({ model: haiku, output_config: { effort: 'low' } })
+    expect(sent[0]).not.toHaveProperty('betas')
+    expect(sent[0]).not.toHaveProperty('fallbacks')
+    expect(row).toMatchObject({ found: { url: URL_OF_PAGE, how: 'domain' }, read: { verdict: 'full' } })
+    // 20,000 tokens in and 400 out at $0.10 and $0.50 per million, and one search.
+    expect(row.cost).toBeCloseTo(0.002 + 0.0002 + 0.01, 4)
+    // The scan's model asks for the server's fallback on a refusal.
+    await trialLookup(client, DEFAULT_SCAN_MODEL, fetchImpl, article, options)
+    expect(sent[1]).toMatchObject({ betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
+  })
+
   it('says why when nothing it found is the outlet’s page for the headline', async () => {
     const { client } = model([searched(`"${HEADLINE}" WTST`), results([{ url: 'https://www.other.com/story', title: 'Another story' }])])
     const row = await trialLookup(client, DEFAULT_SCAN_MODEL, publisher({}).fetchImpl, article, options)

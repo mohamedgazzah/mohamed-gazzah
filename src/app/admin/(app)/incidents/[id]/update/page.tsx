@@ -11,7 +11,7 @@ import { MAX_CANDIDATES, MAX_GIVEN_URLS, UPDATE_PHASE_LABELS, UPDATE_PHASES, UPD
 import { caseOptions } from '@/server/admin/cases'
 import { updateView, type SourceRow, type UpdateView } from '@/server/admin/prepared-updates'
 import { requireUser } from '@/server/admin/session'
-import { LIST_PRICES_NAME, listPriceCost } from '@/server/jobs/news/cost'
+import { listPriceCost, listPricesName } from '@/server/jobs/news/cost'
 import { approveUpdateAction, discardUpdateAction, prepareUpdateAction } from '../../../../_actions/prepared-updates'
 
 export const metadata = { title: 'Prepared update' }
@@ -382,7 +382,7 @@ function Cost({ view }: { view: UpdateView }) {
     <p className="border-t border-rule pt-3 text-sm text-muted tabular">
       Claude’s work on it: {plural(view.proposal.state.calls?.length ?? 0, 'call')}; tokens: {formatNumber(t.input)} input, {formatNumber(t.cacheRead)} cached input read,{' '}
       {formatNumber(t.cacheWrite)} written to cache, {formatNumber(t.output)} output
-      {cost !== null ? ` · about $${cost.toFixed(2)} at ${LIST_PRICES_NAME}` : ''}.
+      {cost !== null ? ` · about $${cost.toFixed(2)} at ${listPricesName(model)}` : ''}.
     </p>
   )
 }

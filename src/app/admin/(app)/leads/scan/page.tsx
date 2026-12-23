@@ -6,7 +6,7 @@ import { RELEVANCE_LABELS } from '@/lib/news-assessment'
 import { listScanCandidates, scanSummary } from '@/server/admin/news'
 import { requireUser } from '@/server/admin/session'
 import { DEFAULT_SCAN_MODEL } from '@/server/jobs/news/assess'
-import { LIST_PRICES_NAME, listPriceCost } from '@/server/jobs/news/cost'
+import { listPriceCost, listPricesName } from '@/server/jobs/news/cost'
 
 export const metadata = { title: 'Morning news scan' }
 
@@ -72,7 +72,7 @@ export default async function ScanLogPage(props: PageProps<'/admin/leads/scan'>)
         <p className="mt-2 text-sm text-muted tabular">
           Tokens: {formatNumber(t.input)} input, {formatNumber(t.cacheRead)} cached input read, {formatNumber(t.cacheWrite)} written to cache,{' '}
           {formatNumber(t.output)} output
-          {cost !== null && t.input + t.output > 0 ? ` · about $${cost.toFixed(2)} at ${LIST_PRICES_NAME}` : ''}.
+          {cost !== null && t.input + t.output > 0 ? ` · about $${cost.toFixed(2)} at ${listPricesName(model)}` : ''}.
         </p>
       </section>
 
