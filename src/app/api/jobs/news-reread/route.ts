@@ -9,6 +9,7 @@ import { searchClientFromEnv } from '@/server/jobs/news/websearch'
 
 export const dynamic = 'force-dynamic'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const DOMAIN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i
 // Five minutes: GDELT is asked once every eight seconds or more, and each article found is read by the model.
 export const maxDuration = 300
 
@@ -26,7 +27,8 @@ export const maxDuration = 300
  *   on those articles (TRIAL_MAX at most) and answers with what it found,
  *   read and cost, changing nothing. `&model=` has another model search, one
  *   whose list prices are known (src/server/jobs/news/cost.ts); the scan's
- *   searches otherwise.
+ *   searches otherwise. `&domains=` gives each article's outlet domain, in the
+ *   order of the ids (empty for none): its search is then of that site only.
  */
 export async function GET(request: Request) {
   if (!authorizedJob(request)) return new Response('Unauthorized', { status: 401 })
@@ -47,7 +49,11 @@ export async function GET(request: Request) {
     if (asked !== null && !hasListPrices(asked))
       return Response.json({ job: 'news-reread', ok: false, error: 'model takes a model whose list prices are known (src/server/jobs/news/cost.ts).' }, { status: 400 })
     const searcher = asked ?? model
-    const r = await searchTrial({ client: search, model: searcher, ids, limits: { timeoutMs: 50_000, maxRetries: 0 }, pageTimeoutMs: 12_000 })
+    const given = params.get('domains')?.split(',').map((d) => d.trim().toLowerCase())
+    if (given && (given.length !== ids.length || !given.every((d) => d === '' || DOMAIN.test(d))))
+      return Response.json({ job: 'news-reread', ok: false, error: 'domains takes one domain or nothing for each id, in their order, separated by commas.' }, { status: 400 })
+    const domains = given ? Object.fromEntries(ids.flatMap((id, i) => (given[i] ? [[id, given[i]!]] : []))) : undefined
+    const r = await searchTrial({ client: search, model: searcher, ids, domains, limits: { timeoutMs: 50_000, maxRetries: 0 }, pageTimeoutMs: 12_000 })
     return Response.json({ job: 'news-reread', ok: true, trial: true, model: searcher, ...r })
   }
   const limits = { timeoutMs: 90_000, maxRetries: 0 }

@@ -214,6 +214,20 @@ describe('a trial lookup', () => {
     expect(sent[1]).toMatchObject({ betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
   })
 
+  it('searches the outlet’s site only when its domain is known, and takes a page there as the outlet’s, whatever its name', async () => {
+    // The station's site does not carry its call letters, and names itself otherwise.
+    const ON_SITE = 'https://ch9now.com/news/officials-condemn-threat-against-testville-islamic-center'
+    const found = [searched(`"${HEADLINE}" WTST`), results([{ url: ON_SITE, title: `${HEADLINE} | Channel 9` }])]
+    const pages = { [ON_SITE]: page(paragraphs(12)).replace('content="WTST"', 'content="Channel 9"') }
+    const unknown = await trialLookup(model(found).client, DEFAULT_SCAN_MODEL, publisher(pages).fetchImpl, article, options)
+    expect(unknown).toMatchObject({ found: null, why: 'the web search’s article with this headline is from another outlet (ch9now.com)' })
+    const { client, sent } = model(found)
+    const known = await trialLookup(client, DEFAULT_SCAN_MODEL, publisher(pages).fetchImpl, { ...article, domain: 'www.ch9now.com' }, options)
+    expect((sent[0]!.tools as Record<string, unknown>[])[0]).toMatchObject({ allowed_domains: ['www.ch9now.com'] })
+    expect(sent[0]!.messages).toEqual([{ role: 'user', content: `Headline: ${HEADLINE}\nOutlet: WTST\nIts website: www.ch9now.com\nPublished: 2026-12-10` }])
+    expect(known).toMatchObject({ domain: 'www.ch9now.com', found: { url: ON_SITE, how: 'domain' }, read: { verdict: 'full' } })
+  })
+
   it('says why when nothing it found is the outlet’s page for the headline', async () => {
     const { client } = model([searched(`"${HEADLINE}" WTST`), results([{ url: 'https://www.other.com/story', title: 'Another story' }])])
     const row = await trialLookup(client, DEFAULT_SCAN_MODEL, publisher({}).fetchImpl, article, options)
