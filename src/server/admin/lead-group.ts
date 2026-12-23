@@ -26,7 +26,7 @@ import { independentOutlets } from '@/lib/news-sources'
 import type { IncidentDraftInput, SourceInput } from '@/lib/validation'
 import { agencyNamesOf } from '@/server/jobs/news/autopublish'
 import { incidentSentences, summarySentences } from '@/server/jobs/news/coverage'
-import { AUTHORITY_SOURCES, attachToRecord, buildLeadRecord, confirmedLine, type Attachment, type BuiltRecord, type LeadArticle, type Place } from './lead-proposal'
+import { AUTHORITY_SOURCES, attachToRecord, buildLeadRecord, confirmedLine, NO_CITY, type Attachment, type BuiltRecord, type LeadArticle, type Place } from './lead-proposal'
 
 /** One report of the lead's incident: an article the scan read and linked to the lead. */
 export type LeadReport = {
@@ -204,7 +204,14 @@ export function buildGroupRecord(input: { reports: readonly LeadReport[]; leadId
       : []),
     ...(level?.raised ? [level.line] : []),
   ]
-  const empty = [...built.empty, ...(level && !level.raised ? [level.line] : []), ...skipped]
+  // A city a later report gives (attachToRecord) has no map position: the place was looked up for the first report's.
+  const cityLater = !built.draft.city && draft.city
+  const empty = [
+    ...built.empty.filter((e) => !(cityLater && e === NO_CITY)),
+    ...(cityLater ? [`Map position: none, so the map shows it by state; the city, ${draft.city}, is from a later report.`] : []),
+    ...(level && !level.raised ? [level.line] : []),
+    ...skipped,
+  ]
   return { draft, filled, missing: built.missing, empty, reports: added }
 }
 

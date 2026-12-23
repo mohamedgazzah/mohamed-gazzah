@@ -13,7 +13,7 @@ import { latestFinding } from '@/lib/official-finding'
 import { lintSummary } from '@/lib/summary'
 import { incidentDraftInput } from '@/lib/validation'
 import { attachGroup, buildGroupRecord, type LeadReport } from '@/server/admin/lead-group'
-import { buildLeadRecord, type LeadArticle } from '@/server/admin/lead-proposal'
+import { buildLeadRecord, NO_CITY, type LeadArticle } from '@/server/admin/lead-proposal'
 import { NOT_STATED } from '../fixtures/news'
 
 const TODAY = '2026-12-22'
@@ -200,6 +200,43 @@ describe('the record built from every report of the incident', () => {
       ['vague', 2],
     ])
   })
+
+  it('takes the city from a later report when the best-informed names only the state, and only from a report of that state', () => {
+    const stateOnly: LeadReport = { ...WISN, id: 'state-only', reading: reading({ city: null }) }
+    const built = group([stateOnly, AFRO])
+    expect(built.draft!.city).toBe('Milwaukee')
+    expect(built.draft!.locationPrecision).toBe('city')
+    expect(built.reports.find((r) => r.id === 'afro')!.changes).toContain('Fills in what the record leaves unstated, as the article reports: city: Milwaukee.')
+    expect(built.empty).not.toContain(NO_CITY)
+    expect(built.empty).toContain('Map position: none, so the map shows it by state; the city, Milwaukee, is from a later report.')
+    expect(incidentDraftInput.safeParse(built.draft).success).toBe(true)
+    // A report that places it in another state gives no city of this one.
+    const elsewhere: LeadReport = { ...AFRO, id: 'elsewhere', reading: { ...AFRO.reading, city: 'Chicago', state_code: 'IL' } }
+    const kept = group([stateOnly, elsewhere])
+    expect(kept.draft!.city).toBeNull()
+    expect(kept.draft!.locationPrecision).toBe('state')
+    expect(kept.empty).toContain(NO_CITY)
+  })
+
+  it('takes the day from a later report when the best-informed gives only the month or the year, and only a day within it', () => {
+    const month: LeadReport = { ...WISN, id: 'month', reading: reading({ incident_date: '2026-12-01', date_precision: 'month' }) }
+    const day: LeadReport = { ...AFRO, id: 'day', reading: { ...AFRO.reading, incident_date: '2026-12-18', date_precision: 'day' } }
+    const built = group([month, day])
+    expect([built.draft!.dateStart, built.draft!.datePrecision]).toEqual(['2026-12-18', 'day'])
+    expect(built.reports.find((r) => r.id === 'day')!.changes).toContain('Fills in what the record leaves unstated, as the article reports: date: Dec 18, 2026.')
+    expect(incidentDraftInput.safeParse(built.draft).success).toBe(true)
+    // Only the year: the month a report gives, within it.
+    const year: LeadReport = { ...WISN, id: 'year', reading: reading({ incident_date: '2026-01-01', date_precision: 'year' }) }
+    const inMonth: LeadReport = { ...AFRO, id: 'in-month', reading: { ...AFRO.reading, incident_date: '2026-12-01', date_precision: 'month' } }
+    expect([group([year, inMonth]).draft!.dateStart, group([year, inMonth]).draft!.datePrecision]).toEqual(['2026-12-01', 'month'])
+    // A day in another month is another account of when, not a closer one: the record keeps its own.
+    const otherMonth: LeadReport = { ...AFRO, id: 'other-month', reading: { ...AFRO.reading, incident_date: '2026-11-28', date_precision: 'day' } }
+    const kept = group([month, otherMonth])
+    expect([kept.draft!.dateStart, kept.draft!.datePrecision]).toEqual(['2026-12-01', 'month'])
+    expect(kept.reports.find((r) => r.id === 'other-month')!.changes.join(' ')).not.toMatch(/date:/)
+    // A record dated to the day keeps its day.
+    expect(group([WISN, { ...day, reading: { ...day.reading, incident_date: '2026-12-17' } }]).draft!.dateStart).toBe('2026-12-18')
+  })
 })
 
 describe('the agencies, findings and legal steps of every report', () => {
@@ -339,6 +376,22 @@ describe('every report added to the record it reports', () => {
     expect(att.changes.some((c) => c.startsWith('Verification'))).toBe(false)
     const one = attachGroup(cited, { reports: [onRecord(AFRO)], recordId: 'US-2026-0900', leadId: LEAD, today: TODAY, newId: ids() })
     expect(one.draft.verificationLevel).toBe('V2')
+  })
+
+  it('fills in the city of a record that names only the state, from a report of that state', () => {
+    const stateOnly = buildLeadRecord({
+      reading: reading({ city: null }),
+      model: 'claude-opus-5-5',
+      article: article({ url: 'https://www.wpr.org/news/wisconsin-mosque-shooting', headline: 'Two killed at a Wisconsin mosque', outlet: 'Wisconsin Public Radio' }),
+      leadId: 'lead-0',
+      today: TODAY,
+      newId: ids(),
+    }).draft!
+    expect([stateOnly.city, stateOnly.locationPrecision]).toEqual([null, 'state'])
+    const att = attachGroup(stateOnly, { reports: [onRecord(WISN)], recordId: 'US-2026-0900', leadId: LEAD, today: TODAY, newId: ids() })
+    expect([att.draft.city, att.draft.locationPrecision]).toEqual(['Milwaukee', 'city'])
+    expect(att.changes).toContain('Fills in what the record leaves unstated, as the article reports: city: Milwaukee.')
+    expect(incidentDraftInput.safeParse(att.draft).success).toBe(true)
   })
 
   it('does not count a headline toward V2', () => {

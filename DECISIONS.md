@@ -1598,8 +1598,9 @@ and components stand.
        (Readability; PDFs as text), and up to four passages quoted from it word for word. A
        checker reads every page again and refuses an incident whose page cannot be read in full
        or whose quotes are not on it. A site that refuses an automated reader (403, a bot check,
-       a paywall: CAIR's site, the FBI's, AP's, CourtListener among others) is never got around:
-       the incident is found elsewhere or left out.
+       a paywall: CAIR's web pages, the FBI's, AP's, CourtListener among others) is never got
+       around: the incident is found elsewhere or left out. (CAIR's report a year after September
+       11, a PDF on its site, is served to the reader, and is cited.)
      - **The import** (`POST /api/jobs/research-import`, `?dry=1` to see it first;
        src/server/jobs/research/import.ts). Up to 50 incidents a call. Each becomes a lead with
        the new source **Research** (`research`), and each of its sources one of the lead's
@@ -1630,6 +1631,27 @@ and components stand.
      - **The daily limit is $6 until the reading queue is cleared** (`MODEL_DAILY_LIMIT_USD=6`,
        set in Vercel on December 23 with the owner's yes; item 106's $3.20 applies again when the
        variable is deleted). It concerns the site's own model calls only.
+     - **Which source a record is built from**: the best-informed, as for the scan's reports (item
+       98), and of sources that inform it equally well, the more authoritative kind: a court
+       record, a prosecutor's or the police's release, then a government report, the news, a
+       study, and last an advocate's or a person's own account; then the one with the more exact
+       date (src/server/jobs/news/groups.ts, informed). Research files an incident's sources at
+       one moment, so the choice among equals had fallen to the sources' random ids: the graffiti
+       in Sterling, Virginia, in 2001 was built from CAIR's account (dated September 17) or the
+       Civil Rights Commission committees' report (September 12) by chance; it is now the
+       report's. The kind and the date weigh only among equals, so a source with a fuller account
+       is never set aside for a sparser one. The scan's own articles have no kind and count as
+       news.
+     - **A day from a later source**: when the record's source gives only the month or the year
+       and another dates the incident within it, the record takes that day (or month), and the
+       line beside that source says so (attachToRecord). A date in another month is another
+       account, not a closer one, and changes nothing.
+     - **A city from a later source**: when the best-informed source of an incident names only
+       the state and another source places it in a city of that state, the record takes the city
+       from that source, with what else the record leaves unstated (deaths, injuries, who was
+       targeted), and the line beside that source says so (src/server/admin/lead-proposal.ts,
+       attachToRecord). Its map position stays by state: the place is looked up for the first
+       source's city. The same holds for an article added to a record already on the site.
      - **Open**: whether records from the FBI's yearly counts alone (no incident named) belong in
        the record; they are not imported.
 

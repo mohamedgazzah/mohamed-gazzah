@@ -124,20 +124,32 @@ export function readInFull(m: Pick<Member, 'url' | 'assessment'>): boolean {
 }
 
 const CONFIDENCE_RANK = { high: 2, medium: 1, low: 0 } as const
+/**
+ * Of sources that inform the record equally well, the more authoritative kind:
+ * an official record, then a government report, the news, a study, and last
+ * an advocate's or a person's own account. Only research gives a source's
+ * kind; the scan's own articles count as news (DECISIONS.md, item 107).
+ */
+const KIND_RANK: Partial<Record<string, number>> = { court_record: 4, prosecutor: 4, police: 4, government: 3, news: 2, academic: 1 }
+/** Then the more exact date: to the day (as a reading that does not say is taken), the month, or only the year. */
+const PRECISION_RANK = { day: 3, month: 2, year: 1 } as const
 
-/** How well an article informs its incident's record: relevant, the place, read in full, the date, the type, the confidence, then how much it states. */
+/** How well an article informs its incident's record: relevant, the place, read in full, the date, the type, the confidence, how much it states; then, among equals, the kind of source and how exact its date is. */
 function informed(m: Pick<Member, 'url' | 'assessment'>): number[] {
   const a = m.assessment
   if (!a) return [-1]
   const stated = [a.incident_date, a.city, a.state_code, a.target_type, a.severity, a.legal_status, a.deaths, a.injuries].filter((v) => v !== null && v !== undefined).length
+  const dated = !!validIso(a.incident_date)
   return [
     a.relevance === 'not_relevant' ? 0 : 1,
     a.state_code ? 1 : 0,
     readInFull(m) ? 1 : 0,
-    validIso(a.incident_date) ? 1 : 0,
+    dated ? 1 : 0,
     a.incident_types.length ? 1 : 0,
     CONFIDENCE_RANK[a.confidence] ?? 0,
     stated + a.incident_types.length + a.bias_indicators.length + (a.public_summary?.length ?? 0) + (a.legal_steps?.length ?? 0) + (a.statements?.length ?? 0),
+    KIND_RANK[a.article?.source_type ?? 'news'] ?? 0,
+    dated ? PRECISION_RANK[a.date_precision ?? 'day'] : 0,
   ]
 }
 

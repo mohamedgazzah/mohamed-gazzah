@@ -189,8 +189,8 @@ beforeEach(async () => {
   sameIncident = { same_incident_as: 'none', confidence: 'low', reason: 'Different incidents.', supported_sentences: [], new_information: false }
   gdeltStatus = 200
   asked = []
-  // Each test reads only its own articles.
-  await adminDb().update(newsCandidates).set({ status: 'skipped' }).where(inArray(newsCandidates.status, ['pending', 'working']))
+  // Each test reads only its own articles: none another left waiting, nor unread with a lookup due.
+  await adminDb().update(newsCandidates).set({ status: 'skipped' }).where(inArray(newsCandidates.status, ['pending', 'working', 'unread']))
 })
 
 describe('morning news scan', () => {
