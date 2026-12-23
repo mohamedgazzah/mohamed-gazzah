@@ -43,6 +43,10 @@ const MESSAGES: Record<string, string> = {
   combine_requires_live_records: 'Both records must be published to be combined.',
   combine_sources_missing: 'The kept record’s published version must cite every source of the other record first, so that nothing is lost.',
   combine_via_combine_incidents_only: 'Records are combined only through the combine step.',
+  combine_requires_one_state: 'Records in different states describe different incidents and cannot be combined.',
+  separate_requires_senior_editor: 'Only senior editors can separate combined records.',
+  separate_requires_note: 'Give the reason for separating the records.',
+  separate_requires_combined: 'That record is not combined into this one.',
   update_starts_preparing: 'A prepared update starts empty and is filled in as it is prepared.',
   update_actor_mismatch: 'A prepared update is recorded by the signed-in editor.',
   update_requires_editor: 'Only editors, senior editors and admins can prepare, approve or discard an update.',
@@ -59,7 +63,7 @@ const MESSAGES: Record<string, string> = {
 }
 
 /** Codes whose message from the database carries details worth showing after the plain words. */
-const WITH_DETAILS = new Set(['combine_requires_live_records', 'combine_sources_missing'])
+const WITH_DETAILS = new Set(['combine_requires_live_records', 'combine_sources_missing', 'combine_requires_one_state', 'separate_requires_combined'])
 
 /** CHECK constraints an editor can run into, in plain words. */
 const CONSTRAINTS: Record<string, string> = {

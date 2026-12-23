@@ -69,6 +69,7 @@ type Live = {
   title: string
   sources: PublicSource[]
   isDemo: boolean
+  stateFips: string
   publishedAt: Date
 }
 
@@ -93,6 +94,7 @@ async function loadSide(id: string): Promise<CombineSideView | null> {
       title: publishedIncidents.title,
       sources: publishedIncidents.sources,
       isDemo: publishedIncidents.isDemo,
+      stateFips: publishedIncidents.stateFips,
       publishedAt: publishedIncidents.publishedAt,
     })
     .from(publishedIncidents)
@@ -142,6 +144,12 @@ export function combinationState(keep: CombineSideView, retire: CombineSideView)
     return {
       kind: 'unavailable',
       why: 'One is a demonstration record and the other is not.',
+    }
+  // One incident happens in one place (DECISIONS.md, item 101): the database refuses the rest too.
+  if (keep.live!.stateFips !== retire.live!.stateFips || keep.draft.stateFips !== retire.draft.stateFips)
+    return {
+      kind: 'unavailable',
+      why: `${keep.id} and ${retire.id} are in different states, so they describe different incidents and stay separate records.`,
     }
   // Only a combination this page started counts as one under way: a record that happens to cite the other's sources still gets the other's facts.
   const marked = keep.draft.editorNotes.includes(combinedFromNote(retire.id))

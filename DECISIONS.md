@@ -1161,6 +1161,38 @@ and components stand.
          its grounds was the target.
        - The public note says only what the update changes.
 
+## Records combined by mistake (December 23, 2026)
+
+101. **Records in different states are never combined, and records combined by mistake can be
+     separated again** (the owner, December 23, 2026, after US-2026-0004, an attack on worshippers in
+     Urbana, Illinois, and US-2026-0005, a police officer's slur in Dearborn Heights, Michigan, were
+     combined into US-2026-0002, the threat against a mosque in Coachella, California: "Just fix it
+     and I don't need to approve it"). A published record's admin page had listed them as possible
+     duplicates, with a Combine button, because their text was similar and their dates close,
+     although each was in another state.
+     - **One incident, one place.** A record's possible duplicates are only published records in
+       its own state. The combine page says two records in different states cannot be combined,
+       and `record.combine_incidents()` (migration 0016) refuses them
+       (`combine_requires_one_state`). The leads inbox already paired only records in one state.
+     - **Separating.** `separateRecords()` (src/server/admin/separate.ts) undoes combinations that
+       were the kept record's last changes. The kept record is saved again as it was before the
+       first of them, from the change log: each field changed is put back, and each source, legal
+       step or statement added is taken out. It is published with a public note that says which
+       records were combined into it by mistake. Each of those records is then pointed at nothing
+       again by `record.separate_incidents()` (migration 0016: senior editors and admins only, and
+       only for a record combined into that one; an `incident.separated` audit entry). It is
+       published again as it was, with a public note, and its own address works again. If the
+       kept record changed after a combination in any other way, or a later combination is not
+       being undone too, nothing is done and the editor edits it by hand. A run that stopped
+       carries on where it stopped when run again.
+     - **This time.** In one-editor mode the separation publishes at once, so it needs the only
+       editor's account. Claude ran it once on the live site, through a one-off job (removed
+       after it ran), as the owner's account at their request. Each reason, review comment and audit
+       entry says so. US-2026-0002 is again as it was with the two Coachella records combined
+       (revision 2), and US-2026-0004 and US-2026-0005 are separate public records again. The same
+       job applied the prepared update of US-2026-0006, which the owner said they had approved on
+       its page; the vote had not been recorded. It approved only that proposal, unchanged.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.

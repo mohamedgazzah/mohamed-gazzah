@@ -113,6 +113,13 @@
       "when": 1797986273115,
       "tag": "0015_prepared_updates_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797996596329,
+      "tag": "0016_separate_records_rules",
+      "breakpoints": true
     }
   ]
 }
