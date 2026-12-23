@@ -1103,8 +1103,9 @@ and components stand.
        who confronted or threatened those targeted, or one spreading their claims. Those are listed
        with the reason and never added, and their text is never given to the writer. A report read
        only from its snippet is listed and supplies no fact; one Claude did not sort is left out.
-     - **The rewrite.** One call, with the news scan's model and structured call (`parseWith`): the
-       record field by field and the full text of every source, numbered, the record's own keeping
+     - **The rewrite.** One call, with the news scan's model and structured call (`parseWith`, as
+       for every call of a prepared update, so that a schema the API will not compile is asked for
+       as plain JSON and checked here, as in item 94): the record field by field and the full text of every source, numbered, the record's own keeping
        their numbers and the new ones after them, oldest first; none is dropped. The answer is the
        whole record: every field, under the rules for public text of the scan and of a combination
        (item 99): every sentence citing its sources, no one named, claims attributed, "allegedly"

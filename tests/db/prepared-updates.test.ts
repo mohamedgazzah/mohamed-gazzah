@@ -34,8 +34,8 @@ import {
   type PrepareOutcome,
 } from '@/server/admin/prepared-updates'
 import type { SessionUser } from '@/server/admin/session'
-import type { ScanClient } from '@/server/jobs/news/assess'
-import { UPDATE_PROMPT, type UpdatedRecord } from '@/server/jobs/news/update-calls'
+import { MATCH_PROMPT, SYSTEM_PROMPT, type ScanClient } from '@/server/jobs/news/assess'
+import { CLASSIFY_PROMPT, QUERIES_PROMPT, UPDATE_PROMPT, type UpdatedRecord } from '@/server/jobs/news/update-calls'
 import { PUBLIC_NOTE, fakeClaude, recordFields, rewrite, sourceNumbers, world } from '../fixtures/prepared-update'
 import { CHECKLIST_ALL, asApp, asPublic, completeDraft, makeUser, rejectionCode } from './helpers'
 
@@ -198,6 +198,25 @@ describe('preparing an update', () => {
     expect(splitSentences(q.proposed!.summary).map(stripMarkers)).toEqual(splitSentences(t.draft.summary).map(stripMarkers))
     expect(q.proposed!.sources.map((x) => x.url)).toEqual([t.urls.release, t.urls.herald, t.urls.reprint])
     expect(q.proposed!.verificationLevel).toBe('V1')
+  })
+
+  it('asks for plain JSON, as the scan does, when the API will not compile a schema, and prepares the same update', async () => {
+    const s = scene()
+    const recordId = await publish(s.draft)
+    const ai = fakeClaude(s, () => recordId, (_, message) => rewrite(s, message), { schemasRefused: true })
+    const { id, outcomes } = await prepareAll(s, recordId, ai.client)
+    expect(outcomes.at(-1)).toMatchObject({ status: 'ready' })
+    const p = await proposal(id)
+    expect(p).toMatchObject({ writtenBy: 'claude', fallbackReason: null, publicNote: PUBLIC_NOTE })
+    expect(p.proposed!.sources.map((x) => x.url)).toEqual([s.urls.release, s.urls.herald, s.urls.reprint])
+    // Every call goes through parseWith(): each schema is refused, then asked for as plain JSON, checked against it, and kept to
+    // (the calls of a batch, made at once, may each try it compiled first).
+    for (const prompt of [QUERIES_PROMPT, SYSTEM_PROMPT, MATCH_PROMPT, CLASSIFY_PROMPT, UPDATE_PROMPT]) {
+      const asked = ai.calls.filter((c) => c.system === prompt)
+      const firstPlain = asked.findIndex((c) => !c.compiled)
+      expect(firstPlain).toBeGreaterThan(0)
+      expect(asked.slice(firstPlain).filter((c) => c.compiled)).toEqual([])
+    }
   })
 
   it('stops with a plain message without Claude, and writes nothing', async () => {

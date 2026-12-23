@@ -9,6 +9,7 @@
  * page that cannot be read; the editor or the job gives a reprint of the
  * press release. Nothing here reaches the network.
  */
+import { APIError } from '@anthropic-ai/sdk'
 import { NewsAssessmentSchema } from '@/lib/news-assessment'
 import type { IncidentDraftInput } from '@/lib/validation'
 import { MATCH_PROMPT, SYSTEM_PROMPT, type ScanClient } from '@/server/jobs/news/assess'
@@ -161,9 +162,22 @@ export function rewrite(w: World, message: string, over: Partial<UpdatedRecord> 
   }
 }
 
-/** Claude as each step asks it: searches, a reading, the comparison, the sorting, and the rewrite (`write`, by attempt). */
-export function fakeClaude(w: World, recordId: () => string, write: (attempt: number, message: string) => UpdatedRecord = (_, m) => rewrite(w, m)) {
-  const calls: { system: string; message: string }[] = []
+/** The API's answer when it will not compile an output schema (as tests/unit/news-coverage.test.ts has it). */
+const TOO_LARGE = 'The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.'
+
+/**
+ * Claude as each step asks it: searches, a reading, the comparison, the
+ * sorting, and the rewrite (`write`, by attempt). With `schemasRefused`, the
+ * API refuses to compile every output schema, as it did the scan's reading,
+ * and answers the plain-JSON request that parseWith() makes instead.
+ */
+export function fakeClaude(
+  w: World,
+  recordId: () => string,
+  write: (attempt: number, message: string) => UpdatedRecord = (_, m) => rewrite(w, m),
+  opts: { schemasRefused?: boolean } = {},
+) {
+  const calls: { system: string; message: string; compiled: boolean }[] = []
   let writes = 0
   const usage = { input_tokens: 1000, output_tokens: 300, cache_read_input_tokens: 200, cache_creation_input_tokens: 0 }
   const reading = NewsAssessmentSchema.parse({
@@ -191,10 +205,12 @@ export function fakeClaude(w: World, recordId: () => string, write: (attempt: nu
   const client: ScanClient = {
     beta: {
       messages: {
-        parse: (async (p: { model: string; system: { text: string }[]; messages: { content: string }[] }) => {
+        parse: (async (p: { model: string; system: { text: string }[]; messages: { content: string }[]; output_config?: { format?: unknown } }) => {
           const system = p.system[0]!.text
           const message = p.messages[0]!.content
-          calls.push({ system, message })
+          const compiled = !!p.output_config?.format
+          calls.push({ system, message, compiled })
+          if (opts.schemasRefused && compiled) throw APIError.generate(400, { type: 'error', error: { type: 'invalid_request_error', message: TOO_LARGE } }, undefined, new Headers())
           let output: unknown
           if (system === QUERIES_PROMPT) output = { queries: [`"${w.town}" Muslim threats`, 'sheriff threats Muslim community'] }
           else if (system === SYSTEM_PROMPT) output = message.includes(w.urls.unrelated) ? { ...reading, relevance: 'not_relevant', reason: 'A school board meeting.' } : reading
@@ -216,6 +232,7 @@ export function fakeClaude(w: World, recordId: () => string, write: (attempt: nu
             }
           } else if (system === UPDATE_PROMPT) output = write(++writes, message)
           else throw new Error('An unexpected call to Claude.')
+          if (!compiled) return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(output) }], parsed_output: null, model: p.model, usage }
           return { stop_reason: 'end_turn', parsed_output: output, model: p.model, usage }
         }) as unknown as ScanClient['beta']['messages']['parse'],
       },
