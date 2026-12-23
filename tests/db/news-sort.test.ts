@@ -64,7 +64,7 @@ async function scanLead(name: string, a: StoredAssessment, opts: { triagedBy?: s
 }
 
 /** The stand-in model: of this file's leads, those about the mosque in Milwaukee are one incident; the British one is abroad. */
-function model(extra: { incidents?: IncidentSort['incidents'] } = {}): ScanClient & { calls: string[] } {
+function model(extra: { incidents?: IncidentSort['incidents']; meanwhile?: () => Promise<unknown> } = {}): ScanClient & { calls: string[] } {
   const calls: string[] = []
   const usage = { input_tokens: 2000, output_tokens: 300, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
   return {
@@ -81,6 +81,8 @@ function model(extra: { incidents?: IncidentSort['incidents'] } = {}): ScanClien
             incidents: [{ leads: [...keysWith('Milwaukee'), ...keysWith('mosque attack'), ...keysWith('Vigil')], record: 'none', confidence: 'medium', reason: 'The same shooting at a Milwaukee mosque.' }, ...(extra.incidents ?? [])],
             set_aside: keysWith('Westminster').map((k) => ({ lead: k, why: 'outside_us' as const, confidence: 'high' as const, reason: 'Threats to mosques in London.' })),
           }
+          // What the scan does while the model sorts, such as an article joining a lead.
+          await extra.meanwhile?.()
           return { stop_reason: 'end_turn', parsed_output: answer, model: 'claude-opus-5-5', usage }
         }) as unknown as ScanClient['beta']['messages']['parse'],
       },
@@ -212,6 +214,31 @@ describe('sorting the inbox into incidents', () => {
     expect(res).toMatchObject({ ran: true, merged: 1 })
     expect(await leadOf(funeral.lead.id)).toMatchObject({ status: 'duplicate', triagedBy: NEWS_SCAN_ACTOR_ID })
     expect((await articles()).filter((c) => c.leadId === station.lead.id)).toHaveLength(4)
+  })
+
+  it('leaves a lead open when an article that reports an incident joined it while the model sorted', async () => {
+    const statement = await scanLead('Westminster statement on the security of mosques', reading())
+    const joined = async () =>
+      adminDb()
+        .insert(newsCandidates)
+        .values({
+          url: `https://example.com/${TAG}/statement-read-in-full`,
+          headline: `A mosque in Leeds was vandalized ${TAG}`,
+          outlet: 'Fictional Wire',
+          feed: 'gdelt',
+          leadSource: 'news_monitor',
+          status: 'lead',
+          leadId: statement.lead.id,
+          model: 'claude-opus-5-5',
+          assessedAt: new Date(),
+          assessment: reading({ confidence: 'medium', incident_types: ['VAND'], article: { outlet: 'Fictional Wire', title: 'A mosque was vandalized', published_date: '2026-12-20', author: null, wire: null, from_page: true } }),
+        })
+    const res = await sortInbox({ client: model({ meanwhile: joined }), model: 'claude-opus-5-5', now: () => NOW, limits: { timeoutMs: 10_000, maxRetries: 0 }, force: true })
+    // The plan set it aside; when it came to it, the lead was no longer one to close.
+    expect(res.plan!.setAside).toEqual([expect.objectContaining({ lead: statement.lead.id })])
+    expect(res.setAside).toBe(0)
+    expect(await leadOf(statement.lead.id)).toMatchObject({ status: 'new', triagedBy: null })
+    expect((await articles()).filter((c) => c.leadId === statement.lead.id).every((c) => c.status === 'lead')).toBe(true)
   })
 
   it('reports a call that failed and changes nothing', async () => {

@@ -75,7 +75,7 @@ const isDay = (v: string | null | undefined): v is string => !!v && ISO_DAY.test
 const placeName = (city: string | null, stateFips: string | null) => [city, stateByFips(stateFips)?.name].filter(Boolean).join(', ')
 
 /** An article read in full whose reading reports a qualifying incident with confidence: its lead is not set aside. */
-function reportedWithConfidence(m: Member): boolean {
+function reportedWithConfidence(m: Pick<Member, 'url' | 'assessment'>): boolean {
   const a = m.assessment
   return !!a && readInFull(m) && a.relevance !== 'not_relevant' && a.confidence !== 'low' && a.outside_us !== true && a.roundup !== true
 }
@@ -262,11 +262,20 @@ async function nameRecord(leadId: string, record: string, reason: string): Promi
   })
 }
 
-/** The lead closed as reporting no specific US incident, if it is still open; its articles show as closed. */
+/**
+ * The lead closed as reporting no specific US incident, if it is still open and
+ * no article read in full that reports an incident joined it since it was
+ * listed; its articles show as closed.
+ */
 async function setAsideLead(s: SortPlan['setAside'][number]): Promise<boolean> {
   return adminDb().transaction(async (tx) => {
     const [lead] = await tx.select().from(leads).where(eq(leads.id, s.lead)).for('update')
     if (!lead || !isOpenLead(lead)) return false
+    const now = await tx
+      .select({ url: newsCandidates.url, assessment: newsCandidates.assessment })
+      .from(newsCandidates)
+      .where(and(eq(newsCandidates.leadId, s.lead), eq(newsCandidates.status, 'lead')))
+    if (now.some(reportedWithConfidence)) return false
     await tx
       .update(leads)
       .set({ status: 'out_of_scope', triageReason: setAsideReason(s.why, s.reason), triagedBy: NEWS_SCAN_ACTOR_ID, triagedAt: new Date() })
