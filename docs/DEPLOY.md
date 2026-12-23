@@ -125,7 +125,7 @@ local and test databases use it.
 1. At vercel.com, sign up with GitHub (Hobby). **Add New → Project** and import
    `mohamedgazzah/mohamed-gazzah`, letting Vercel's GitHub app see that repository.
 2. Framework: Next.js (detected). Leave the build settings alone: `vercel.json` runs
-   `npm run build:vercel` (migrations, the no-demo check, then the build) and skips preview
+   `npm run build:vercel` (the runtime check, migrations, the no-demo check, then the build) and skips preview
    deployments (see [Preview deployments](#preview-deployments)). Node.js 22 comes from
    `package.json`.
 3. **Environment variables**: paste this block into the first field (Vercel splits a pasted
