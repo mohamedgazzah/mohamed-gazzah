@@ -46,10 +46,13 @@ import {
   type LegalStatus,
   type LocationPrecision,
   type Severity,
+  type SourceType,
   type TargetType,
+  type VerificationLevel,
   type WorkflowStatus,
 } from '@/db/enums'
 import { formatDate, plural, todayIso } from '@/lib/format'
+import { BACKFILL_TAG } from '@/lib/inclusion'
 import { AUTO_CLOSED_REASON_PREFIX, autoCloseReason, autoClosedTriageReason, type StoredAssessment } from '@/lib/news-assessment'
 import { independentOutlets } from '@/lib/news-sources'
 import { latestFinding, officialFinding, withOfficialFinding } from '@/lib/official-finding'
@@ -94,6 +97,22 @@ export type LeadArticle = {
   wire?: string | null
   /** The byline the page gives. */
   author?: string | null
+  /** The kind of source, for one research found (a prosecutor's release, a court record): otherwise as `leadSource` implies. */
+  sourceType?: SourceType | null
+}
+
+/**
+ * The sources that confirm an incident occurred, as the methodology defines
+ * confirmed by authorities (V3, VERIFICATION_META): a police statement, a
+ * prosecutor's release, a court record, each in the words a change line uses.
+ * Only research finds them (src/server/jobs/research/import.ts), each read in
+ * full; the scan's own sources are news, or an organization's release.
+ */
+export const AUTHORITY_SOURCES: Partial<Record<SourceType, string>> = { police: 'a police statement', prosecutor: 'a prosecutor’s release', court_record: 'a court record' }
+
+/** The line saying a record is now confirmed by authorities, from the official source given. */
+export function confirmedLine(was: VerificationLevel, source: Pick<SourceInput, 'sourceType' | 'outlet'>): string {
+  return `Verification: ${was} → V3 (confirmed by authorities), as ${AUTHORITY_SOURCES[source.sourceType]} read in full (${source.outlet}) reports it.`
 }
 
 function validIso(v: string | null | undefined): string | null {
@@ -122,7 +141,7 @@ function outletName(article: LeadArticle): string {
 
 /** The article as a complete source: outlet, title, byline, address and date, and the news agency of a wire story. */
 export function articleSource(article: LeadArticle, today: string, id: string = randomUUID()): SourceInput {
-  const s = newSource({ url: article.url, headline: article.headline, outlet: article.outlet, publishedAt: article.publishedAt, wire: article.wire ?? null, leadSource: article.leadSource ?? 'news_monitor', today, id })
+  const s = newSource({ url: article.url, headline: article.headline, outlet: article.outlet, publishedAt: article.publishedAt, wire: article.wire ?? null, leadSource: article.leadSource ?? 'news_monitor', sourceType: article.sourceType, today, id })
   const author = article.author?.trim()
   return author ? { ...s, author: author.slice(0, 200) } : s
 }
@@ -252,7 +271,9 @@ export function completeReading(a: StoredAssessment, ctx: { article: LeadArticle
         : `Date: ${formatDate(date)}, the day it was read; the article gives no date.`,
     )
   } else if (!a.date_precision) filled.push('Date precision: the exact day, as the reading gives none.')
-  if (date < INCLUSION_START_DATE) missing.push(`It happened before ${formatDate(INCLUSION_START_DATE, 'day', 'long')}, outside the inclusion window.`)
+  // Before the inclusion window, a record only as a labelled backfill (inclusion criterion 1): tagged so (buildLeadRecord()), and labelled so on the public pages.
+  if (date < INCLUSION_START_DATE)
+    filled.push(`Tag: backfill, as it happened before ${formatDate(INCLUSION_START_DATE, 'day', 'long')}; inclusion criterion 1 allows an earlier record only as a labelled backfill.`)
 
   // Where and what.
   const state = (a.state_code ? stateByCode(a.state_code) : undefined) ?? (ctx.fallback ? stateByFips(ctx.fallback.stateFips) : undefined)
@@ -647,14 +668,19 @@ export function buildLeadRecord(input: {
           : `County: none; no other record of ${built.city} gives it.`,
       )
   } else empty.push('City and map position: none, as the article names only the state.')
+  const research = input.article.leadSource === 'research'
   const notes = [
-    `Drafted from lead ${input.leadId}, from the news scan’s reading (${input.model ?? 'the model'}) of the article, for an editor to read and vote on in the leads inbox.`,
-    `Article: ${input.article.url}`,
-    `The scan’s reading, for editors: ${input.reading.summary} Why: ${input.reading.reason}`,
+    research
+      ? `Drafted from lead ${input.leadId}, from research’s reading (${input.model ?? 'the model'}) of the source, read in full with the passages it quotes checked against it, for an editor to read and vote on in the leads inbox.`
+      : `Drafted from lead ${input.leadId}, from the news scan’s reading (${input.model ?? 'the model'}) of the article, for an editor to read and vote on in the leads inbox.`,
+    `${research ? 'Source' : 'Article'}: ${input.article.url}`,
+    `${research ? 'The reading' : 'The scan’s reading'}, for editors: ${input.reading.summary} Why: ${input.reading.reason}`,
     ...readingNotes(input.reading, !!countyFips),
     filled.length ? `Filled in automatically: ${filled.join(' ')}` : null,
   ]
-  const draft = incidentDraftInput.parse({ ...built, lat, lng, countyFips, editorNotes: notes.filter(Boolean).join('\n') })
+  // An incident before the inclusion window is a labelled backfill (completeReading()).
+  const tags = built.dateStart < INCLUSION_START_DATE && !built.tags.includes(BACKFILL_TAG) ? [...built.tags, BACKFILL_TAG] : built.tags
+  const draft = incidentDraftInput.parse({ ...built, lat, lng, countyFips, tags, editorNotes: notes.filter(Boolean).join('\n') })
   return { draft, filled, missing: c.missing, empty }
 }
 
@@ -894,7 +920,11 @@ export function attachToRecord(
   }
 
   const outlets = independentOutlets(draft.sources)
-  if (!input.keepLevel && (current.verificationLevel === 'V0' || current.verificationLevel === 'V1') && outlets >= 2) {
+  if (!input.keepLevel && current.verificationLevel !== 'V3' && AUTHORITY_SOURCES[source.sourceType]) {
+    draft.verificationLevel = 'V3'
+    changes.push(confirmedLine(current.verificationLevel, source))
+    said.push('marked it confirmed by authorities (V3)')
+  } else if (!input.keepLevel && (current.verificationLevel === 'V0' || current.verificationLevel === 'V1') && outlets >= 2) {
     draft.verificationLevel = 'V2'
     changes.push(`Verification: ${current.verificationLevel} → V2 (independently reported), as ${inWords(outlets)} independent news outlets now report it.`)
     said.push('marked it independently reported (V2)')

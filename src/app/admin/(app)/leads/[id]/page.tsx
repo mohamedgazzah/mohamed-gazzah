@@ -16,6 +16,7 @@ import {
   PERPETRATOR_TYPE_META,
   REVIEW_CHECKLIST,
   SEVERITY_META,
+  SOURCE_TYPE_META,
   STATEMENT_TYPE_META,
   TARGET_ATTRIBUTE_META,
   TARGET_TYPE_META,
@@ -134,6 +135,7 @@ function withLeadLinks(text: string): ReactNode {
  */
 function Reports({ reports, added }: { reports: readonly LeadReport[]; added?: readonly ReportAdded[] }) {
   const by = new Map((added ?? []).map((x) => [x.id, x]))
+  const research = reports.some((r) => r.article.leadSource === 'research')
   // In the record's source order when it cites them; those it does not, after.
   const listed = [...reports].sort((x, y) => (by.get(x.id)?.source ?? Number.MAX_SAFE_INTEGER) - (by.get(y.id)?.source ?? Number.MAX_SAFE_INTEGER))
   return (
@@ -142,7 +144,10 @@ function Reports({ reports, added }: { reports: readonly LeadReport[]; added?: r
         Reports of this incident ({reports.length})
       </h2>
       <p className="hint mt-1">
-        The news scan linked these articles to this lead as reports of one incident.{added ? ' The record above cites each one it could add, with the source number shown.' : ''}
+        {research
+          ? 'Research found these sources of this incident. Each was read in full, and the passages quoted below were found in it word for word.'
+          : 'The news scan linked these articles to this lead as reports of one incident.'}
+        {added ? ' The record above cites each one it could add, with the source number shown.' : ''}
       </p>
       <ol className="mt-3 space-y-3 text-base">
         {listed.map((r) => {
@@ -158,6 +163,7 @@ function Reports({ reports, added }: { reports: readonly LeadReport[]; added?: r
               </p>
               <p className="text-sm text-muted">
                 {[
+                  r.article.sourceType ? SOURCE_TYPE_META[r.article.sourceType].label : null,
                   r.article.outlet ?? 'outlet not given',
                   date,
                   r.readInFull ? 'read in full' : 'headline only, not read in full',
@@ -166,6 +172,16 @@ function Reports({ reports, added }: { reports: readonly LeadReport[]; added?: r
                   .filter(Boolean)
                   .join(' · ')}
               </p>
+              {r.reading.research ? (
+                <div className="mt-1 text-sm">
+                  {r.reading.research.passage ? <p className="text-muted">The passage about this incident starts: “{r.reading.research.passage}”</p> : null}
+                  <ul className="mt-1 list-disc ps-5">
+                    {r.reading.research.quotes.map((q) => (
+                      <li key={q}>“{q}”</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               {x && x.source !== 1 && x.changes.length ? (
                 <ul className="mt-1 list-disc ps-5 text-sm">
                   {x.changes.map((c) => (
@@ -201,6 +217,7 @@ function Vote({ leadId, view, cases, same }: { leadId: string; view: LeadProposa
   // The vote is the review when the only editor approves something that is then published.
   const voteIsReview = oneEditor && (p.kind === 'record' || (p.kind === 'attach' && changes.length > 0 && p.match.live))
   const nearby = p.kind === 'close' ? [] : p.nearby
+  const research = view.reports.some((r) => r.article.leadSource === 'research')
 
   const suggestion =
     p.kind === 'record'
@@ -238,7 +255,7 @@ function Vote({ leadId, view, cases, same }: { leadId: string; view: LeadProposa
                 The record Claude built
               </h2>
               <p className="hint mt-1">
-                From the article alone, the way the news scan builds the records it publishes. This is what the public page will show once published.
+                {research ? 'From the readings of its sources' : 'From the article alone'}, the way the news scan builds the records it publishes. This is what the public page will show once published.
               </p>
               <div className="mt-4">
                 <IncidentView data={draftToView(draft, [])} preview />
@@ -308,7 +325,7 @@ function Vote({ leadId, view, cases, same }: { leadId: string; view: LeadProposa
           </section>
         ) : null}
 
-        {view.reports.length > 1 ? (
+        {view.reports.length > 1 || research ? (
           <Reports reports={view.reports} added={p.kind === 'attach' ? p.attachment.reports : p.built?.reports} />
         ) : (
           <p className="text-base">
@@ -344,7 +361,7 @@ function Vote({ leadId, view, cases, same }: { leadId: string; view: LeadProposa
         ) : null}
 
         <details className="card p-4">
-          <summary className="cursor-pointer font-semibold">The morning scan’s reading, field by field</summary>
+          <summary className="cursor-pointer font-semibold">{research ? 'The research reading of its main source, field by field' : 'The morning scan’s reading, field by field'}</summary>
           <ScanReadingList a={a} model={view.model} />
         </details>
       </div>

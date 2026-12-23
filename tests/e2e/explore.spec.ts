@@ -213,7 +213,8 @@ test.describe('home', () => {
     const n = Number(/^(\d+)/.exec((await ca.getAttribute('data-tip-value'))!)![1])
     const at = await diamondCentre(ca.locator('path'))
     await page.mouse.click(at.x, at.y)
-    await expect(page).toHaveURL(/\/incidents\?state=CA&view=map$/)
+    // The home map counts the records since 2020 (the backfill before it is not complete), and so does the map it opens.
+    await expect(page).toHaveURL(/\/incidents\?from=2020-01-01&state=CA&view=map$/)
     await expect(page.getByRole('heading', { name: 'Most records in California' })).toBeVisible()
     await expect(page.locator('#results-heading')).toHaveText(`${n} record${n === 1 ? '' : 's'}`)
   })

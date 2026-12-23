@@ -158,8 +158,23 @@ describe('the record built from a reading', () => {
     expect(build(reading({ incident_types: [] }))).toMatchObject({ draft: null, missing: ['The article does not say what happened: no incident type.'] })
   })
 
-  it('will not approve an incident before the inclusion window', () => {
-    expect(build(reading({ incident_date: '2019-12-31', legal_status_date: '2020-01-02' })).missing).toEqual(['It happened before January 1, 2020, outside the inclusion window.'])
+  it('makes an incident before the inclusion window a labelled backfill record (inclusion criterion 1)', () => {
+    const old = build(reading({ incident_date: '2019-12-31', legal_status_date: '2020-01-02' }))
+    expect(old.missing).toEqual([])
+    expect(old.draft!.tags).toEqual(['backfill'])
+    expect(old.filled).toContain('Tag: backfill, as it happened before January 1, 2020; inclusion criterion 1 allows an earlier record only as a labelled backfill.')
+    // From the first day of the window on, it is a record like any other.
+    expect(build(reading({ incident_date: '2020-01-01', legal_status_date: '2020-01-02' })).draft!.tags).toEqual([])
+  })
+
+  it('keeps the kind of source research found, and says the record came from research', () => {
+    const release: LeadArticle = { ...ARTICLE, url: 'https://www.justice.gov/opa/pr/man-sentenced-mosque-arson', outlet: 'U.S. Department of Justice', leadSource: 'research', sourceType: 'prosecutor' }
+    const b = build(reading(), { article: release, model: 'Claude Code research' })
+    expect(b.draft!.sources[0]).toMatchObject({ sourceType: 'prosecutor', outlet: 'U.S. Department of Justice' })
+    expect(b.draft!.editorNotes).toContain('from research’s reading (Claude Code research) of the source, read in full')
+    expect(b.draft!.editorNotes).toContain('Source: https://www.justice.gov/opa/pr/man-sentenced-mosque-arson')
+    // The scan's own article is news, as before.
+    expect(build(reading()).draft!.sources[0]!.sourceType).toBe('news')
   })
 
   it('keeps titles within 110 characters', () => {

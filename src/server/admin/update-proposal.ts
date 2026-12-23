@@ -45,6 +45,7 @@ import {
   type VerificationLevel,
 } from '@/db/enums'
 import { formatDate, plural } from '@/lib/format'
+import { BACKFILL_TAG } from '@/lib/inclusion'
 import { independentOutlets } from '@/lib/news-sources'
 import { officialFinding, withOfficialFinding } from '@/lib/official-finding'
 import { MAX_CANDIDATES, MAX_GIVEN_URLS, MAX_QUERIES, PUBLIC_NOTE_CHARS, type Candidate, type CandidateVia, type ChangeLine } from '@/lib/prepared-update'
@@ -401,7 +402,7 @@ export function draftBlockers(d: IncidentDraftInput): string[] {
   if (!d.summary.trim()) b.push('summary_missing')
   if (!d.biasIndicators.length) b.push('bias_indicator_missing')
   if (d.perpetratorNames.length && !(d.legalStatus && CHARGED_OR_LATER.includes(d.legalStatus))) b.push('names_require_charge')
-  if (d.dateStart < INCLUSION_START_DATE && !d.tags.includes('backfill')) b.push('before_inclusion_window')
+  if (d.dateStart < INCLUSION_START_DATE && !d.tags.includes(BACKFILL_TAG)) b.push('before_inclusion_window')
   return b
 }
 

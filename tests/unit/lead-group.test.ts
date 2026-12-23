@@ -167,6 +167,29 @@ describe('the record built from every report of the incident', () => {
     expect(alone.reports).toEqual([{ id: 'wisn', source: 1, readInFull: true, changes: [] }])
   })
 
+  it('is confirmed by authorities (V3) when a prosecutor’s release, a court record or a police statement read in full reports it', () => {
+    // Research's sources (src/server/jobs/research/import.ts): the kind of source is the research's.
+    const release: LeadReport = {
+      ...WISN,
+      id: 'doj',
+      model: 'Claude Code research',
+      article: article({ url: 'https://www.justice.gov/opa/pr/man-charged-milwaukee-mosque-shooting', headline: 'Man charged with hate crimes in Milwaukee mosque shooting', outlet: 'U.S. Department of Justice', leadSource: 'research', sourceType: 'prosecutor' }),
+    }
+    const alone = group([release])
+    expect(alone.draft!.verificationLevel).toBe('V3')
+    expect(alone.draft!.sources[0]!.sourceType).toBe('prosecutor')
+    const line = 'Verification: V1 → V3 (confirmed by authorities), as a prosecutor’s release read in full (U.S. Department of Justice) reports it.'
+    expect(alone.filled).toContain(line)
+    expect(alone.draft!.editorNotes).toContain(line)
+    // With a news report too, the release still settles it.
+    const both = group([release, AFRO])
+    expect(both.draft!.verificationLevel).toBe('V3')
+    expect(both.draft!.sources.map((s) => s.sourceType)).toEqual(['prosecutor', 'news'])
+    // An advocacy group's release does not confirm it, nor does an official source read only from its headline.
+    expect(group([{ ...release, article: { ...release.article, sourceType: 'advocacy_org' } }]).draft!.verificationLevel).toBe('V1')
+    expect(group([{ ...release, readInFull: false }]).draft!.verificationLevel).toBe('V1')
+  })
+
   it('is built from the first report that makes a record, when the best-ranked does not', () => {
     // A report with no type makes no record; the next one does, and the first is added to it.
     const vague: LeadReport = { ...JOURNAL, id: 'vague', reading: reading({ incident_types: [], match: undefined }) }
@@ -287,6 +310,35 @@ describe('every report added to the record it reports', () => {
       ['journal', 2],
       ['afro', 3],
     ])
+  })
+
+  it('marks it confirmed by authorities (V3) when the lead brings a prosecutor’s release read in full, alone or with others, and says so publicly', () => {
+    const release: LeadReport = onRecord({
+      ...AFRO,
+      id: 'doj',
+      model: 'Claude Code research',
+      article: article({ url: 'https://www.justice.gov/opa/pr/man-charged-milwaukee-mosque-shooting', headline: 'Man charged with hate crimes in Milwaukee mosque shooting', outlet: 'U.S. Department of Justice', leadSource: 'research', sourceType: 'prosecutor' }),
+    })
+    const line = 'Verification: V1 → V3 (confirmed by authorities), as a prosecutor’s release read in full (U.S. Department of Justice) reports it.'
+    const alone = attachGroup(current, { reports: [release], recordId: 'US-2026-0900', leadId: LEAD, today: TODAY, newId: ids() })
+    expect(alone.draft.verificationLevel).toBe('V3')
+    expect(alone.changes).toContain(line)
+    expect(alone.publicNote).toContain('marked it confirmed by authorities (V3)')
+    const both = attachGroup(current, { reports: [onRecord(JOURNAL), release], recordId: 'US-2026-0900', leadId: LEAD, today: TODAY, newId: ids() })
+    expect(both.draft.verificationLevel).toBe('V3')
+    expect(both.changes).toContain(line)
+    expect(both.publicNote).toContain('Marked it confirmed by authorities (V3)')
+    expect(both.publicNote).not.toContain('V2')
+  })
+
+  it('leaves the level of a record that cites an official source already to its editors, when news is added', () => {
+    // The editors kept this record at V2 though it cites a court record: adding news does not judge that source again.
+    const cited = { ...current, verificationLevel: 'V2' as const, sources: [{ ...current.sources[0]!, sourceType: 'court_record' as const }] }
+    const att = attachGroup(cited, { reports: [onRecord(JOURNAL), onRecord(AFRO)], recordId: 'US-2026-0900', leadId: LEAD, today: TODAY, newId: ids() })
+    expect(att.draft.verificationLevel).toBe('V2')
+    expect(att.changes.some((c) => c.startsWith('Verification'))).toBe(false)
+    const one = attachGroup(cited, { reports: [onRecord(AFRO)], recordId: 'US-2026-0900', leadId: LEAD, today: TODAY, newId: ids() })
+    expect(one.draft.verificationLevel).toBe('V2')
   })
 
   it('does not count a headline toward V2', () => {

@@ -31,6 +31,7 @@ import {
   TARGET_TYPES,
   YES_NO_UNKNOWN,
   type OfficialFinding,
+  type SourceType,
 } from '@/db/enums'
 import { US_STATES } from './states'
 
@@ -208,6 +209,29 @@ export type ArticleDetails = {
   from_page?: boolean
   /** The Google News link the article was found through, when its own address was then found through GDELT (src/server/jobs/news/resolve.ts). */
   found_via?: string | null
+  /**
+   * The kind of source it is, for a source found by research (a prosecutor's
+   * release, a court record, a report): the scan's own articles have none, and
+   * count as news, or as an organization's release (src/server/jobs/news/autopublish.ts, sourceTypeFor).
+   */
+  source_type?: SourceType
+}
+
+/**
+ * A source found by research (src/server/jobs/research/import.ts): the
+ * passages it was read for, checked word for word against the page when it
+ * was read in full, and, for a page about several incidents, the start of the
+ * passage about this one.
+ */
+export type ResearchMark = {
+  /** The research's own key for the incident ("doj-0012"). */
+  key: string
+  /** For a page about several incidents (a list of cases, a report): the first words of the passage about this one. */
+  passage: string | null
+  /** Passages copied from the page, each found in it word for word. */
+  quotes: string[]
+  /** When the page was read in full and the quotes checked against it, and how many words it had. */
+  checked: { at: string; words: number }
 }
 
 type LegalStep = NewsAssessment['legal_steps'][number]
@@ -244,6 +268,8 @@ export type StoredAssessment = Omit<NewsAssessment, LaterFields> &
     sort_check?: { at: string; set_aside?: string; maybe?: { id: string; reason: string } }
     /** When the article, read from its headline only, was last looked up to be read again in full, and how that went (src/server/jobs/news/reread.ts). */
     reread?: RereadMark
+    /** For a source found by research: what it was read for (src/server/jobs/research/import.ts). */
+    research?: ResearchMark
   }
 
 /**

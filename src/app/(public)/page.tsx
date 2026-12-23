@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { RecordList } from '@/components/RecordList'
 import { DiamondMap, DiamondScale } from '@/components/charts/DiamondMap'
-import { CHARGED_OR_LATER, DEFAULT_VERIFICATION_LEVELS } from '@/db/enums'
+import { CHARGED_OR_LATER, DEFAULT_VERIFICATION_LEVELS, INCLUSION_START_DATE } from '@/db/enums'
 import { EMPTY_FILTERS, explorePath, type Filters } from '@/lib/filters'
 import { formatNumber, plural, todayIso } from '@/lib/format'
 import { stateByCode } from '@/lib/states'
@@ -74,6 +74,7 @@ export default async function HomePage() {
   const thisYear: Filters = { ...EMPTY_FILTERS, from: `${year}-01-01`, to: asOf }
   const verifiedYear: Filters = { ...thisYear, v: [...DEFAULT_VERIFICATION_LEVELS] }
   const charged: Filters = { ...thisYear, status: [...CHARGED_OR_LATER] }
+  const sinceStart: Filters = { ...EMPTY_FILTERS, from: INCLUSION_START_DATE }
 
   const [yearCount, verifiedCount, chargedCount, yearStates, latest, byState] = await Promise.all([
     countIncidents(thisYear),
@@ -81,7 +82,8 @@ export default async function HomePage() {
     countIncidents(charged),
     countsByState(thisYear),
     latestIncidents(EMPTY_FILTERS, 4),
-    countsByState(EMPTY_FILTERS),
+    // The map is of the record's regular coverage, since 2020, as its legend says; records before it are a labelled backfill (Methodology).
+    countsByState(sinceStart),
   ])
   const total = Object.values(byState).reduce((a, b) => a + b, 0)
   const hasRecords = total > 0
@@ -122,7 +124,7 @@ export default async function HomePage() {
                   counts={byState}
                   tone="brand"
                   label="Map of the United States drawn in diamonds, with states that have more records shown brighter."
-                  stateHref={(code) => explorePath({ ...EMPTY_FILTERS, state: [code] }, { view: 'map' })}
+                  stateHref={(code) => explorePath({ ...sinceStart, state: [code] }, { view: 'map' })}
                 />
                 <div className="legend">
                   <DiamondScale tone="brand" />

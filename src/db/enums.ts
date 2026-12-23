@@ -633,7 +633,7 @@ export type ReviewChecklistKey = (typeof REVIEW_CHECKLIST)[number]['key']
 export const PUBLICATION_ACTIONS = ['published', 'updated', 'unpublished'] as const
 export type PublicationAction = (typeof PUBLICATION_ACTIONS)[number]
 
-export const LEAD_SOURCES = ['submission', 'news_monitor', 'org_feed', 'docket_alert', 'manual'] as const
+export const LEAD_SOURCES = ['submission', 'news_monitor', 'org_feed', 'docket_alert', 'manual', 'research'] as const
 export type LeadSource = (typeof LEAD_SOURCES)[number]
 export const LEAD_SOURCE_META: Record<LeadSource, Meta> = {
   submission: { label: 'Public submission', description: 'Sent through /report.' },
@@ -641,6 +641,10 @@ export const LEAD_SOURCE_META: Record<LeadSource, Meta> = {
   org_feed: { label: 'Organization feed', description: 'From an organization or agency press page.' },
   docket_alert: { label: 'Docket alert', description: 'From a court docket alert.' },
   manual: { label: 'Manual', description: 'Entered by an editor.' },
+  research: {
+    label: 'Research',
+    description: 'Found by researching published sources (prosecutors’ releases, court records, reports and news archives), each read in full.',
+  },
 }
 
 export const LEAD_STATUSES = ['new', 'new_incident', 'update', 'duplicate', 'out_of_scope'] as const
