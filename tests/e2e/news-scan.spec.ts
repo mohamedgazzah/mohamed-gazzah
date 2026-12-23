@@ -25,6 +25,8 @@ const NEWS_SCAN_ACTOR_ID = '00000000-0000-4000-8000-000000000001'
 // Two leads for one incident: the vandalism, and a vigil after it that the sort was unsure of.
 const vandalismHeadline = `Fictional mosque in test town vandalized again ${tag}`
 const vigilHeadline = `Fictional vigil held after the test town mosque vandalism ${tag}`
+// How the scan titles the vandalism: the lead is called by its incident, its article listed as its report.
+const vandalismTitle = `Fictional mosque in Testville, Michigan, vandalized again (${tag})`
 const keyOf = (leadId: string) => `LEAD-${leadId.replace(/-/g, '').slice(0, 8).toUpperCase()}`
 let vandalismLead = ''
 let vigilLead = ''
@@ -77,7 +79,7 @@ test.beforeAll(async () => {
       )
       return made.rows[0]!.id
     }
-    vandalismLead = await scanned(vandalismHeadline, 'again', { ...reading, summary: `A fictional mosque was vandalized again (${tag}).` })
+    vandalismLead = await scanned(vandalismHeadline, 'again', { ...reading, public_title: vandalismTitle, summary: `A fictional mosque was vandalized again (${tag}).` })
     vigilLead = await scanned(vigilHeadline, 'vigil', {
       ...reading,
       summary: `A vigil was held after a fictional mosque was vandalized (${tag}).`,
@@ -123,6 +125,20 @@ test('a scanned lead is put to the editor as the record Claude built, to approve
   expect(await seriousAxeViolations(page)).toEqual([])
   await page.emulateMedia({ colorScheme: 'dark' })
   expect(await seriousAxeViolations(page)).toEqual([])
+})
+
+test('a lead is called by its incident, with its article listed as its report', async ({ page }) => {
+  await signIn(page, 'author')
+  await page.goto('/admin/leads')
+  const item = page.locator('li', { hasText: vandalismTitle })
+  await expect(item).toContainText(`Report: ${vandalismHeadline}`)
+  await item.getByRole('link', { name: vandalismTitle }).click()
+  // The page's own heading (the record Claude built, below, has the same title: one incident).
+  await expect(page.getByRole('heading', { level: 1 }).first()).toHaveText(vandalismTitle)
+  await expect(page.getByText(vandalismHeadline).first()).toBeVisible()
+  // A reading that gives no title (one stored before the scan wrote them): the lead is called by its headline.
+  await page.goto('/admin/leads')
+  await expect(page.locator('li', { hasText: headline }).getByRole('link', { name: headline })).toBeVisible()
 })
 
 test('"Same incident as" files a lead’s articles under the lead of its incident', async ({ page }) => {

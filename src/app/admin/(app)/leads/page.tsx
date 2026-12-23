@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { ActionForm } from '@/components/admin/ActionForm'
 import { INCIDENT_TYPE_META, LEAD_SOURCES, LEAD_SOURCE_META, LEAD_STATUSES, LEAD_STATUS_META, type LeadStatus } from '@/db/enums'
-import { AUTO_CLOSED_REASON_PREFIX, RELEVANCE_LABELS } from '@/lib/news-assessment'
+import { AUTO_CLOSED_REASON_PREFIX, RELEVANCE_LABELS, leadTitle } from '@/lib/news-assessment'
 import { formatDate, formatTimestamp, plural } from '@/lib/format'
 import { isRecordId } from '@/lib/slug'
 import { stateByFips } from '@/lib/states'
@@ -159,32 +159,41 @@ export default async function LeadsPage(props: PageProps<'/admin/leads'>) {
         </p>
       ) : null}
       <ul className="mt-6 space-y-3">
-        {rows.map((l) => (
-          <li key={l.id} className="card p-4">
-            <p className="text-sm text-muted tabular">
-              {LEAD_SOURCE_META[l.source].label} · received {formatTimestamp(l.createdAt)}
-              {l.publishedDate ? ` · date ${formatDate(l.publishedDate)}` : ''}
-              {l.city ? ` · ${l.city}${l.stateFips ? `, ${stateByFips(l.stateFips)?.code}` : ''}` : ''} · {LEAD_STATUS_META[l.status].label}
-              {l.incidentId ? ` · ${l.incidentId}` : ''}
-            </p>
-            <p className="mt-1 font-semibold">
-              <Link href={`/admin/leads/${l.id}`}>{l.headline}</Link>
-            </p>
-            {l.reports > 1 ? <p className="mt-1 text-sm">{l.reports} news reports of this incident</p> : null}
-            {filter === 'auto_closed' && l.triageReason ? (
-              <p className="mt-1 text-sm">Closed: {l.triageReason.slice(AUTO_CLOSED_REASON_PREFIX.length)}</p>
-            ) : l.scan ? (
-              <p className="mt-1 text-sm">
-                Scan: {RELEVANCE_LABELS[l.scan.relevance]} ({l.scan.confidence} confidence)
-                {l.scan.city || l.scan.state_code ? ` · ${[l.scan.city, l.scan.state_code].filter(Boolean).join(', ')}` : ''}
-                {l.scan.incident_types.length ? ` · ${l.scan.incident_types.map((t) => INCIDENT_TYPE_META[t].label).join(', ')}` : ''}
-                {l.scan.possible_duplicates.length ? ` · possible duplicate of ${l.scan.possible_duplicates.join(', ')}` : ''}
+        {rows.map((l) => {
+          // The incident, as the scan titles it; the article's own headline is listed with it as its report.
+          const title = leadTitle(l.headline, l.scan)
+          return (
+            <li key={l.id} className="card p-4">
+              <p className="text-sm text-muted tabular">
+                {LEAD_SOURCE_META[l.source].label} · received {formatTimestamp(l.createdAt)}
+                {l.publishedDate ? ` · date ${formatDate(l.publishedDate)}` : ''}
+                {l.city ? ` · ${l.city}${l.stateFips ? `, ${stateByFips(l.stateFips)?.code}` : ''}` : ''} · {LEAD_STATUS_META[l.status].label}
+                {l.incidentId ? ` · ${l.incidentId}` : ''}
               </p>
-            ) : l.scanNote ? (
-              <p className="mt-1 text-sm text-muted">Scan: {l.scanNote}</p>
-            ) : null}
-          </li>
-        ))}
+              <p className="mt-1 font-semibold">
+                <Link href={`/admin/leads/${l.id}`}>{title}</Link>
+              </p>
+              {title !== l.headline ? (
+                <p className="mt-1 text-sm text-muted">
+                  {l.reports > 1 ? 'Best-informed report' : 'Report'}: {l.headline}
+                </p>
+              ) : null}
+              {l.reports > 1 ? <p className="mt-1 text-sm">{l.reports} news reports of this incident</p> : null}
+              {filter === 'auto_closed' && l.triageReason ? (
+                <p className="mt-1 text-sm">Closed: {l.triageReason.slice(AUTO_CLOSED_REASON_PREFIX.length)}</p>
+              ) : l.scan ? (
+                <p className="mt-1 text-sm">
+                  Scan: {RELEVANCE_LABELS[l.scan.relevance]} ({l.scan.confidence} confidence)
+                  {l.scan.city || l.scan.state_code ? ` · ${[l.scan.city, l.scan.state_code].filter(Boolean).join(', ')}` : ''}
+                  {l.scan.incident_types.length ? ` · ${l.scan.incident_types.map((t) => INCIDENT_TYPE_META[t].label).join(', ')}` : ''}
+                  {l.scan.possible_duplicates.length ? ` · possible duplicate of ${l.scan.possible_duplicates.join(', ')}` : ''}
+                </p>
+              ) : l.scanNote ? (
+                <p className="mt-1 text-sm text-muted">Scan: {l.scanNote}</p>
+              ) : null}
+            </li>
+          )
+        })}
       </ul>
       {rows.length === 0 ? <p className="card mt-6 p-4">{filter === 'auto_closed' ? 'The scan has closed no leads by itself.' : 'No leads with this status.'}</p> : null}
       <details className="mt-8 max-w-xl">
