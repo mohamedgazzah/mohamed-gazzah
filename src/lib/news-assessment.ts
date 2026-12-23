@@ -223,6 +223,8 @@ export type StoredAssessment = Omit<NewsAssessment, LaterFields> &
     article?: ArticleDetails | null
     /** When the regrouping step (src/server/jobs/news/groups.ts) last compared this lead's reading, and with what: it is compared again only with incidents not in the list. */
     group_check?: { at: string; against: string[] }
+    /** When the inbox was last sorted into incidents with this article's lead among them (src/server/jobs/news/sort.ts). */
+    sort_check?: { at: string; set_aside?: string }
   }
 
 export type NewsUsage = {

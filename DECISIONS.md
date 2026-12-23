@@ -1193,6 +1193,67 @@ and components stand.
        job applied the prepared update of US-2026-0006, which the owner said they had approved on
        its page; the vote had not been recorded. It approved only that proposal, unchanged.
 
+## One incident, many articles (December 23, 2026)
+
+102. **The inbox is sorted into incidents: every open lead the scan made is looked at together,
+     and the leads of one incident become one lead with all their articles** (the owner, December
+     23, 2026: "we cannot have 5 different articles talking about the same thing assumed to be 5
+     different incidents. They must be considered as a single incident with many different
+     sources attached to it, which increases its reliability."). On that day the inbox had 100
+     open leads. About 40 of them were articles about the shooting at the Milwaukee Islamic Dawah
+     Center: reactions by members of Congress and the mayor of New York, the attacker's motive, the
+     victims, vigils. Several more were second leads for the vandalism in Plano, the letter and pork
+     sent to the Center City Mosque in Philadelphia, and the crescent stolen in Anne Arundel County.
+     Item 98 already gave each incident one lead. But the scan reads most Google News items from
+     their headline alone, and it compares each article with only a few incidents near it. An
+     article joined a lead only when that comparison was medium or high confidence, which a
+     headline alone rarely is. The look back joins nothing at all between its articles' leads.
+     - **Sorting.** `sortInbox()` (src/server/jobs/news/sort.ts) gives the model, in one call, every
+       open lead the scan made in the last 120 days (at most 250, the newest first) and the
+       records on the site. Each lead comes with its title, date, place, type, its articles'
+       headlines and outlets, and the scan's reading. The model answers with the leads that
+       report one incident (follow-ups, reactions and statements included), any record that
+       incident already is, and the leads that report no specific incident in the United States
+       (abroad, about several incidents, or opinion, politics and policy with no incident). The
+       answer is checked before anything changes (`planSort`):
+       - the leads of one incident, at medium or high confidence, are merged: the best-informed
+         lead keeps every article (item 98's `mergeLeads`), and names the record if the incident
+         is already one on the site (an update lead);
+       - leads in different states are never one incident;
+       - a lead that names one record never joins another record's leads;
+       - a lead is set aside only at high confidence, and never when an article read in full
+         reports an incident with confidence, or when it names a record. It is then closed the
+         way the scan closes such readings (item 95: out of scope, its reason beginning "Closed
+         automatically by the news scan: "), and the regrouping does not reopen it;
+       - leads an editor has triaged are never listed.
+       The morning scan sorts at its start once a lead was made since the last sort. The
+       news-sort job (`/api/jobs/news-sort`) sorts on demand, and `?dry=1` only works out the
+       plan. Each sort, and each dry run's whole plan, is in the audit log (`inbox.sorted`).
+     - **What follows an incident is part of it** (the owner, the same day, of a lead about the
+       Milwaukee attack and another about Jake Lang's arrest after a protest near the mosque the
+       next day: "These two are about the same exact terrorist attack."). What happened because
+       of an incident in the days after it belongs to it: a rally, protest or counter-protest
+       about it, a confrontation or arrests there, and praise of the attacker. So do the honors
+       for the victims and for those who protected others. These are separate incidents:
+       - another attack, threat or act of vandalism against the same target that is not part
+         of the aftermath;
+       - an incident elsewhere, even when this one inspired it.
+       So that the model sees what a large lead covers, each lead is listed with up to six
+       headlines (the three best-informed, then those that report something else) and the
+       readings of two of its articles read in full.
+     - **The plan checked is the plan applied.** `?apply=<id>` applies the answer that a dry
+       run kept, with no new call to the model. The dry run must be at most a day old, and its
+       answer is checked again against the inbox as it is then. Leads made since the dry run
+       are left for the next sort. Applying a dry run twice changes nothing more.
+     - **Headlines join the incident their reading names.** When the reading of an article names an
+       open incident (its `known_incident`), and the comparison names the same one, the article
+       joins it even at low confidence. The same holds when the regrouping compares a lead. This
+       is never done for a record on the site: an article is added to a record only as before.
+     - **What did not change.** The record is still built from all of a lead's articles: from the
+       best-informed one, and each other report adds what it states (item 98). A lead with
+       several reports is still not published by itself; an editor builds and votes on its
+       record.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.

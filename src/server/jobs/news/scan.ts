@@ -60,11 +60,12 @@ import type { IncidentDraftInput } from '@/lib/validation'
 import { audit } from '@/server/admin/audit'
 import { incidentValues, syncChildren } from '@/server/admin/incidents'
 import { revalidateRecord } from '@/server/shared/revalidate'
-import { DEFAULT_CALL_LIMITS, DEFAULT_SCAN_MODEL, addUsage, assessArticle, type CallLimits, type ScanClient } from './assess'
+import { DEFAULT_CALL_LIMITS, DEFAULT_SCAN_MODEL, MIN_CALL_MS, addUsage, assessArticle, type CallLimits, type ScanClient } from './assess'
 import { attachGate, autopublishGate, buildAutoRecord, findingUpdate, newSource } from './autopublish'
 import { attachToRecord, judgeSameIncident, loadMatchTargets } from './coverage'
 import { GDELT_POLICY, fetchFeeds, readArticleText, type ArticleRead, type FeedItem, type GdeltPolicy } from './feeds'
-import { groupKey, groupTarget, joinGroup, knownIncidents, leadIdForKey, openGroups, possibleGroups, rankMembers, recordsNear, regroupLeads } from './groups'
+import { groupKey, groupTarget, joinGroup, knownIncidents, leadIdForKey, namedTheSame, openGroups, possibleGroups, rankMembers, recordsNear, regroupLeads } from './groups'
+import { sortInbox } from './sort'
 import { GOOGLE_NEWS_PREFIX, headlineKey, isBlueskyPostUrl, isGoogleNewsLink, keywordMatch, normalizeUrl } from './parse'
 import { findPublisherArticle, publisherHeadline } from './resolve'
 
@@ -114,6 +115,8 @@ const LOOKUP_RESERVE_MS = BUDGETED_LOOKUP_MS + BUDGETED_PAGE_MS + 25_000 + COMPA
  * of articles could still start after, each comparison answering in 15 s.
  */
 const REGROUP = { examine: 40, compare: 8, budgetedExamine: 12, budgetedCompare: 2, budgetedCallMs: 15_000 }
+/** The sort of the inbox (sortInbox) answers within this, or within half of what is left of the pass. */
+const SORT_CALL_MS = 150_000
 
 export type ScanOptions = {
   /** Fetch the feeds first (default). Later passes of the same morning only read. */
@@ -140,6 +143,8 @@ export type ScanOptions = {
   gdelt?: Partial<GdeltPolicy>
   /** Join the leads that report one incident before reading (regroupLeads; default on, with a model). */
   regroup?: boolean
+  /** Sort the whole inbox into incidents first, when a lead was made since the last sort (sortInbox; default on, with a model, in a pass that is not budgeted). */
+  sort?: boolean
   now?: () => Date
 }
 
@@ -160,6 +165,8 @@ export type ScanResult = {
   cleaned: number
   /** Leads joined to another lead's incident, or tied to the record they report, at the start of this pass (regroupLeads). */
   regrouped: number
+  /** Leads joined into one incident, tied to the record their incident is, or set aside, by the sort of the inbox at the start of this pass (sortInbox). */
+  sorted: number
   read: number
   /** Google News items whose publisher's own article was found through GDELT and read in full. */
   resolved: number
@@ -202,6 +209,7 @@ export function emptyResult(over: Partial<ScanResult> = {}): ScanResult {
     requeued: 0,
     cleaned: 0,
     regrouped: 0,
+    sorted: 0,
     read: 0,
     resolved: 0,
     leads: 0,
@@ -838,7 +846,8 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
     const m = res.match
     const said = String(m.same_incident_as ?? '').trim().toUpperCase()
     const target = targets.find((t) => t.id === said)
-    const group = m.confidence !== 'low' && !target ? groups.find((g) => g.key === said) : undefined
+    // An open incident is joined at low confidence too when the reading named it (namedTheSame): a headline alone rarely settles more.
+    const group = !target && (m.confidence !== 'low' || namedTheSame(patch.assessment, said)) ? groups.find((g) => g.key === said) : undefined
     const matched = !!target && m.confidence !== 'low'
     const match: StoredMatch = {
       candidates: targets.map((t) => t.id),
@@ -1188,9 +1197,26 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
   result.cleaned = await closeAutoClosable()
   if (result.cleaned) console.info(`[news-scan] closed ${result.cleaned} open leads whose reading is not relevant, a roundup or outside the US`)
 
+  // The whole inbox sorted into incidents (item 102), once a lead was made since the last sort: one call that
+  // may take a minute or two, so only in a pass that is not budgeted (the morning's first), and never past half of it.
+  // A sort that fails is tried again by the next pass; the pass goes on without it.
+  if (client && opts.sort !== false && endBy === undefined && !result.aiError) {
+    try {
+      const sorted = await sortInbox({ client, model, now, limits: { timeoutMs: Math.max(MIN_CALL_MS, Math.min(SORT_CALL_MS, (deadline - now().getTime()) / 2)), maxRetries: 0 } })
+      result.sorted = sorted.merged + sorted.matched + sorted.setAside
+      if (sorted.ran) console.info(`[news-scan] sorted ${sorted.listed} open leads: ${sorted.merged} joined to another lead of their incident, ${sorted.matched} tied to a record, ${sorted.setAside} set aside${sorted.error ? ` (not sorted: ${sorted.error})` : ''}`)
+      if (sorted.setupError) {
+        result.aiError = sorted.setupError
+        console.error(`[news-scan] the model could not be used (${sorted.setupError}); this pass reads no articles and leaves them waiting`)
+      }
+    } catch (e) {
+      console.error(`[news-scan] the inbox could not be sorted: ${(e as Error).message}`)
+    }
+  }
+
   // Leads that report one incident become one, and a lead is tied to the record it reports (item 98).
   // A budgeted pass compares only while its first articles could still start after, so reading is not held up.
-  if (client && opts.regroup !== false) {
+  if (client && opts.regroup !== false && !result.aiError) {
     const budgeted = endBy !== undefined
     const rg = await regroupLeads({
       client,
