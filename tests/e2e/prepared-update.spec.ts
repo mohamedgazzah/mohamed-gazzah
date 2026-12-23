@@ -126,7 +126,7 @@ test('an editor reads the update of an unpublished record, approves it, and once
 
   // Public again: the updated record, with the note in its change log.
   await page.goto(`/incidents/${id}`)
-  await expect(page.getByText('The sheriff’s office said it is investigating the threats', { exact: false })).toBeVisible()
+  await expect(page.locator('.record-summary')).toContainText('The sheriff’s office said it is investigating the threats')
   await expect(page.getByText(NOTE)).toBeVisible()
   await expect(page.getByRole('link', { name: /Demo Prairie Herald/ }).first()).toBeVisible()
 })

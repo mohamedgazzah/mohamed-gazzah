@@ -99,6 +99,8 @@ export type Candidate = {
   reason?: string
   /** The scan's reading of the article (src/lib/news-assessment.ts), for the sources-only fallback and the names check. */
   reading?: StoredAssessment
+  /** Tries at reading or comparing it that failed and may be tried again. */
+  tries?: number
   /** Claude's classification of a match. */
   sourceType?: SourceType
   /** The source it copies or reprints: "[2]" for one of the record's, or another article's key. */

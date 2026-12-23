@@ -274,8 +274,15 @@ async function inBatches<T>(items: readonly T[], size: number, more: () => boole
 }
 
 /** The record as the comparison and the reading know it: one line. */
-function knownLine(id: string, d: IncidentDraftInput): KnownIncidentLine {
-  return { id, title: d.title, place: [d.city, stateByFips(d.stateFips)?.name].filter(Boolean).join(', '), date: d.dateStart, status: 'on the site', summary: summarySentences(d.summary)[0] ?? '' }
+function knownLine(id: string, d: IncidentDraftInput, live = true): KnownIncidentLine {
+  return {
+    id,
+    title: d.title,
+    place: [d.city, stateByFips(d.stateFips)?.name].filter(Boolean).join(', '),
+    date: d.dateStart,
+    status: live ? 'on the site' : 'published before, not on the site now',
+    summary: summarySentences(d.summary)[0] ?? '',
+  }
 }
 
 /**
@@ -443,7 +450,7 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
     if (p.phase === 'compare') {
       const cands = state.candidates ?? []
       const targets = await loadMatchTargets(adminDb(), [p.incidentId])
-      const known = [knownLine(p.incidentId, current)]
+      const known = [knownLine(p.incidentId, current, loaded.incident.workflowStatus !== 'unpublished')]
       for (const c of cands.filter((x) => x.read && !x.compared && !x.fromPage)) {
         Object.assign(c, {
           compared: true,
@@ -452,24 +459,27 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
         })
       }
       let setupError: string | null = null
-      const tries = new Map<string, number>()
       const compareOne = async (c: Candidate) => {
         if (setupError || timeLeft() < 20_000) return
         const article = { headline: c.headline, outlet: c.outlet, url: c.readUrl ?? c.url, publishedAt: c.publishedAt, text: c.text ?? '', today, known }
-        const a = await assessArticle(client, model, article, limits())
-        if (a.usage) calls().push(usageOf('reading', a.ok ? a.model : model, a.usage))
-        if (!a.ok) {
-          if (a.setup) setupError = a.error
-          else if ((tries.get(c.key) ?? 0) + 1 >= MAX_TRIES || !a.retry) Object.assign(c, { compared: true, outcome: 'failed', reason: `It could not be read by Claude: ${a.error}` })
-          tries.set(c.key, (tries.get(c.key) ?? 0) + 1)
-          return
+        // Each try is counted on the candidate, so that one that keeps failing is given up, not tried in every call.
+        const tried = (c.tries ?? 0) + 1
+        let reading = c.reading
+        if (!reading) {
+          const a = await assessArticle(client, model, article, limits())
+          if (a.usage) calls().push(usageOf('reading', a.ok ? a.model : model, a.usage))
+          if (!a.ok) {
+            if (a.setup) setupError = a.error
+            else Object.assign(c, tried >= MAX_TRIES || !a.retry ? { compared: true, outcome: 'failed', reason: `Claude could not read it: ${a.error}` } : { tries: tried })
+            return
+          }
+          reading = { ...a.assessment, possible_duplicates: [], known: [p!.incidentId] } satisfies StoredAssessment
         }
-        const reading: StoredAssessment = { ...a.assessment, possible_duplicates: [], known: [p!.incidentId] }
         const m = await judgeSameIncident(client, model, article, reading, targets, limits())
         if (m.usage) calls().push(usageOf('comparison', model, m.usage))
         if (!m.ok) {
           if (m.setup) setupError = m.error
-          else Object.assign(c, { reading })
+          else Object.assign(c, tried >= MAX_TRIES || !m.retry ? { reading, compared: true, outcome: 'failed', reason: `Claude could not compare it with the record: ${m.error}` } : { reading, tries: tried })
           return
         }
         const outcome = matchOutcome(m.match, p!.incidentId)
@@ -516,10 +526,14 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
           )
           if (res.usage) calls().push(usageOf('sorting', res.ok ? res.model : model, res.usage))
           state.classifyAttempts = (state.classifyAttempts ?? 0) + 1
+          if (!res.ok && res.setup) {
+            await fail(`Claude refused the request (${res.error}). Check ANTHROPIC_API_KEY and NEWS_SCAN_MODEL, then prepare it again.`)
+            return outcomeOf((await load(id))!)
+          }
           if (res.ok) {
             state.candidates = applyClasses(cands, res.classes.articles, current.sources.length)
             state.classified = true
-          } else if (res.setup || state.classifyAttempts >= MAX_TRIES) {
+          } else if (state.classifyAttempts >= MAX_TRIES) {
             state.candidates = applyClasses(cands, [], current.sources.length)
             state.classified = true
             state.classifyError = res.error

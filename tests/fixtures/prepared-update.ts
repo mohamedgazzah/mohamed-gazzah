@@ -20,7 +20,7 @@ export const PUBLIC_NOTE = 'Added the sheriff’s investigation and further repo
 export type World = ReturnType<typeof world>
 
 const page = (site: string, title: string, published: string, paragraphs: readonly string[]) =>
-  `<html><head><title>${title}</title><meta property="og:site_name" content="${site}"><meta property="article:published_time" content="${published}T10:00:00Z"></head><body><article>${paragraphs.map((p) => `<p>${p}</p>`).join('')}</article></body></html>`
+  `<html><head><title>${title}</title><meta property="og:title" content="${title}"><meta property="og:site_name" content="${site}"><meta property="article:published_time" content="${published}T10:00:00Z"></head><body><article>${paragraphs.map((p) => `<p>${p}</p>`).join('')}</article></body></html>`
 
 /**
  * One record's world: `host(kind)` makes each outlet's address (each its own
