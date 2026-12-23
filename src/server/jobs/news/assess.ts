@@ -232,17 +232,42 @@ export function callTimeout(limits: CallLimits, now = Date.now()): number {
 }
 
 type ParseRequest<S extends z.ZodType> = { system: { text: string; cache: boolean }; message: string; schema: S; maxTokens: number; limits?: CallLimits }
+type Parsed<S extends z.ZodType> = { ok: true; output: z.infer<S>; model: string; usage: NewsUsage }
 
-async function parseWith<S extends z.ZodType>(client: ScanClient, model: string, req: ParseRequest<S>): Promise<{ ok: true; output: z.infer<S>; model: string; usage: NewsUsage } | Failure> {
-  const fallback = WITH_FALLBACK.has(model)
+/**
+ * The schemas the API has refused to compile, per client (one client per
+ * pass): asked for as plain JSON from then on, without trying again.
+ */
+const plainJsonFor = new WeakMap<ScanClient, WeakSet<z.ZodType>>()
+
+/** The settings of one call, the same whether the schema is compiled or only stated. */
+function callParams(model: string, maxTokens: number) {
+  return {
+    model,
+    max_tokens: maxTokens,
+    ...(WITH_FALLBACK.has(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+  }
+}
+
+/** A failed call as the scan treats it: the setup (every article would fail alike) or this article, and whether to try again. */
+function callFailure(err: unknown): Failure {
+  const status = (err as { status?: number }).status
+  // A refused key, missing permission or unknown model is the setup, not the article: no article can be read until it is fixed.
+  if (status === 401 || status === 403 || status === 404) return { ok: false, error: apiErrorText(err), retry: false, setup: true }
+  // So is a request format the API refuses: every article would be refused alike.
+  if (status === 400 && FORMAT_ERROR.test(apiErrorText(err))) return { ok: false, error: apiErrorText(err), retry: false, setup: true }
+  // Rate limits, overloads and network errors are worth another pass; bad requests are not.
+  return { ok: false, error: (err as Error).message.slice(0, 300), retry: status === undefined || status === 408 || status === 429 || status >= 500 }
+}
+
+async function parseWith<S extends z.ZodType>(client: ScanClient, model: string, req: ParseRequest<S>): Promise<Parsed<S> | Failure> {
+  if (plainJsonFor.get(client)?.has(req.schema)) return parsePlain(client, model, req)
   const limits = req.limits ?? DEFAULT_CALL_LIMITS
   let response
   try {
     response = await client.beta.messages.parse(
       {
-        model,
-        max_tokens: req.maxTokens,
-        ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+        ...callParams(model, req.maxTokens),
         // A screening task: low effort keeps it quick and cheap.
         output_config: { effort: 'low', format: zodOutputFormat(req.schema) },
         system: [{ type: 'text', text: req.system.text, ...(req.system.cache ? { cache_control: { type: 'ephemeral' as const } } : {}) }],
@@ -251,13 +276,16 @@ async function parseWith<S extends z.ZodType>(client: ScanClient, model: string,
       { timeout: callTimeout(limits), maxRetries: limits.maxRetries },
     )
   } catch (err) {
-    const status = (err as { status?: number }).status
-    // A refused key, missing permission or unknown model is the setup, not the article: no article can be read until it is fixed.
-    if (status === 401 || status === 403 || status === 404) return { ok: false, error: apiErrorText(err), retry: false, setup: true }
-    // So is a request format the API refuses (an output schema too complex to compile, say): every article would be refused alike.
-    if (status === 400 && FORMAT_ERROR.test(apiErrorText(err))) return { ok: false, error: apiErrorText(err), retry: false, setup: true }
-    // Rate limits, overloads and network errors are worth another pass; bad requests are not.
-    return { ok: false, error: (err as Error).message.slice(0, 300), retry: status === undefined || status === 408 || status === 429 || status >= 500 }
+    const failure = callFailure(err)
+    // A schema the API will not compile (structured outputs limit a schema's compiled size) is asked for as plain JSON instead.
+    if (failure.setup && (err as { status?: number }).status === 400 && TOO_COMPLEX.test(failure.error)) {
+      console.warn(`[news-scan] the API would not compile an output schema (${failure.error}); asking for it as plain JSON, checked here against the schema`)
+      const refused = plainJsonFor.get(client) ?? new WeakSet<z.ZodType>()
+      refused.add(req.schema)
+      plainJsonFor.set(client, refused)
+      return parsePlain(client, model, req)
+    }
+    return failure
   }
   const usage = usageOf(response.usage)
   if (response.stop_reason === 'refusal') {
@@ -269,38 +297,92 @@ async function parseWith<S extends z.ZodType>(client: ScanClient, model: string,
   return { ok: true, output: response.parsed_output as z.infer<S>, model: response.model, usage }
 }
 
-/**
- * The reading without its two lists and some numbers, used only if the API
- * will not compile the full schema (structured outputs have limits on a
- * schema's size, which the build environment could not try against the API).
- * What it leaves out is stored as "not stated", for an editor to fill in.
- */
-export const CompactAssessmentSchema = NewsAssessmentSchema.omit({
-  statements: true,
-  legal_steps: true,
-  county: true,
-  incident_end_date: true,
-  deaths: true,
-  injuries: true,
-  perpetrator_count: true,
-})
-const COMPACT_LEAVES_OUT = { statements: [], legal_steps: [], county: null, incident_end_date: null, deaths: null, injuries: null, perpetrator_count: null } satisfies Partial<NewsAssessment>
 /** The API's answer when a schema is too large to compile. */
-const TOO_COMPLEX = /too complex|compil|grammar/i
-/** Clients the API has refused the full schema for: they use the compact one from then on. */
-const compactFor = new WeakSet<ScanClient>()
+const TOO_COMPLEX = /too complex|too large|compil|grammar/i
+
+/** A schema as the plain-JSON request states it (the same for every article, so the system prompt stays cached). */
+const statedSchemas = new WeakMap<z.ZodType, string>()
+export function plainJsonInstruction(schema: z.ZodType): string {
+  let stated = statedSchemas.get(schema)
+  if (stated === undefined) {
+    stated = [
+      'Answer with one JSON object and nothing else: no words before or after it, and no code fence.',
+      'It must match this JSON Schema exactly: every property present, no others, each value of the type and among the values the schema allows (null only where it allows null).',
+      JSON.stringify(z.toJSONSchema(schema)),
+    ].join('\n')
+    statedSchemas.set(schema, stated)
+  }
+  return stated
+}
+
+/** The JSON object in a plain answer, without a code fence or words around it; null if there is none. */
+export function jsonFromAnswer(text: string): unknown {
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try {
+    return JSON.parse(text.slice(start, end + 1))
+  } catch {
+    return null
+  }
+}
+
+/** Why an answer does not fit the schema, briefly, for the one corrective request. */
+function schemaErrors(err: z.ZodError): string {
+  return err.issues
+    .slice(0, 12)
+    .map((i) => `${i.path.length ? i.path.join('.') : '(the object)'}: ${i.message}`)
+    .join('\n')
+    .slice(0, 1500)
+}
+
+/**
+ * The request without a compiled schema: the schema is stated in the system
+ * prompt, and the answer is parsed and checked against it here. One answer
+ * that does not fit is sent back once with what is wrong; a second is a
+ * failure, tried again on a later pass like any incomplete answer.
+ */
+async function parsePlain<S extends z.ZodType>(client: ScanClient, model: string, req: ParseRequest<S>): Promise<Parsed<S> | Failure> {
+  const limits = req.limits ?? DEFAULT_CALL_LIMITS
+  const system = [
+    { type: 'text' as const, text: req.system.text },
+    { type: 'text' as const, text: plainJsonInstruction(req.schema), ...(req.system.cache ? { cache_control: { type: 'ephemeral' as const } } : {}) },
+  ]
+  const messages: { role: 'user' | 'assistant'; content: string }[] = [{ role: 'user', content: req.message }]
+  let usage: NewsUsage | null = null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let response
+    try {
+      response = await client.beta.messages.parse(
+        { ...callParams(model, req.maxTokens), output_config: { effort: 'low' }, system, messages },
+        { timeout: callTimeout(limits), maxRetries: limits.maxRetries },
+      )
+    } catch (err) {
+      return { ...callFailure(err), ...(usage ? { usage } : {}) }
+    }
+    usage = addUsage(usage, usageOf(response.usage))
+    if (response.stop_reason === 'refusal') {
+      return { ok: false, error: `The model declined to assess it (${response.stop_details?.category ?? 'no category'}).`, retry: false, usage }
+    }
+    if (response.stop_reason === 'max_tokens') return { ok: false, error: `No complete answer (stop reason: ${response.stop_reason}).`, retry: true, usage }
+    const text = response.content
+      .filter((b) => b.type === 'text')
+      .map((b) => (b as { text: string }).text)
+      .join('')
+    const json = jsonFromAnswer(text)
+    const checked = json === null ? null : req.schema.safeParse(json)
+    if (checked?.success) return { ok: true, output: checked.data as z.infer<S>, model: response.model, usage }
+    const wrong = checked ? schemaErrors(checked.error) : 'The answer held no JSON object.'
+    if (attempt === 1) return { ok: false, error: `The answer did not fit the schema: ${wrong.split('\n')[0]}`.slice(0, 300), retry: true, usage }
+    messages.push({ role: 'assistant', content: text || '(no answer)' }, { role: 'user', content: `That answer does not fit the schema:\n${wrong}\nAnswer again with the corrected JSON object only.` })
+  }
+  return { ok: false, error: 'No answer.', retry: true, ...(usage ? { usage } : {}) }
+}
 
 export async function assessArticle(client: ScanClient, model: string, input: ArticleInput, limits?: CallLimits): Promise<AssessResult> {
   // Room for adaptive thinking as well as the reply.
-  const ask = (schema: typeof NewsAssessmentSchema | typeof CompactAssessmentSchema) =>
-    parseWith(client, model, { system: { text: SYSTEM_PROMPT, cache: true }, message: articleMessage(input), schema, maxTokens: 8000, limits })
-  let res = await ask(compactFor.has(client) ? CompactAssessmentSchema : NewsAssessmentSchema)
-  if (!res.ok && res.setup && !compactFor.has(client) && TOO_COMPLEX.test(res.error)) {
-    console.warn(`[news-scan] the API would not compile the full reading (${res.error}); reading with the compact one, which leaves the statements, legal steps, county, end date and counts for editors`)
-    compactFor.add(client)
-    res = await ask(CompactAssessmentSchema)
-  }
-  return res.ok ? { ok: true, assessment: { ...COMPACT_LEAVES_OUT, ...res.output } as NewsAssessment, model: res.model, usage: res.usage } : res
+  const res = await parseWith(client, model, { system: { text: SYSTEM_PROMPT, cache: true }, message: articleMessage(input), schema: NewsAssessmentSchema, maxTokens: 8000, limits })
+  return res.ok ? { ok: true, assessment: res.output, model: res.model, usage: res.usage } : res
 }
 
 // ---------------------------------------------------------------------------
