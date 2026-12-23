@@ -21,7 +21,7 @@ import {
 import { DEFAULT_BACKFILL_MAX_ARTICLES, DEFAULT_BACKFILL_MAX_PUBLISH, backfillSettings } from '@/lib/news-backfill'
 import { independentOutlets, levelFromNews, registeredDomain, sourcePublisher, wireServiceOf } from '@/lib/news-sources'
 import { lintSummary } from '@/lib/summary'
-import { MATCH_PROMPT, SYSTEM_PROMPT, SameIncidentSchema, assessArticle, compareWithRecords, matchMessage, type ScanClient } from '@/server/jobs/news/assess'
+import { MATCH_PROMPT, SYSTEM_PROMPT, SameIncidentSchema, assessArticle, compareWithRecords, jsonFromAnswer, matchMessage, plainJsonInstruction, type ScanClient } from '@/server/jobs/news/assess'
 import { MAX_AUTO_SOURCES, attachGate, citeSentences, newSource, sourceTitle, type AttachInput } from '@/server/jobs/news/autopublish'
 import { BLUESKY_APPVIEW, blueskyAccounts, fetchBlueskyPosts, handleDomain, parseAuthorFeed, postToItem, type BlueskyPost } from '@/server/jobs/news/bluesky'
 import { GDELT_MAX_RECORDS, fetchFeeds, gdeltDateTime, readArticleText, sourceUrl, sources, windowSources } from '@/server/jobs/news/feeds'
@@ -223,20 +223,58 @@ describe('comparing an article with records already here', () => {
     expect(MATCH_PROMPT).toContain('Answer "none" unless')
   })
 
-  it('reads with the compact schema if the API will not compile the full one, and keeps to it', async () => {
-    const compact = { ...ASSESSED }
-    for (const k of ['statements', 'legal_steps', 'county', 'incident_end_date', 'deaths', 'injuries', 'perpetrator_count'] as const) delete (compact as Record<string, unknown>)[k]
-    const client = fakeClient((params) => {
-      const schema = (params.output_config as { format: { schema: { properties: Record<string, unknown> } } }).format.schema
-      if ('statements' in schema.properties) throw APIError.generate(400, { type: 'error', error: { type: 'invalid_request_error', message: 'Schema is too complex for compilation.' } }, undefined, new Headers())
-      return { stop_reason: 'end_turn', parsed_output: compact, model: 'claude-opus-5-5', usage }
+  const TOO_LARGE = 'The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.'
+  const refuseCompiled = (answer: (params: Record<string, unknown>) => string) =>
+    fakeClient((params) => {
+      if ((params.output_config as { format?: unknown }).format) throw APIError.generate(400, { type: 'error', error: { type: 'invalid_request_error', message: TOO_LARGE } }, undefined, new Headers())
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: answer(params) }], parsed_output: null, model: 'claude-opus-5-5', usage }
     })
+
+  it('asks for plain JSON, checked here, if the API will not compile a schema, and keeps to it', async () => {
+    const client = refuseCompiled(() => 'Here it is:\n```json\n' + JSON.stringify(ASSESSED) + '\n```')
     const res = await assessArticle(client, 'claude-opus-5-5', input)
-    expect(res).toMatchObject({ ok: true, assessment: { ...compact, statements: [], legal_steps: [], county: null, deaths: null } })
+    // The whole reading, nothing left out for editors (what the model answers: the stored extras are not asked of it).
+    expect(res).toEqual({ ok: true, assessment: NewsAssessmentSchema.parse(ASSESSED), model: 'claude-opus-5-5', usage })
     expect(client.calls).toHaveLength(2)
-    // From then on, straight to the compact one.
+    const plain = client.calls[1]!
+    expect((plain.output_config as Record<string, unknown>).format).toBeUndefined()
+    expect((plain.output_config as { effort: string }).effort).toBe('low')
+    const system = plain.system as { text: string; cache_control?: unknown }[]
+    expect(system).toHaveLength(2)
+    expect(system[0]!.text).toBe(SYSTEM_PROMPT)
+    // The stated schema is the same for every article, so it is cached with the prompt.
+    expect(system[1]!.text).toBe(plainJsonInstruction(NewsAssessmentSchema))
+    expect(system[1]!.text).toContain('"public_summary"')
+    expect(system[1]!.cache_control).toEqual({ type: 'ephemeral' })
+    // From then on, straight to plain JSON for that schema.
     await assessArticle(client, 'claude-opus-5-5', input)
     expect(client.calls).toHaveLength(3)
+    expect((client.calls[2]!.output_config as Record<string, unknown>).format).toBeUndefined()
+    // Another schema is tried compiled first, and falls back the same way.
+    const answer = { same_incident_as: 'none', confidence: 'low', reason: 'Different city.', supported_sentences: [], new_information: false }
+    const other = refuseCompiled(() => JSON.stringify(answer))
+    const records = [{ id: 'US-2026-0001', title: 'Mosque in Testville vandalized', sentences: ['A mosque was spray-painted.'], date: '2026-10-25', datePrecision: 'day', place: 'Testville, Michigan', types: ['Vandalism'], target: 'Mosque' }]
+    expect(await compareWithRecords(other, 'claude-opus-5-5', { article: input, reading: 'r', records })).toEqual({ ok: true, match: answer, usage })
+    expect(other.calls).toHaveLength(2)
+  })
+
+  it('sends a plain answer that does not fit back once with what is wrong, then gives up for this pass', async () => {
+    let n = 0
+    const fixes = refuseCompiled(() => (++n === 1 ? JSON.stringify({ ...ASSESSED, relevance: 'maybe', reason: undefined }) : JSON.stringify(ASSESSED)))
+    const fixed = await assessArticle(fixes, 'claude-opus-5-5', input)
+    expect(fixed).toMatchObject({ ok: true, assessment: NewsAssessmentSchema.parse(ASSESSED) })
+    // Both answers count toward the cost.
+    expect((fixed as { usage: { input_tokens: number } }).usage.input_tokens).toBe(usage.input_tokens * 2)
+    const resent = fixes.calls[2]!.messages as { role: string; content: string }[]
+    expect(resent.map((m) => m.role)).toEqual(['user', 'assistant', 'user'])
+    expect(resent[2]!.content).toMatch(/relevance/)
+    expect(resent[2]!.content).toMatch(/reason/)
+    const never = refuseCompiled(() => 'I cannot answer in JSON.')
+    const res = await assessArticle(never, 'claude-opus-5-5', input)
+    expect(res).toMatchObject({ ok: false, retry: true, error: 'The answer did not fit the schema: The answer held no JSON object.' })
+    expect(never.calls).toHaveLength(3)
+    expect(jsonFromAnswer('no object here')).toBeNull()
+    expect(jsonFromAnswer('{"a": 1} trailing')).toEqual({ a: 1 })
   })
 
   it('stops the pass on a request format the API refuses, as on a refused key', async () => {

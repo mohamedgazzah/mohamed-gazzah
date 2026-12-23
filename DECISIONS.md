@@ -794,10 +794,17 @@ and components stand.
     at most). Leads and sources carry the outlet and date the article's page gives. The schema
     stays within the structured-output limits of Claude 5.5 models (13 nullable properties of the
     16 allowed, none optional; tested), but the API also limits a schema's compiled size, which
-    could not be tried from the build environment: if it refuses to compile the full reading, the
-    scan reads with a compact one (without the statements, legal steps, county, end date and
-    counts, left for editors) and says so in Vercel's logs; a request format the API refuses
-    otherwise stops the pass like a refused key rather than sending every article on unread. Fields no article can
+    could not be tried from the build environment. A request format the API refuses stops the
+    pass like a refused key rather than sending every article on unread.
+    - **Updated December 23, 2026:** the API did refuse it, once the investigating agency,
+      official finding and known-incident fields were added ("The compiled grammar is too large"),
+      and refused the compact reading meant for that case as well, so no article could be read.
+      A schema the API will not compile is now asked for as plain JSON instead: the schema is
+      stated in the (cached) system prompt, the answer is parsed and checked against it here, and
+      an answer that does not fit is sent back once with what is wrong (`parseWith` in
+      `src/server/jobs/news/assess.ts`). The whole reading is kept, so nothing is left for editors
+      that the article gives, and every structured request (comparisons, combined text) falls back
+      the same way. The compact reading is gone. Fields no article can
     give are left to editors: coordinates and the county code (the project has no gazetteer of
     places), tags, related records and court cases.
 95. **The scan closes readings it judges not relevant, and names the record an update concerns.**
