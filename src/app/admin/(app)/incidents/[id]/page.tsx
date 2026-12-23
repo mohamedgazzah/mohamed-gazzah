@@ -104,13 +104,14 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
         : sp.done === 'update_stopped'
           ? stoppedMessage(sp.step, sp.why, 'on the prepared update')
           : undefined
-  // Combining: a record combined into another is frozen; a live one may have duplicates to combine (senior editors only).
+  // Combining: a record combined into another is frozen; a live one may have duplicates to combine (senior editors only),
+  // in its own state: one incident happens in one place (DECISIONS.md, item 101).
   const retiredInto = inc.combinedInto
   const [retiredAt, keptFrom] = await Promise.all([retiredInto ? combinedAt(inc.id) : null, combinedFrom(inc.id)])
   const mayCombine = can.publish(me.role) && !!ctx.live && !retiredInto
   const dupes = mayCombine
     ? (await findDuplicates({ id: inc.id, dateStart: inc.dateStart, stateFips: inc.stateFips, city: inc.city, lat: inc.lat, lng: inc.lng, text: `${inc.title} ${inc.summary}` })).filter(
-        (d) => d.live,
+        (d) => d.live && d.stateFips === inc.stateFips,
       )
     : []
   const pairs = await orientPairs(
@@ -189,8 +190,8 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
             Possible duplicates
           </h2>
           <p className="hint">
-            Published records that may describe the same incident. Combine shows the two records and the combined one, field by field, for you to approve or to mark
-            as not the same incident.
+            Published records in the same state that may describe the same incident. Combine shows the two records and the combined one, field by field, for you to
+            approve or to mark as not the same incident.
           </p>
           <ul className="space-y-3 text-base">
             {dupes.map((d) => {

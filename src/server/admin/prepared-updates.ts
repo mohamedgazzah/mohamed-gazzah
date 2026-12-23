@@ -813,7 +813,7 @@ export async function updateView(user: SessionUser, incidentId: string): Promise
       copy: null,
       harassment: c.outcome === 'harassment' ? (c.harassmentReason ?? 'Part of the harassment.') : null,
     }))
-  const fp = proposed && p.status === 'ready' ? updateFingerprint({ id: p.id, baseRevision: p.baseRevision, proposed, changes: p.changes, editorNotes: p.editorNotes, publicNote: p.publicNote }) : null
+  const fp = proposalFingerprint(p)
   return {
     proposal: p,
     incident: loaded.incident,
@@ -843,13 +843,22 @@ export async function updateView(user: SessionUser, incidentId: string): Promise
 
 export type UpdateVoteResult = Omit<VoteResult, 'result'> & { result: 'published' | 'submitted' | 'stopped'; wasLive: boolean }
 
+/** The fingerprint the update's page shows for a ready proposal, as the vote checks it. */
+export function proposalFingerprint(p: UpdateProposal): string | null {
+  return p.proposed && p.status === 'ready'
+    ? updateFingerprint({ id: p.id, baseRevision: p.baseRevision, proposed: p.proposed, changes: p.changes, editorNotes: p.editorNotes, publicNote: p.publicNote })
+    : null
+}
+
 /**
  * Approve: what the page showed (its fingerprint, recomputed here), saved as
  * the editor and carried through review and publication as far as the rules
  * allow, with the public note. The proposal is claimed in the save's own
  * transaction, so a record that changed meanwhile, or a second vote, saves nothing.
  */
-export async function approveUpdate(user: SessionUser, incidentId: string, proposalId: string, shown: string): Promise<UpdateVoteResult> {
+export async function approveUpdate(user: SessionUser, incidentId: string, proposalId: string, shown: string, opts: { via?: string } = {}): Promise<UpdateVoteResult> {
+  // How the vote was given, when not on the page itself: added to the save's reason, the review's comment and the audit entry.
+  const via = opts.via?.trim() ?? ''
   if (!can.review(user.role)) throw new WorkflowError('Only editors can approve a prepared update.')
   const p = await load(proposalId)
   if (!p || p.incidentId !== incidentId) throw new WorkflowError('Prepared update not found.')
@@ -861,7 +870,7 @@ export async function approveUpdate(user: SessionUser, incidentId: string, propo
   if (fp !== shown) throw new WorkflowError('What this update proposes has changed since the page was opened. Reload the page and read it again before voting.')
   const [live] = await adminDb().select({ id: publishedIncidents.id }).from(publishedIncidents).where(eq(publishedIncidents.id, incidentId))
   if (live && changesNothing(loaded.draft, p.proposed)) throw new WorkflowError('This update changes nothing in the record. Discard it instead.')
-  const saved = await saveIncident(user, p.proposed, SAVE_REASON, {
+  const saved = await saveIncident(user, p.proposed, via ? `${SAVE_REASON}; ${via}` : SAVE_REASON, {
     beforeSave: async (tx, inc) => {
       if (inc.revision !== p.baseRevision) throw new WorkflowError('The record changed after this update was prepared. Prepare it again.')
       const claimed = await tx
@@ -870,13 +879,14 @@ export async function approveUpdate(user: SessionUser, incidentId: string, propo
         .where(and(eq(updateProposals.id, p.id), eq(updateProposals.status, 'ready')))
         .returning({ id: updateProposals.id })
       if (!claimed.length) throw new WorkflowError('Someone else decided this prepared update meanwhile.')
-      await audit(tx, user.id, 'update.approved', 'incident', incidentId, { proposal: p.id, baseRevision: p.baseRevision, writtenBy: p.writtenBy, fingerprint: fp })
+      await audit(tx, user.id, 'update.approved', 'incident', incidentId, { proposal: p.id, baseRevision: p.baseRevision, writtenBy: p.writtenBy, fingerprint: fp, ...(via ? { via } : {}) })
     },
     afterSave: async (tx, s) => {
       await tx.update(updateProposals).set({ savedRevision: s.revision }).where(eq(updateProposals.id, p.id))
     },
   })
-  const result = await carryThrough(user, incidentId, p.publicNote ?? '', PREPARED_UPDATE_COMMENT)
+  const comment = via ? `${PREPARED_UPDATE_COMMENT} ${via[0]!.toUpperCase()}${via.slice(1)}${/[.!?]$/.test(via) ? '' : '.'}` : PREPARED_UPDATE_COMMENT
+  const result = await carryThrough(user, incidentId, p.publicNote ?? '', comment)
   return { ...result, result: result.result as UpdateVoteResult['result'], newSourceIds: saved.newSourceIds, wasLive: !!live }
 }
 
