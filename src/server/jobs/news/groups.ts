@@ -134,7 +134,14 @@ const KIND_RANK: Partial<Record<string, number>> = { court_record: 4, prosecutor
 /** Then the more exact date: to the day (as a reading that does not say is taken), the month, or only the year. */
 const PRECISION_RANK = { day: 3, month: 2, year: 1 } as const
 
-/** How well an article informs its incident's record: relevant, the place, read in full, the date, the type, the confidence, how much it states; then, among equals, the kind of source and how exact its date is. */
+/**
+ * How well an article informs its incident's record: relevant, the place, read
+ * in full, the date, the type, the confidence, then whether it has a title and
+ * summary to publish (the first source gives the record its text; one with none
+ * would leave it written from the fields, while a later source's legal steps and
+ * facts are added either way), how much it states; then, among equals, the kind
+ * of source and how exact its date is.
+ */
 function informed(m: Pick<Member, 'url' | 'assessment'>): number[] {
   const a = m.assessment
   if (!a) return [-1]
@@ -147,6 +154,7 @@ function informed(m: Pick<Member, 'url' | 'assessment'>): number[] {
     dated ? 1 : 0,
     a.incident_types.length ? 1 : 0,
     CONFIDENCE_RANK[a.confidence] ?? 0,
+    a.public_title?.trim() && a.public_summary?.some((s) => s.trim()) ? 1 : 0,
     stated + a.incident_types.length + a.bias_indicators.length + (a.public_summary?.length ?? 0) + (a.legal_steps?.length ?? 0) + (a.statements?.length ?? 0),
     KIND_RANK[a.article?.source_type ?? 'news'] ?? 0,
     dated ? PRECISION_RANK[a.date_precision ?? 'day'] : 0,

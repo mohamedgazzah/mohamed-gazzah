@@ -1642,6 +1642,15 @@ and components stand.
        report's. The kind and the date weigh only among equals, so a source with a fuller account
        is never set aside for a sparser one. The scan's own articles have no kind and count as
        news.
+     - **A source with text to publish first**: of sources as sure as each other, one with a
+       title and summary to publish comes before one with none, however many court steps or
+       statements the other lists. The first source gives the record its title and summary; a
+       record built from a source with none had its text written from its fields ("Arson or
+       explosive at a mosque or Islamic center in Joplin, Missouri", "… was reported by KBIA"),
+       as 8 of the 243 records of a trial build of the second research batch were, while the
+       other sources' court steps and facts are added to the record either way (attachToRecord).
+       For the scan's articles nothing changes but this: a case update has no text of its own,
+       so an article reporting the incident comes first.
      - **A day from a later source**: when the record's source gives only the month or the year
        and another dates the incident within it, the record takes that day (or month), and the
        line beside that source says so (attachToRecord). A date in another month is another

@@ -84,4 +84,20 @@ describe('the report a record is built from', () => {
     const court = member('c-court', reading({}, 'court_record'))
     expect(firstInAnyOrder([court, fuller])).toEqual(new Set(['x-cair']))
   })
+
+  it('is one with a title and summary to publish, before a source that states more but has none', () => {
+    // The 2012 fire at the Joplin mosque: a station's report of the fire, and a wire report of the sentence with no text of its own.
+    const steps: StoredAssessment['legal_steps'] = [
+      { event_type: 'charged', date: '2013-01-01', description: 'Charged with the fire.', agency: 'U.S. Attorney' },
+      { event_type: 'plea_entered', date: '2013-09-01', description: 'Pleaded guilty.', agency: 'U.S. Attorney' },
+      { event_type: 'sentenced', date: '2014-01-01', description: 'Sentenced.', agency: 'U.S. District Court' },
+    ]
+    const said: StoredAssessment['statements'] = [{ speaker: 'The U.S. Attorney', speaker_role: 'prosecutor', organization: 'U.S. Attorney', statement_type: 'official', date: '', quote: '', paraphrase: 'Called it a crime of hate.' }]
+    const sentence = member('a-wire', reading({ public_title: '', public_summary: [], legal_steps: steps, statements: said }, 'news'))
+    const fire = member('z-station', reading({}, 'news'))
+    expect(firstInAnyOrder([sentence, fire])).toEqual(new Set(['z-station']))
+    // Only among reports as sure: a surer report without text still comes first, and the record's text is then written from its fields.
+    const unsure = member('y-station', reading({ confidence: 'medium' }, 'news'))
+    expect(firstInAnyOrder([sentence, unsure])).toEqual(new Set(['a-wire']))
+  })
 })
