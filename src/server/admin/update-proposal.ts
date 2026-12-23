@@ -368,6 +368,8 @@ export type WriteContext = {
   known: readonly string[]
   /** The people the readings of the new reports name, besides those the writer lists. */
   names: readonly string[]
+  /** The counties the readings of the new reports name, for the editor (the county is not part of the rewrite: an editor sets it). */
+  counties?: readonly string[]
   newId?: () => string
 }
 
@@ -471,7 +473,7 @@ export function proposedFrom(current: IncidentDraftInput, w: UpdatedRecord, ctx:
   const stateFips = state?.fips ?? current.stateFips
   const city = squash(w.city).slice(0, 100) || null
   const samePlace = stateFips === current.stateFips && fold(city) === fold(current.city)
-  const county = squash(w.county)
+  const county = (ctx.counties ?? []).map(squash).find(Boolean) ?? ''
   if (!samePlace && current.countyFips) notes.push(`The place changes, so the county code (${current.countyFips}) is cleared${county ? `; the county, as a source names it: ${county}` : ''}. Set it in the editor if it is known.`)
   else if (county && !current.countyFips) notes.push(`County, as a source names it: ${county}. The record has no code for it; set it in the editor.`)
 

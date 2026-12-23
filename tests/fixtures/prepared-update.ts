@@ -135,7 +135,6 @@ export function rewrite(w: World, message: string, over: Partial<UpdatedRecord> 
     date_precision: 'day',
     city: w.town,
     state_code: w.stateCode,
-    county: '',
     location_precision: 'city',
     incident_types: ['THRT', 'HARS'],
     target_type: 'multiple_individuals',
