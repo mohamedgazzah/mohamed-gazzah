@@ -282,8 +282,8 @@ function userContent(req: Pick<ParseRequest<z.ZodType>, 'context' | 'message'>):
   return [...context.map((c) => ({ type: 'text' as const, text: c.text, ...(c.cache ? { cache_control: { type: 'ephemeral' as const } } : {}) })), { type: 'text' as const, text: req.message }]
 }
 
-/** The settings of one call, the same whether the schema is compiled or only stated. */
-function callParams(model: string, maxTokens: number) {
+/** The settings of one call, the same whether the schema is compiled or only stated (and for a web search, ./websearch.ts). */
+export function callParams(model: string, maxTokens: number) {
   return {
     model,
     max_tokens: maxTokens,
@@ -292,7 +292,7 @@ function callParams(model: string, maxTokens: number) {
 }
 
 /** A failed call as the scan treats it: the setup (every article would fail alike) or this article, and whether to try again. */
-function callFailure(err: unknown): Failure {
+export function callFailure(err: unknown): Failure {
   const status = (err as { status?: number }).status
   // A refused key, missing permission or unknown model is the setup, not the article: no article can be read until it is fixed.
   if (status === 401 || status === 403 || status === 404) return { ok: false, error: apiErrorText(err), retry: false, setup: true }

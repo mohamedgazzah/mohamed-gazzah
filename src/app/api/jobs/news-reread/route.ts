@@ -3,8 +3,11 @@ import { authorizedJob } from '@/server/jobs/auth'
 import { DEFAULT_SCAN_MODEL } from '@/server/jobs/news/assess'
 import { MAX_READS, rereadLeads } from '@/server/jobs/news/reread'
 import { scanClientFromEnv } from '@/server/jobs/news/scan'
+import { TRIAL_MAX, searchTrial } from '@/server/jobs/news/search-trial'
+import { searchClientFromEnv } from '@/server/jobs/news/websearch'
 
 export const dynamic = 'force-dynamic'
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // Five minutes: GDELT is asked once every eight seconds or more, and each article found is read by the model.
 export const maxDuration = 300
 
@@ -18,6 +21,9 @@ export const maxDuration = 300
  * - `?dry=1` answers with what would be looked up, by lead, and how many
  *   articles wait to be looked up again later, and changes nothing.
  * - `?max=N` reads N articles at most in this run (MAX_READS by default).
+ * - `?trial=1&ids=a,b` tries the web search lookup (DECISIONS.md, item 105)
+ *   on those articles (TRIAL_MAX at most) and answers with what it found,
+ *   read and cost, changing nothing.
  */
 export async function GET(request: Request) {
   if (!authorizedJob(request)) return new Response('Unauthorized', { status: 401 })
@@ -28,6 +34,15 @@ export async function GET(request: Request) {
   const max = params.get('max') === null ? MAX_READS : Number(params.get('max'))
   if (!Number.isSafeInteger(max) || max < 1 || max > 200) return Response.json({ job: 'news-reread', ok: false, error: 'max takes a whole number from 1 to 200.' }, { status: 400 })
   const start = Date.now()
+  if (params.get('trial') === '1') {
+    const search = searchClientFromEnv()
+    if (!search) return Response.json({ job: 'news-reread', ok: false, error: 'No model is configured (ANTHROPIC_API_KEY).' }, { status: 503 })
+    const ids = (params.get('ids') ?? '').split(',').filter(Boolean)
+    if (!ids.length || ids.length > TRIAL_MAX || !ids.every((id) => UUID.test(id)))
+      return Response.json({ job: 'news-reread', ok: false, error: `ids takes 1 to ${TRIAL_MAX} article ids, separated by commas.` }, { status: 400 })
+    const r = await searchTrial({ client: search, model, ids, limits: { timeoutMs: 50_000, maxRetries: 0 }, pageTimeoutMs: 12_000 })
+    return Response.json({ job: 'news-reread', ok: true, trial: true, model, ...r })
+  }
   const limits = { timeoutMs: 90_000, maxRetries: 0 }
   if (params.get('dry') === '1') {
     const r = await rereadLeads({ client, model, now: () => new Date(), endBy: start, limits, dryRun: true })

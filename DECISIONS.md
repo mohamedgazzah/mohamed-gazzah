@@ -1358,6 +1358,40 @@ and components stand.
        The scan never changes a lead an editor has triaged. A lead with several reports is still
        not published by itself.
 
+## Finding the article behind a Google News headline (December 23, 2026)
+
+105. **A web search finds a Google News item's own article: tried first on 20 articles of open
+     leads, changing nothing** (the owner, December 23, 2026: "yes go ahead"). Of the 950 or so
+     Google News items the scan assessed in the 30 days before, none was read in full. Google
+     News links each item through Google, and the publisher's address is given only by Google's
+     internal endpoints, which its robots rules close to automated programs (item 98). GDELT,
+     asked instead, drops most requests from cloud servers: of the 111 lookups of item 103's
+     first run, it found one article, and of the 17 it answered, 16 found nothing. Of the
+     inbox's 467 articles, 445 were read from their headline only.
+     - **How.** `searchForArticle()` (src/server/jobs/news/websearch.ts) asks the scan's model to
+       search the web, twice at most, for the exact headline with the outlet's name (Claude's
+       web search, plain searches localized to the United States, of the outlet's site only
+       when its domain is known). The articles found are taken from the search results
+       themselves, not from the model's answer. Each must pass the checks GDELT's results pass
+       (`publisherFromSearch()`, src/server/jobs/news/resolve.ts): a title at least 0.85 close
+       to the headline, at the outlet Google News named, by its domain or by the site name on
+       its page.
+     - **Read in full, measured.** `articleSignals()` and `readVerdict()`
+       (src/server/jobs/news/parse.ts) measure how much of the article a page gave. It counts
+       as read in full only when its words come from the page's paragraphs, not its
+       description, and number at least 150. A page that says it is not free must give 80% of
+       the length it states, or 300 words when it states none: less is its paywall's teaser.
+       Any other page that states its length must give 80% of it. The scan does not decide by
+       this measure yet.
+     - **The trial.** `/api/jobs/news-reread?trial=1&ids=…` looks up those articles, five at
+       most, all at once. It answers with what each search found, the page read and how much
+       of it was the article, and what each lookup cost ($10 per 1,000 searches, and the
+       results' tokens at list prices). It changes nothing. It is run on 20 articles, one from
+       each of the 20 open leads with no article read in full and the fewest reports, for about
+       a dollar. If it finds and reads 15 or more, and the owner agrees, the re-read job looks
+       articles up with it instead of GDELT, and what is read in full is decided by this
+       measure.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.

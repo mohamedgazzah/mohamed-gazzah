@@ -388,7 +388,7 @@ export function dedupe(items: FeedItem[]): FeedItem[] {
 }
 
 /** An article page, following up to three redirects, each to a public address only, within 10 s a request and `until` in all. */
-async function getArticle(fetchImpl: typeof fetch, url: string, until = Number.POSITIVE_INFINITY): Promise<string> {
+export async function getArticle(fetchImpl: typeof fetch, url: string, until = Number.POSITIVE_INFINITY): Promise<string> {
   let current = url
   for (let hop = 0; hop <= 3; hop++) {
     if (!isPublicWebAddress(current)) throw new Error('Not a public web address')
