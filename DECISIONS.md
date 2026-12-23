@@ -1145,6 +1145,21 @@ and components stand.
      - **Public.** Nothing public changes in kind: an approved update is a revision like any other,
        reviewed and published under the same rules, its public note in the change log. The
        methodology and the data dictionary are unchanged.
+     - **Updated December 23, 2026** (the first update prepared, of US-2026-0006, which the owner
+       had not yet voted on). It said "county added" in its public note, though no county could be
+       set: the only county named was in a quote, and the site records counties by code. It also kept
+       the target "Mosque or Islamic center", though its source describes residents confronted on a
+       community's land. The owner asked for both to be fixed before preparing it again. Now:
+       - The county is no longer part of what Claude writes, so it cannot claim one. The record
+         keeps its code while the place is the same, and an editor sets it. A county the new
+         reports' readings name is passed to the editor in the notes.
+       - Claude checks each field of the record against the sources, keeps what they support, and
+         corrects what they contradict or do not support, saying so in the changes.
+       - The target is what the sources say was targeted. People confronted or threatened at their
+         homes, or on a community's residential land, are "Several people" (or "Home" for one
+         residence). "Mosque or Islamic center" applies only when a source says such a building or
+         its grounds was the target.
+       - The public note says only what the update changes.
 
 ## Open questions (**Ask**)
 

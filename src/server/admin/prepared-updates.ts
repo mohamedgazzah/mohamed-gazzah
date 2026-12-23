@@ -624,6 +624,7 @@ async function write(p: UpdateProposal, current: IncidentDraftInput, state: Prep
     numbered.sources.slice(current.sources.length),
   )
   const names = [...new Set(added.flatMap((c) => c.reading?.person_names ?? []))]
+  const counties = [...new Set(added.flatMap((c) => (c.reading?.county ? [c.reading.county] : [])))]
   const attempt = (state.writeAttempts ?? 0) + 1
   const res = await writeUpdatedRecord(
     ctx.client,
@@ -635,7 +636,7 @@ async function write(p: UpdateProposal, current: IncidentDraftInput, state: Prep
   let next: PrepareState = { ...state, calls, writeAttempts: attempt, writingUntil: undefined }
   let ready: { proposed: IncidentDraftInput; changes: ChangeLine[]; notes: string[]; publicNote: string; writtenBy: 'claude' | 'sources_only'; why: string | null } | null = null
   if (res.ok) {
-    const proposed = proposedFrom(current, res.record, { recordId: p.incidentId, today: ctx.today, numbered, known, names })
+    const proposed = proposedFrom(current, res.record, { recordId: p.incidentId, today: ctx.today, numbered, known, names, counties })
     if (!proposed.problems.length) ready = { proposed: proposed.draft, changes: proposed.changes, notes: proposed.notes, publicNote: proposed.publicNote, writtenBy: 'claude', why: null }
     else {
       next = { ...next, lastProblems: proposed.problems.slice(0, 20) }

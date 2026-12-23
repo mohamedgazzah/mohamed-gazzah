@@ -41,6 +41,7 @@ import {
   CLASSIFY_PROMPT,
   QUERIES_PROMPT,
   UPDATE_PROMPT,
+  UpdatedRecordSchema,
   classifyUpdateSources,
   proposeUpdateQueries,
   updateMessage,
@@ -207,7 +208,6 @@ function written(over: Partial<UpdatedRecord> = {}): UpdatedRecord {
     date_precision: 'day',
     city: 'Testburg',
     state_code: 'GA',
-    county: '',
     location_precision: 'city',
     incident_types: ['THRT', 'HARS'],
     target_type: 'multiple_individuals',
@@ -471,9 +471,29 @@ describe('the rewritten record, checked', () => {
 
   it('clears the county and coordinates when the place changes, and says so', () => {
     const { current, ctx } = prepared()
-    const out = proposedFrom(current, written({ city: 'Testburg Springs', county: 'Testburg County' }), { ...ctx, known: [...ctx.known, 'Testburg Springs'] })
+    const out = proposedFrom(current, written({ city: 'Testburg Springs' }), { ...ctx, known: [...ctx.known, 'Testburg Springs'], counties: ['Testburg County'] })
     expect([out.draft.countyFips, out.draft.lat, out.draft.lng]).toEqual([null, null, null])
     expect(out.notes).toContain('The place changes, so the county code (13157) is cleared; the county, as a source names it: Testburg County. Set it in the editor if it is known.')
+  })
+
+  it('leaves the county to the editor: never written, only noted from what the new reports name', () => {
+    // The writer is not asked for a county, so it cannot claim one in its changes or the public note.
+    expect(Object.keys(UpdatedRecordSchema.shape)).not.toContain('county')
+    expect(UPDATE_PROMPT).toContain('The county is not part of what you write: an editor sets it, so leave it out of changes and the public note.')
+    const { current, ctx } = prepared()
+    const noCode = { ...current, countyFips: null }
+    const out = proposedFrom(noCode, written(), { ...ctx, counties: ['', 'Franklin County'] })
+    expect(out.problems).toEqual([])
+    expect(out.draft.countyFips).toBeNull()
+    expect(out.notes).toContain('County, as a source names it: Franklin County. The record has no code for it; set it in the editor.')
+    // None named: no note.
+    expect(proposedFrom(noCode, written(), ctx).notes.filter((n) => n.startsWith('County'))).toEqual([])
+  })
+
+  it('asks for every field to be checked against the sources, the target as the sources describe it, and a public note of what changes only', () => {
+    expect(UPDATE_PROMPT).toContain('Check each field of the record as it stands against the sources: keep what they support, and correct what a source shows is wrong or out of date and what no source supports')
+    expect(UPDATE_PROMPT).toContain("People confronted or threatened at their homes, or on a community's residential land, are multiple_individuals (home for one residence)")
+    expect(UPDATE_PROMPT).toContain('saying only what this update changes in the record, naming no person')
   })
 
   it('keeps the ids of the record’s own legal steps and statements, and says what the update drops', () => {
