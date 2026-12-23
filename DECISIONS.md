@@ -1229,6 +1229,22 @@ and components stand.
        The morning scan sorts at its start once a lead was made since the last sort. The
        news-sort job (`/api/jobs/news-sort`) sorts on demand, and `?dry=1` only works out the
        plan. Each sort, and each dry run's whole plan, is in the audit log (`inbox.sorted`).
+     - **What follows an incident is part of it** (the owner, the same day, of a lead about the
+       Milwaukee attack and another about Jake Lang's arrest after a protest near the mosque the
+       next day: "These two are about the same exact terrorist attack."). What happened because
+       of an incident in the days after it belongs to it: a rally, protest or counter-protest
+       about it, a confrontation or arrests there, and praise of the attacker. So do the honors
+       for the victims and for those who protected others. These are separate incidents:
+       - another attack, threat or act of vandalism against the same target that is not part
+         of the aftermath;
+       - an incident elsewhere, even when this one inspired it.
+       So that the model sees what a large lead covers, each lead is listed with up to six
+       headlines (the three best-informed, then those that report something else) and the
+       readings of two of its articles read in full.
+     - **The plan checked is the plan applied.** `?apply=<id>` applies the answer that a dry
+       run kept, with no new call to the model. The dry run must be at most a day old, and its
+       answer is checked again against the inbox as it is then. Leads made since the dry run
+       are left for the next sort. Applying a dry run twice changes nothing more.
      - **Headlines join the incident their reading names.** When the reading of an article names an
        open incident (its `known_incident`), and the comparison names the same one, the article
        joins it even at low confidence. The same holds when the regrouping compares a lead. This

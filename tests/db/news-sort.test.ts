@@ -7,7 +7,7 @@
  * another state, are left as they are. A dry run changes nothing.
  */
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, inArray, like } from 'drizzle-orm'
+import { and, desc, eq, inArray, like, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { adminDb } from '@/db/admin'
 import { NEWS_SCAN_ACTOR_ID, auditLog, leads, newsCandidates } from '@/db/schema'
@@ -15,7 +15,7 @@ import { AUTO_CLOSED_REASON_PREFIX, type StoredAssessment } from '@/lib/news-ass
 import type { SessionUser } from '@/server/admin/session'
 import { SORT_PROMPT, type IncidentSort, type ScanClient } from '@/server/jobs/news/assess'
 import { groupKey } from '@/server/jobs/news/groups'
-import { sortDue, sortInbox } from '@/server/jobs/news/sort'
+import { dryRunAnswer, sortDue, sortInbox } from '@/server/jobs/news/sort'
 import { NOT_STATED } from '../fixtures/news'
 import { makeUser } from './helpers'
 
@@ -97,6 +97,7 @@ let vigil: Awaited<ReturnType<typeof scanLead>>
 let london: Awaited<ReturnType<typeof scanLead>>
 let triaged: Awaited<ReturnType<typeof scanLead>>
 let portland: Awaited<ReturnType<typeof scanLead>>
+let late: Awaited<ReturnType<typeof scanLead>>
 
 beforeAll(async () => {
   editor = await makeUser('editor', `Sort editor ${TAG}`)
@@ -134,6 +135,17 @@ afterAll(async () => {
   if (ids.length) await db.update(leads).set({ status: 'out_of_scope', triagedBy: editor.id, triagedAt: new Date(), triageReason: 'A test lead, closed.' }).where(and(inArray(leads.id, ids), eq(leads.status, 'new')))
 })
 
+/** A client the test fails on if it is called: a dry run's plan is applied without a new call. */
+const noCalls: ScanClient = {
+  beta: {
+    messages: {
+      parse: (async () => {
+        throw new Error('The model was called.')
+      }) as unknown as ScanClient['beta']['messages']['parse'],
+    },
+  },
+}
+
 const leadOf = async (id: string) => (await adminDb().select().from(leads).where(eq(leads.id, id)))[0]!
 const articles = () => adminDb().select().from(newsCandidates).where(like(newsCandidates.headline, `%${TAG}%`))
 const lastSort = async () => (await adminDb().select().from(auditLog).where(eq(auditLog.action, 'inbox.sorted')).orderBy(desc(auditLog.id)).limit(1))[0]!
@@ -154,11 +166,18 @@ describe('sorting the inbox into incidents', () => {
     expect((await articles()).every((c) => !c.assessment?.sort_check)).toBe(true)
     const entry = await lastSort()
     expect(entry.details).toMatchObject({ ok: true, dry_run: true, merged: 0, plan: { merges: [expect.objectContaining({ into: expect.stringContaining(station.key) })] } })
+    // The model's answer is kept, for the plan to be applied as it was checked.
+    expect(entry.details).toMatchObject({ answer: { incidents: [expect.objectContaining({ leads: expect.arrayContaining([station.key, mayor.key, vigil.key]) })], set_aside: [expect.objectContaining({ lead: london.key })] } })
   })
 
-  it('joins the leads of one incident, sets aside the British one, and leaves the rest', async () => {
-    const res = await sortInbox({ client: model(), model: 'claude-opus-5-5', now: () => NOW, limits: { timeoutMs: 10_000, maxRetries: 0 }, force: true })
-    expect(res).toMatchObject({ ran: true, merged: 2, matched: 0, setAside: 1, error: null })
+  it('applies the dry run’s plan with no new call: joins the leads of one incident, sets aside the British one, and leaves the rest', async () => {
+    const dry = await lastSort()
+    // A lead made since the dry run: its plan did not see it, so it is left for the next sort.
+    late = await scanLead('Council debates a zoning rule', reading())
+    const found0 = await dryRunAnswer(dry.id, new Date())
+    expect(found0).toMatchObject({ ok: true, answer: { from: dry.id } })
+    const res = await sortInbox({ client: noCalls, model: 'claude-opus-5-5', now: () => NOW, limits: { timeoutMs: 10_000, maxRetries: 0 }, answer: found0.ok ? found0.answer : undefined })
+    expect(res).toMatchObject({ ran: true, merged: 2, matched: 0, setAside: 1, error: null, usage: null })
 
     // One lead, the station's, with the three articles.
     const found = await articles()
@@ -185,11 +204,31 @@ describe('sorting the inbox into incidents', () => {
     expect(at(portland.candidate.id).assessment?.sort_check).toEqual({ at: NOW.toISOString() })
     expect(at(mayor.candidate.id).assessment?.sort_check).toEqual({ at: NOW.toISOString() })
     expect(at(triaged.candidate.id).assessment?.sort_check).toBeUndefined()
+    expect(at(late.candidate.id).assessment?.sort_check).toBeUndefined()
+    expect(await leadOf(late.lead.id)).toMatchObject({ status: 'new' })
 
     const entry = await lastSort()
-    expect(entry.details).toMatchObject({ ok: true, dry_run: false, merged: 2, set_aside: 1, listed: expect.any(Number) })
+    expect(entry.details).toMatchObject({ ok: true, dry_run: false, applied_from: dry.id, merged: 2, set_aside: 1, listed: expect.any(Number) })
+    expect(entry.details).not.toHaveProperty('answer')
     const audits = await adminDb().select().from(auditLog).where(and(eq(auditLog.entityId, london.lead.id), eq(auditLog.action, 'lead.out_of_scope')))
     expect(audits[0]?.details).toMatchObject({ via: 'news_scan', auto_closed: true, sorted: true, reason: 'outside_us' })
+  })
+
+  it('applies only a dry run, and only a recent one', async () => {
+    const applied = await lastSort()
+    expect(await dryRunAnswer(applied.id, new Date())).toEqual({ ok: false, error: `No dry run of the sort has the id ${applied.id}.` })
+    const [dry] = await adminDb()
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'inbox.sorted'), sql`${auditLog.details}->>'dry_run' = 'true'`))
+      .orderBy(desc(auditLog.id))
+      .limit(1)
+    expect(await dryRunAnswer(dry!.id, new Date(Date.now() + 2 * 86_400_000))).toEqual({ ok: false, error: 'That dry run is more than a day old: make another one.' })
+    // Applied again, it changes nothing: the leads it joined or closed are no longer open.
+    const again = await dryRunAnswer(dry!.id, new Date())
+    const res = await sortInbox({ client: noCalls, model: 'claude-opus-5-5', now: () => NOW, limits: { timeoutMs: 10_000, maxRetries: 0 }, answer: again.ok ? again.answer : undefined })
+    expect(res).toMatchObject({ ran: true, merged: 0, setAside: 0 })
+    expect((await articles()).filter((c) => c.leadId === station.lead.id)).toHaveLength(3)
   })
 
   it('is safe to repeat, and never joins leads in different states', async () => {

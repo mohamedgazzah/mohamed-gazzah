@@ -504,9 +504,9 @@ export type IncidentSort = z.infer<typeof IncidentSortSchema>
 /** Fixed text, identical for every sort. */
 export const SORT_PROMPT = `You sort the inbox of a public, sourced record of anti-Muslim incidents in the United States. A news scan reads articles one at a time and makes a lead for each incident it finds; an editor then builds one record from each lead, citing every article that reports its incident, and the more reports an incident has, the better it is sourced. Because the scan reads many articles from their headline alone, it often makes several leads for one incident: one for the first report, others for a follow-up, a reaction, a statement or a vigil. Your task is to find them, so that each incident becomes one lead with all its reports, and to set aside the leads that report no specific incident in the United States.
 
-You are given every open lead (its id, how many articles it has and how many of them were read in full, the incident's date, place and type as its best-informed article states them, its title, the headlines of its articles with their outlets, and the scan's reading), and the records already on the site.
+You are given every open lead (its id, how many articles it has and how many of them were read in full, the incident's date, place and type as its best-informed article states them, its title, some headlines of its articles with their outlets, chosen to show the range of what they report, and the scan's readings of its best-informed articles), and the records already on the site.
 
-Incidents. List each incident that two or more leads report, and each that a lead reports when it is already a record on the site (give the record's id). Two leads report one incident when they describe the same event: the same act against the same target, at the same place, on dates that agree. Follow-up coverage of an event is that event: an arrest, a charge, a court date, a vigil, a funeral, an honor for the victims, statements and reactions by officials and public figures, the attacker's background or motive, security measures taken because of it, even when it names neither the place nor the date, as long as it can only be that event (for example, the only mosque shooting in the inbox at that time). These are not one incident: different incidents at the same place (an earlier or later attack on the same mosque), incidents of the same kind elsewhere, and a reaction that could concern either of two similar incidents. Leave out a lead that is the only report of its incident.
+Incidents. List each incident that two or more leads report, and each that a lead reports when it is already a record on the site (give the record's id). Two leads report one incident when they describe the same event: the same act against the same target, at the same place, on dates that agree. Follow-up coverage of an event is that event: an arrest, a charge, a court date, a vigil, a funeral, an honor for the victims or for those who protected others, statements and reactions by officials and public figures (praise of the attacker included), the attacker's background or motive, security measures taken because of it, and what happened in its wake because of it in the days after, such as a rally, protest or counter-protest about it and any confrontation, injuries or arrests there. All of this is that event even when it names neither the place nor the date, as long as it can only be that event (for example, the only mosque shooting in the inbox at that time, or the only one that fits what the headline says). These are not one incident: another attack, threat or act of vandalism against the same target that is not part of the event's aftermath (an earlier one, or one weeks later), incidents of the same kind elsewhere, even when inspired by the event, and a reaction that could concern either of two similar incidents. Leave out a lead that is the only report of its incident.
 
 Set aside. List the leads that report no specific incident in the United States: outside_us when the incident took place abroad (the outlet and the headline may show it: a British police force or constituency, a British newspaper reporting a British event); several_incidents for a piece about several incidents, none in particular; no_incident for opinion, politics, policy, trends, statistics, security funding, or a rally against hate in general, that reports no specific incident. Never set aside a lead that may report a specific incident in the United States: when unsure, leave it out.
 
@@ -521,9 +521,9 @@ export type SortLead = {
   place: string
   types: string[]
   title: string
-  /** Its articles' headlines with their outlets, best-informed first. */
+  /** Some of its articles' headlines with their outlets: the best-informed first, then others that report something else. */
   headlines: { headline: string; outlet: string | null }[]
-  /** The scan's reading of its best-informed article, in a sentence. */
+  /** The scan's readings of its best-informed article and, if it has one, of another read in full that reports something else. */
   reading: string
 }
 
@@ -543,7 +543,7 @@ export function sortMessage(input: { leads: readonly SortLead[]; records: readon
       `Date: ${l.date ?? 'not stated'} · Place: ${l.place || 'not stated'} · Type: ${l.types.join(', ') || 'not stated'}`,
       `Title: ${oneLine(l.title, 160)}`,
       `Headlines: ${l.headlines.map((h) => `“${oneLine(h.headline, 140)}”${h.outlet ? ` (${oneLine(h.outlet, 50)})` : ''}`).join('; ')}`,
-      `Reading: ${oneLine(l.reading, 260)}`,
+      `Reading: ${oneLine(l.reading, 520)}`,
       '</lead>',
     ].join('\n'),
   )

@@ -8,7 +8,7 @@ import { AUTO_CLOSED_REASON_PREFIX, type StoredAssessment } from '@/lib/news-ass
 import { sortMessage, type IncidentSort } from '@/server/jobs/news/assess'
 import type { Member } from '@/server/jobs/news/groups'
 import { namedTheSame } from '@/server/jobs/news/groups'
-import { planSort, setAsideReason, type PlanLead } from '@/server/jobs/news/sort'
+import { planSort, setAsideReason, varied, type PlanLead } from '@/server/jobs/news/sort'
 import { NOT_STATED } from '../fixtures/news'
 
 const reading = (over: Partial<StoredAssessment> = {}): StoredAssessment => ({
@@ -184,6 +184,25 @@ describe('sortMessage', () => {
     expect(text).toContain('<record id="US-2026-0004">\nDate: 2026-12-20 · Place: Urbana, Illinois\nTitle: Mosque vandalized')
     expect(text).toContain('<lead id="LEAD-AAAAAAAA">\nReports: 3 (1 read in full)\nDate: 2026-12-11 · Place: Milwaukee, Wisconsin · Type: Homicide')
     expect(text).toContain('Headlines: “Gunman kills guard” (WISN); “Mayor reacts”')
+  })
+})
+
+describe('varied', () => {
+  const same = (t: string) => t
+  it('lists the best-informed first, then what reports something else', () => {
+    const headlines = [
+      'Gunman kills guard at Milwaukee mosque',
+      'Gunman kills volunteer guard at Milwaukee mosque',
+      'Milwaukee mosque gunman kills guard, police say',
+      'Jake Lang detained after Milwaukee rally',
+      'Guard killed at Milwaukee mosque identified',
+    ]
+    expect(varied(headlines, same, 4, 2)).toEqual([headlines[0], headlines[1], 'Jake Lang detained after Milwaukee rally', 'Guard killed at Milwaukee mosque identified'])
+  })
+
+  it('lists each text once, none empty, and all of them when there are few', () => {
+    expect(varied(['A mosque was vandalized', 'a mosque was vandalized ', '', 'Police seek a suspect'], same, 6, 3)).toEqual(['A mosque was vandalized', 'Police seek a suspect'])
+    expect(varied([], same, 6, 3)).toEqual([])
   })
 })
 

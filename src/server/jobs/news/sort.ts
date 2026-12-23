@@ -29,12 +29,12 @@ import { and, desc, eq, exists, gte, inArray, isNotNull, not, sql } from 'drizzl
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { adminDb, type AdminTx } from '@/db/admin'
 import { INCIDENT_TYPE_META } from '@/db/enums'
-import { NEWS_SCAN_ACTOR_ID, leads, newsCandidates, publishedIncidents } from '@/db/schema'
+import { NEWS_SCAN_ACTOR_ID, auditLog, leads, newsCandidates, publishedIncidents } from '@/db/schema'
 import { addDays, todayIso } from '@/lib/format'
 import { AUTO_CLOSED_REASON_PREFIX, autoClosedTriageReason, type NewsUsage } from '@/lib/news-assessment'
 import { stateByFips } from '@/lib/states'
 import { audit } from '@/server/admin/audit'
-import { sortIncidents, type CallLimits, type IncidentSort, type ScanClient, type SetAsideWhy, type SortLead, type SortRecord } from './assess'
+import { IncidentSortSchema, sortIncidents, type CallLimits, type IncidentSort, type ScanClient, type SetAsideWhy, type SortLead, type SortRecord } from './assess'
 import { summarySentences } from './coverage'
 import { GROUP_WINDOW_DAYS, IN_WINDOW, OPEN_LEAD, describeGroup, isOpenLead, leadMembers, mergeLeads, rankMembers, readInFull, type Member, type OpenGroup } from './groups'
 import { publisherHeadline } from './resolve'
@@ -46,8 +46,10 @@ type Lead = typeof leads.$inferSelect
 export const MAX_SORT_LEADS = 250
 /** Records listed at most: those dated from a month before the oldest open lead could report. */
 const MAX_SORT_RECORDS = 150
-/** Headlines listed for a lead, best-informed first. */
-const HEADLINES_PER_LEAD = 4
+/** Headlines listed for a lead: the best-informed first, then those that report something else. */
+const HEADLINES_PER_LEAD = 6
+/** Of them, the first in the best-informed order; the rest are chosen for what they add. */
+const HEADLINES_BY_RANK = 3
 
 /** A lead as the plan sees it. */
 export type PlanLead = {
@@ -193,17 +195,60 @@ async function listInbox(db: Db, max: number): Promise<Listed[]> {
   })
 }
 
+/** The words of a text, for telling which of a lead's articles report something else. */
+function wordsOf(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2))
+}
+
+/** How much of the shorter text the other has: 1 when it holds all its words. */
+function overlap(a: Set<string>, b: Set<string>): number {
+  let shared = 0
+  for (const w of a) if (b.has(w)) shared += 1
+  return shared / Math.max(1, Math.min(a.size, b.size))
+}
+
+/**
+ * Up to `max` of the texts, each once: the first `byRank` in their order (best-
+ * informed first), then each time the one least like those taken, so that a
+ * large lead shows the range of what its articles report (a rally after an
+ * attack, say, not only the attack).
+ */
+export function varied<T>(items: readonly T[], text: (t: T) => string, max: number, byRank: number): T[] {
+  const seen = new Set<string>()
+  const distinct: { item: T; words: Set<string> }[] = []
+  for (const item of items) {
+    const key = text(item).trim().toLowerCase()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    distinct.push({ item, words: wordsOf(key) })
+  }
+  const taken = distinct.slice(0, Math.min(byRank, max))
+  const rest = distinct.slice(taken.length)
+  while (taken.length < max && rest.length) {
+    let pick = 0
+    let least = Infinity
+    rest.forEach((r, i) => {
+      const like = Math.max(...taken.map((t) => overlap(r.words, t.words)))
+      if (like < least) {
+        least = like
+        pick = i
+      }
+    })
+    taken.push(rest.splice(pick, 1)[0]!)
+  }
+  return taken.map((t) => t.item)
+}
+
 /** A lead as the model is given it. */
 function sortLead(l: Listed): SortLead {
-  const seen = new Set<string>()
-  const headlines: SortLead['headlines'] = []
-  for (const m of l.members) {
-    const headline = publisherHeadline(m.headline, m.outlet)
-    if (seen.has(headline.toLowerCase())) continue
-    seen.add(headline.toLowerCase())
-    headlines.push({ headline, outlet: m.assessment?.article?.outlet ?? m.outlet })
-    if (headlines.length >= HEADLINES_PER_LEAD) break
-  }
+  const headlines = varied(
+    l.members.map((m) => ({ headline: publisherHeadline(m.headline, m.outlet), outlet: m.assessment?.article?.outlet ?? m.outlet })),
+    (h) => h.headline,
+    HEADLINES_PER_LEAD,
+    HEADLINES_BY_RANK,
+  )
+  // The best-informed article's reading, and the reading of another read in full that reports most else.
+  const readings = varied([l.members[0]?.assessment?.summary ?? '', ...l.members.filter(readInFull).map((m) => m.assessment?.summary ?? '')], (t) => t, 2, 1)
   const stated = l.members.map((m) => m.assessment?.incident_date).find(isDay)
   const first = l.lead.publishedDate ?? todayIso(l.lead.createdAt)
   return {
@@ -215,7 +260,7 @@ function sortLead(l: Listed): SortLead {
     types: l.group.types.map((t) => INCIDENT_TYPE_META[t].label),
     title: l.group.title,
     headlines,
-    reading: l.members[0]?.assessment?.summary ?? '',
+    reading: readings.join(' / '),
   }
 }
 
@@ -315,8 +360,15 @@ export type SortOptions = {
   limits: CallLimits
   /** Sort even when no lead was made since the last sort. */
   force?: boolean
-  /** Work out what would change and change nothing; the plan is kept in the audit log. */
+  /** Work out what would change and change nothing; the plan, and the model's answer, are kept in the audit log. */
   dryRun?: boolean
+  /**
+   * The model's answer in a dry run (its audit entry `from`, made `at`),
+   * applied instead of a new call, so what changes is the plan checked. It is
+   * checked again against the inbox as it is now; leads made since are left
+   * for the next sort.
+   */
+  answer?: { sort: IncidentSort; at: Date; from: number }
   maxLeads?: number
 }
 
@@ -356,16 +408,23 @@ export async function sortInbox(o: SortOptions): Promise<SortResult> {
     return out
   }
   out.ran = true
-  const res = await sortIncidents(o.client, o.model, { leads: listed.map(sortLead), records, today }, o.limits)
-  if (!res.ok) {
-    out.error = res.error
-    if (res.setup) out.setupError = res.error
-    out.usage = res.usage ?? null
-    await audit(null, null, 'inbox.sorted', 'inbox', null, { via: 'news_scan', ok: false, dry_run: !!o.dryRun, listed: listed.length, error: res.error })
-    return out
+  let sort: IncidentSort
+  let model: string | null = null
+  if (o.answer) sort = o.answer.sort
+  else {
+    const res = await sortIncidents(o.client, o.model, { leads: listed.map(sortLead), records, today }, o.limits)
+    if (!res.ok) {
+      out.error = res.error
+      if (res.setup) out.setupError = res.error
+      out.usage = res.usage ?? null
+      await audit(null, null, 'inbox.sorted', 'inbox', null, { via: 'news_scan', ok: false, dry_run: !!o.dryRun, listed: listed.length, error: res.error })
+      return out
+    }
+    out.usage = res.usage
+    model = res.model
+    sort = res.sort
   }
-  out.usage = res.usage
-  const plan = planSort(res.sort, listed, new Map(records.map((r) => [r.id, r.stateFips])))
+  const plan = planSort(sort, listed, new Map(records.map((r) => [r.id, r.stateFips])))
   out.plan = plan
   out.skipped = plan.skipped
   if (!o.dryRun) {
@@ -375,7 +434,8 @@ export async function sortInbox(o: SortOptions): Promise<SortResult> {
     }
     for (const x of plan.matches) if (await nameRecord(x.lead, x.record, x.reason)) out.matched += 1
     for (const s of plan.setAside) if (await setAsideLead(s)) out.setAside += 1
-    await markSorted(listed, plan, o.now().toISOString())
+    const at = o.answer?.at
+    await markSorted(at ? listed.filter((l) => l.lead.createdAt <= at) : listed, plan, o.now().toISOString())
   }
   const byId = new Map(listed.map((l) => [l.leadId, l]))
   const named = (id: string) => {
@@ -386,8 +446,7 @@ export async function sortInbox(o: SortOptions): Promise<SortResult> {
     via: 'news_scan',
     ok: true,
     dry_run: !!o.dryRun,
-    model: res.model,
-    usage: res.usage,
+    ...(o.answer ? { applied_from: o.answer.from } : { model, usage: out.usage }),
     listed: listed.length,
     records: records.length,
     merged: out.merged,
@@ -399,6 +458,26 @@ export async function sortInbox(o: SortOptions): Promise<SortResult> {
       set_aside: plan.setAside.map((s) => ({ lead: named(s.lead), why: s.why, reason: s.reason })),
       skipped: plan.skipped.slice(0, 100),
     },
+    // What the model answered, for the plan to be applied as checked (`answer`).
+    ...(o.dryRun ? { answer: sort } : {}),
   })
   return out
+}
+
+/** A dry run applied: at most this old, so the plan was made for the inbox as it is. */
+export const DRY_RUN_TTL_MS = 24 * 60 * 60 * 1000
+
+/** The model's answer kept by a dry run (audit entry `id`), to apply as it was checked; why not, otherwise. */
+export async function dryRunAnswer(id: number, now: Date): Promise<{ ok: true; answer: NonNullable<SortOptions['answer']> } | { ok: false; error: string }> {
+  const [row] = await adminDb()
+    .select()
+    .from(auditLog)
+    .where(and(eq(auditLog.id, id), eq(auditLog.action, 'inbox.sorted')))
+    .limit(1)
+  const details = row?.details as { ok?: boolean; dry_run?: boolean; answer?: unknown } | undefined
+  if (!row || !details?.ok || !details.dry_run) return { ok: false, error: `No dry run of the sort has the id ${id}.` }
+  if (now.getTime() - row.at.getTime() > DRY_RUN_TTL_MS) return { ok: false, error: 'That dry run is more than a day old: make another one.' }
+  const parsed = IncidentSortSchema.safeParse(details.answer)
+  if (!parsed.success) return { ok: false, error: 'That dry run kept no answer to apply.' }
+  return { ok: true, answer: { sort: parsed.data, at: row.at, from: row.id } }
 }
