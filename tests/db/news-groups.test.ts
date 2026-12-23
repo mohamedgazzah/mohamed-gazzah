@@ -20,7 +20,7 @@ import type { SessionUser } from '@/server/admin/session'
 import { MATCH_PROMPT, type SameIncident, type ScanClient } from '@/server/jobs/news/assess'
 import { groupKey, regroupLeads } from '@/server/jobs/news/groups'
 import { runNewsScan as runScan, type ScanOptions } from '@/server/jobs/news/scan'
-import { NOT_STATED } from '../fixtures/news'
+import { NOT_STATED, messageText, type MessageContent } from '../fixtures/news'
 import { makeUser } from './helpers'
 
 const run = randomUUID().replace(/-/g, '').slice(0, 8)
@@ -135,17 +135,19 @@ const tagIn = (text: string) => new RegExp(`${run}[a-z]+`).exec(text)?.[0] ?? nu
  * finds an article the same incident as such an incident. Anything else
  * (another test file's articles) is not relevant, and the same as nothing.
  */
-function model(): ScanClient & { reads: string[]; compares: string[] } {
+function model(): ScanClient & { reads: string[]; compares: string[]; requests: { headline: string; text: string }[] } {
   const reads: string[] = []
   const compares: string[] = []
+  const requests: { headline: string; text: string }[] = []
   const usage = { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 900, cache_creation_input_tokens: 0 }
   return {
     reads,
     compares,
+    requests,
     beta: {
       messages: {
-        parse: (async (params: { system: { text: string }[]; messages: { content: string }[] }) => {
-          const text = params.messages[0]!.content
+        parse: (async (params: { system: { text: string }[]; messages: { content: MessageContent }[] }) => {
+          const text = messageText(params.messages[0]!.content)
           const headline = /Headline: (.*)/.exec(text)![1]!
           const tag = tagIn(headline)
           if (params.system[0]!.text === MATCH_PROMPT) {
@@ -158,7 +160,9 @@ function model(): ScanClient & { reads: string[]; compares: string[] } {
             return { stop_reason: 'end_turn', parsed_output: answer, model: 'claude-opus-5-5', usage }
           }
           reads.push(headline)
-          const at = text.indexOf('<known_incidents>')
+          requests.push({ headline, text })
+          // Every known incident: those listed when the pass began, and those found since.
+          const at = text.indexOf('<known_incidents')
           const known = tag && at >= 0 ? ([...text.slice(at).matchAll(/^- (\S+): (.*)$/gm)].find((m) => m[2]!.includes(tag) && m[2]!.includes('Islamic Society of Milwaukee'))?.[1] ?? '') : ''
           const out = !tag
             ? reading({ relevance: 'not_relevant', reason: 'Not this test’s article.', incident_types: [], bias_indicators: [], city: null, state_code: null })
@@ -207,7 +211,8 @@ afterAll(async () => {
 describe('the reports of one incident', () => {
   it('join one lead: the headline-only and place-less ones through the known incident their reading names', async () => {
     lookups = []
-    const res = await runNewsScan()
+    const client = model()
+    const res = await runNewsScan({ client })
     const found = await adminDb().select().from(newsCandidates).where(mine(SCAN))
     expect(found).toHaveLength(4)
     const at = (url: string) => found.find((c) => c.url === url)!
@@ -237,6 +242,11 @@ describe('the reports of one incident', () => {
     const vigil = at(URLS.google('vigil'))
     expect(vigil.assessment).toMatchObject({ state_code: null, known_incident: groupKey(lead), match: { lead_id: lead, outcome: 'grouped', confidence: 'low' } })
     expect(vigil.assessment?.known).toContain(groupKey(lead))
+    // The lead was made in this pass, after the list of known incidents was: the reading was given it among those found since (item 104).
+    const asked = client.requests.find((r) => r.headline.includes(HEADLINES.vigil))!.text
+    expect(asked).toMatch(new RegExp(`<known_incidents_since>[^<]*- ${groupKey(lead)}: [^\\n]*Islamic Society of Milwaukee[\\s\\S]*</known_incidents_since>`))
+    expect(asked.indexOf('</known_incidents_since>')).toBeLessThan(asked.indexOf('<article'))
+    expect(asked.split(`- ${groupKey(lead)}: `)).toHaveLength(2)
 
     // The inbox lists the lead once, with its four reports.
     const listed = (await listLeads('new')).filter((l) => l.id === lead)

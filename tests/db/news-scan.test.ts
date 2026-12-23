@@ -14,7 +14,7 @@ import * as wf from '@/server/admin/incidents'
 import { MATCH_PROMPT, type SameIncident, type ScanClient } from '@/server/jobs/news/assess'
 import { SEARCHES } from '@/server/jobs/news/feeds'
 import { BUDGETED_ARTICLE_MS, runNewsScan as runScan, type ScanOptions } from '@/server/jobs/news/scan'
-import { NOT_STATED } from '../fixtures/news'
+import { NOT_STATED, messageText, type MessageContent } from '../fixtures/news'
 import { completeDraft, team } from './helpers'
 
 /** A pass, without the real gap between GDELT's queries, and without the daily lead limit unless a test sets one (other test files' leads count toward it). */
@@ -113,8 +113,8 @@ function model(): ScanClient & { calls: string[] } {
     calls,
     beta: {
       messages: {
-        parse: (async (params: { system: { text: string }[]; messages: { content: string }[] }) => {
-          const text = params.messages[0]!.content
+        parse: (async (params: { system: { text: string }[]; messages: { content: MessageContent }[] }) => {
+          const text = messageText(params.messages[0]!.content)
           const headline = /Headline: (.*)/.exec(text)![1]!
           const usage = { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 900, cache_creation_input_tokens: 0 }
           if (params.system[0]!.text === MATCH_PROMPT) return { stop_reason: 'end_turn', parsed_output: sameIncident, model: 'claude-opus-5-5', usage }
@@ -141,8 +141,8 @@ function refusingModel(status = 401, type = 'authentication_error', message = 'I
     calls,
     beta: {
       messages: {
-        parse: (async (params: { messages: { content: string }[] }) => {
-          calls.push(/Headline: (.*)/.exec(params.messages[0]!.content)![1]!)
+        parse: (async (params: { messages: { content: MessageContent }[] }) => {
+          calls.push(/Headline: (.*)/.exec(messageText(params.messages[0]!.content))![1]!)
           throw APIError.generate(status, { type: 'error', error: { type, message }, request_id: 'req_test' }, undefined, new Headers())
         }) as unknown as ScanClient['beta']['messages']['parse'],
       },

@@ -2,8 +2,10 @@
  * The morning news scan from the editor's side: a lead it read is put to the
  * editor as the complete record Claude built, to approve or reject (no form to
  * fill in); skipped articles are listed with the reason; leads the scan closed
- * by itself are listed only under "Closed automatically". (The scan itself is
- * tested in tests/db/news-scan.test.ts, the votes in tests/db/lead-votes.test.ts.)
+ * by itself are listed only under "Closed automatically"; "Same incident as"
+ * files a lead's articles under the lead of its incident. (The scan itself is
+ * tested in tests/db/news-scan.test.ts, the votes in tests/db/lead-votes.test.ts,
+ * the sort and "Same incident as" in tests/db/news-sort.test.ts.)
  */
 import { randomUUID } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
@@ -20,6 +22,12 @@ const summary = `A fictional mosque was spray-painted with an anti-Muslim slur (
 const closedHeadline = `Fictional attack abroad ${tag}`
 const duplicateHeadline = `Fictional headline for a recorded incident ${tag}`
 const NEWS_SCAN_ACTOR_ID = '00000000-0000-4000-8000-000000000001'
+// Two leads for one incident: the vandalism, and a vigil after it that the sort was unsure of.
+const vandalismHeadline = `Fictional mosque in test town vandalized again ${tag}`
+const vigilHeadline = `Fictional vigil held after the test town mosque vandalism ${tag}`
+const keyOf = (leadId: string) => `LEAD-${leadId.replace(/-/g, '').slice(0, 8).toUpperCase()}`
+let vandalismLead = ''
+let vigilLead = ''
 
 test.beforeAll(async () => {
   const db = new pg.Client({ connectionString: e2eEnv().DATABASE_URL })
@@ -60,6 +68,21 @@ test.beforeAll(async () => {
         JSON.stringify({ ...reading, relevance: 'not_relevant', reason: `A community event, not an incident (${tag}).`, incident_types: [] }),
       ],
     )
+    const scanned = async (title: string, path: string, assessment: Record<string, unknown>) => {
+      const made = await db.query<{ id: string }>(`insert into record.leads (source, headline, url, outlet) values ('news_monitor', $1, $2, 'Fictional Daily') returning id`, [title, `https://news.invalid/${tag}/${path}`])
+      await db.query(
+        `insert into record.news_candidates (url, headline, outlet, feed, lead_source, status, assessment, model, lead_id, assessed_at)
+         values ($1, $2, 'Fictional Daily', 'gdelt', 'news_monitor', 'lead', $3, 'claude-opus-5-5', $4, now())`,
+        [`https://news.invalid/${tag}/${path}`, title, JSON.stringify(assessment), made.rows[0]!.id],
+      )
+      return made.rows[0]!.id
+    }
+    vandalismLead = await scanned(vandalismHeadline, 'again', { ...reading, summary: `A fictional mosque was vandalized again (${tag}).` })
+    vigilLead = await scanned(vigilHeadline, 'vigil', {
+      ...reading,
+      summary: `A vigil was held after a fictional mosque was vandalized (${tag}).`,
+      sort_check: { at: new Date().toISOString(), maybe: { id: keyOf(vandalismLead), reason: `Perhaps a vigil after the vandalism (${tag}).` } },
+    })
     await db.query(
       `insert into record.leads (source, headline, url, status, triaged_by, triaged_at, triage_reason)
        values ('news_monitor', $1, $2, 'out_of_scope', $3, now(), $4)`,
@@ -100,6 +123,26 @@ test('a scanned lead is put to the editor as the record Claude built, to approve
   expect(await seriousAxeViolations(page)).toEqual([])
   await page.emulateMedia({ colorScheme: 'dark' })
   expect(await seriousAxeViolations(page)).toEqual([])
+})
+
+test('"Same incident as" files a lead’s articles under the lead of its incident', async ({ page }) => {
+  await signIn(page, 'author')
+  await page.goto(`/admin/leads/${vigilLead}`)
+  // The lead's id, for naming it on another lead's page.
+  await expect(page.getByText(keyOf(vigilLead), { exact: true })).toBeVisible()
+  const offer = page.getByRole('region', { name: 'Another lead reports this incident?' })
+  await expect(offer).toContainText(`The sort of the inbox thought it may be the same incident, but was unsure: Perhaps a vigil after the vandalism (${tag}).`)
+  await offer.getByLabel(new RegExp(`^${keyOf(vandalismLead)}: `)).check()
+  expect(await seriousAxeViolations(page)).toEqual([])
+  await offer.screenshot({ path: 'test-results/same-incident.png' })
+  await offer.getByRole('button', { name: 'Same incident' }).click()
+  await expect(page).toHaveURL(new RegExp(`/admin/leads/${vandalismLead}\\?done=filed`))
+  await expect(page.getByRole('status')).toContainText('Filed: the other lead’s articles are listed here now, as reports of this incident.')
+  await expect(page.getByText(vigilHeadline).first()).toBeVisible()
+  // The vigil's lead is closed as its duplicate, by the editor.
+  await page.goto(`/admin/leads/${vigilLead}`)
+  await expect(page.getByText('an editor filed its articles there.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Another lead reports this incident?' })).toHaveCount(0)
 })
 
 /** As tests/e2e/a11y.spec.ts checks the public pages. */

@@ -10,7 +10,7 @@ import { saveCase } from '@/server/admin/cases'
 import { updateTicket } from '@/server/admin/corrections'
 import { friendlyDbError } from '@/server/admin/errors'
 import { WorkflowError } from '@/server/admin/incidents'
-import { approveLead, createManualLead, editLeadFirst, rejectLead, triageLead, type TriageDecision, type VoteResult } from '@/server/admin/leads'
+import { approveLead, createManualLead, editLeadFirst, rejectLead, sameIncidentAs, triageLead, type TriageDecision, type VoteResult } from '@/server/admin/leads'
 import { requireUser } from '@/server/admin/session'
 import { createUser, updateUser } from '@/server/admin/users'
 import { archivePending } from '@/server/jobs/archive'
@@ -76,6 +76,19 @@ export async function rejectLeadAction(_prev: ActionState, fd: FormData): Promis
   }
   revalidatePath('/admin/leads')
   redirect('/admin/leads?done=rejected')
+}
+
+/** "Same incident as": the lead's articles filed under another open lead of their incident, which then opens. */
+export async function sameIncidentAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const me = await requireUser('editor')
+  let into: string
+  try {
+    into = (await sameIncidentAs(me, str(fd, 'id'), str(fd, 'otherKey') || str(fd, 'other'))).into
+  } catch (err) {
+    return fail(err)
+  }
+  revalidatePath('/admin/leads')
+  redirect(`/admin/leads/${into}?done=filed`)
 }
 
 /** "Edit before approving": the record drafted, or the article added to a record, and opened in the editor. */

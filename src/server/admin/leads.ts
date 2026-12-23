@@ -13,7 +13,7 @@
  * vote is built from all of them (./lead-group.ts).
  */
 import 'server-only'
-import { and, count, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/admin'
 import { NEWS_SCAN_ACTOR_ID, incidents, leads, newsCandidates, publishedIncidents, sources, submissionFiles, submissionPrivate, submissions } from '@/db/schema'
 import { INCIDENT_TYPES, REVIEW_CHECKLIST, type IncidentType, type LeadSource, type LeadStatus } from '@/db/enums'
@@ -22,7 +22,7 @@ import { stateByCode, stateByFips } from '@/lib/states'
 import { decryptText } from '@/lib/crypto'
 import { isRecordId } from '@/lib/slug'
 import { todayIso } from '@/lib/format'
-import { rankMembers, readInFull } from '@/server/jobs/news/groups'
+import { groupKey, isOpenLead, leadIdForKey, leadMembers, openGroups, rankMembers, readInFull, refreshLeadFace } from '@/server/jobs/news/groups'
 import { normalizeUrl } from '@/server/jobs/news/parse'
 import { audit } from './audit'
 import { dbErrorCode } from './errors'
@@ -503,6 +503,101 @@ export async function rejectLead(user: SessionUser, leadId: string, note: string
   const reason = note.replace(/\s+/g, ' ').trim().slice(0, 300) || (a ? defaultRejectReason(a) : '')
   if (!reason) throw new WorkflowError('Give the reason it is out of scope.')
   await settleLead(user, lead, 'out_of_scope', null, reason, { via: 'inbox_vote' })
+}
+
+/** A lead's id, alone or in its page's address. */
+const LEAD_UUID = /\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i
+
+/** An open lead the editor may say this one's incident is, and why it is offered. */
+export type SameIncidentOption = { id: string; key: string; title: string; place: string | null; date: string | null; reports: number; why: string }
+/** What "Same incident as" offers: the leads, and a record the sort of the inbox thought the lead may report, unsure. */
+export type SameIncidentOffer = { leads: SameIncidentOption[]; record: { id: string; reason: string } | null }
+
+/**
+ * The open leads this lead may share its incident with, for "Same incident as"
+ * (DECISIONS.md, item 104): the one the sort of the inbox thought it may be but
+ * was unsure of, those its articles' readings named, and those in the same
+ * place within a week; at most six. And the record the sort thought it may
+ * report, unsure, for the editor to see before voting on a new record.
+ */
+export async function sameIncidentOptions(lead: Lead): Promise<SameIncidentOffer> {
+  if (!isOpenLead(lead)) return { leads: [], record: null }
+  const db = adminDb()
+  const members = (await leadMembers(db, [lead.id])).get(lead.id) ?? []
+  const maybeRecord = members.map((m) => m.assessment?.sort_check?.maybe).find((m) => !!m && !m.id.startsWith('LEAD-') && m.id !== lead.matchedIncidentId)
+  const why = new Map<string, string>()
+  const offer = (id: string | null, reason: string) => {
+    if (id && id !== lead.id && !why.has(id)) why.set(id, reason)
+  }
+  for (const m of members) {
+    const maybe = m.assessment?.sort_check?.maybe
+    if (maybe?.id.startsWith('LEAD-')) offer(await leadIdForKey(db, maybe.id), `The sort of the inbox thought it may be the same incident, but was unsure: ${maybe.reason}`)
+  }
+  for (const m of members) {
+    const named = m.assessment?.known_incident
+    if (named?.startsWith('LEAD-')) offer(await leadIdForKey(db, named), 'The news scan’s reading of one of its articles named it.')
+  }
+  for (const m of members) for (const id of m.assessment?.possible_groups ?? []) offer(id, 'In the same place, within a week.')
+  const groups = await openGroups(db, [...why.keys()])
+  return {
+    leads: groups.slice(0, 6).map((g) => ({
+      id: g.leadId,
+      key: g.key,
+      title: g.title,
+      place: [g.city, stateByFips(g.stateFips)?.name].filter(Boolean).join(', ') || null,
+      date: g.date,
+      reports: g.members.length,
+      why: why.get(g.leadId)!,
+    })),
+    record: maybeRecord ? { id: maybeRecord.id, reason: maybeRecord.reason } : null,
+  }
+}
+
+/**
+ * "Same incident as": the editor files this lead's articles under another
+ * open lead, as further reports of the incident that lead stands for
+ * (DECISIONS.md, item 104), and this lead is closed as its duplicate, by the
+ * editor's account. Both must be leads the news scan made that no one has
+ * triaged; the other is named by its LEAD- key, its id, or its page's address.
+ */
+export async function sameIncidentAs(user: SessionUser, leadId: string, other: string): Promise<{ into: string }> {
+  if (!can.triage(user.role)) throw new WorkflowError('Only editors can triage leads.')
+  const db = adminDb()
+  const raw = other.trim()
+  if (!raw) throw new WorkflowError('Choose a lead, or enter its id (e.g. LEAD-3F2A9C1E).')
+  const into = LEAD_UUID.exec(raw)?.[1]?.toLowerCase() ?? (await leadIdForKey(db, raw))
+  if (!into) throw new WorkflowError(`No open lead has the id ${raw}. Enter it as shown on that lead, e.g. LEAD-3F2A9C1E.`)
+  if (into === leadId) throw new WorkflowError('That is this lead.')
+  return db.transaction(async (tx) => {
+    const locked = await tx
+      .select()
+      .from(leads)
+      .where(inArray(leads.id, [leadId, into]))
+      .orderBy(asc(leads.id))
+      .for('update')
+    const src = locked.find((l) => l.id === leadId)
+    const dst = locked.find((l) => l.id === into)
+    if (!src) throw new WorkflowError('Lead not found.')
+    if (!isOpenLead(src)) throw new WorkflowError('This lead has already been triaged, or is not one the news scan made.')
+    if (!dst || !isOpenLead(dst)) throw new WorkflowError(`${groupKey(into)} is not an open lead of the news scan: it was triaged, or is not one the scan made.`)
+    if (src.matchedIncidentId && dst.matchedIncidentId && src.matchedIncidentId !== dst.matchedIncidentId) {
+      throw new WorkflowError(`The two leads are tied to different records (${src.matchedIncidentId} and ${dst.matchedIncidentId}), so they are not one incident.`)
+    }
+    const moved = await tx
+      .update(newsCandidates)
+      .set({ leadId: into, status: 'lead' })
+      .where(and(eq(newsCandidates.leadId, leadId), inArray(newsCandidates.status, ['lead', 'closed']), isNotNull(newsCandidates.assessment)))
+      .returning({ id: newsCandidates.id })
+    if (src.matchedIncidentId && !dst.matchedIncidentId) await tx.update(leads).set({ matchedIncidentId: src.matchedIncidentId }).where(eq(leads.id, into))
+    await tx
+      .update(leads)
+      .set({ status: 'duplicate', triageReason: `The same incident as lead ${into}: an editor filed its articles there.`, triagedBy: user.id, triagedAt: new Date(), incidentId: null })
+      .where(eq(leads.id, leadId))
+    await refreshLeadFace(tx, into)
+    await audit(tx, user.id, 'lead.duplicate', 'lead', leadId, { via: 'inbox_same_incident', grouped_into: into, moved: moved.map((m) => m.id) })
+    await audit(tx, user.id, 'lead.grouped', 'lead', into, { via: 'inbox_same_incident', merged: leadId, candidates: moved.map((m) => m.id) })
+    return { into }
+  })
 }
 
 /**

@@ -217,14 +217,27 @@ export type StoredAssessment = Omit<NewsAssessment, LaterFields> &
     possible_duplicates: string[]
     /** Open incident groups (their leads) in the same place within a week: possible duplicates not yet records. */
     possible_groups?: string[]
-    /** The known incidents listed with the article when it was read (record ids, and LEAD- keys of open groups). */
+    /**
+     * Of the known incidents listed with the article when it was read (record
+     * ids, and LEAD- keys of open groups), the one its reading names
+     * (known_incident), when it was among them. Before DECISIONS.md item 104
+     * the whole short list was kept; now the list is the whole inbox, so only
+     * its size is (known_listed).
+     */
     known?: string[]
+    /** How many known incidents were listed with the article when it was read (DECISIONS.md, item 104). */
+    known_listed?: number
     match?: StoredMatch | null
     article?: ArticleDetails | null
     /** When the regrouping step (src/server/jobs/news/groups.ts) last compared this lead's reading, and with what: it is compared again only with incidents not in the list. */
     group_check?: { at: string; against: string[] }
-    /** When the inbox was last sorted into incidents with this article's lead among them (src/server/jobs/news/sort.ts). */
-    sort_check?: { at: string; set_aside?: string }
+    /**
+     * When the inbox was last sorted into incidents with this article's lead
+     * among them (src/server/jobs/news/sort.ts): why it was set aside, if it
+     * was, or the incident the sort thought it may report but was unsure of
+     * (a LEAD- key or a record's id), for the editors to decide.
+     */
+    sort_check?: { at: string; set_aside?: string; maybe?: { id: string; reason: string } }
     /** When the article, read from its headline only, was last looked up to be read again in full, and how that went (src/server/jobs/news/reread.ts). */
     reread?: RereadMark
   }

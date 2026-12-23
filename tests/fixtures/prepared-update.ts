@@ -14,7 +14,7 @@ import { NewsAssessmentSchema } from '@/lib/news-assessment'
 import type { IncidentDraftInput } from '@/lib/validation'
 import { MATCH_PROMPT, SYSTEM_PROMPT, type ScanClient } from '@/server/jobs/news/assess'
 import { CLASSIFY_PROMPT, QUERIES_PROMPT, UPDATE_PROMPT, type UpdatedRecord } from '@/server/jobs/news/update-calls'
-import { NOT_STATED } from './news'
+import { NOT_STATED, messageText, type MessageContent } from './news'
 
 export const PUBLIC_NOTE = 'Added the sheriff’s investigation and further reporting.'
 
@@ -204,9 +204,9 @@ export function fakeClaude(
   const client: ScanClient = {
     beta: {
       messages: {
-        parse: (async (p: { model: string; system: { text: string }[]; messages: { content: string }[]; output_config?: { format?: unknown } }) => {
+        parse: (async (p: { model: string; system: { text: string }[]; messages: { content: MessageContent }[]; output_config?: { format?: unknown } }) => {
           const system = p.system[0]!.text
-          const message = p.messages[0]!.content
+          const message = messageText(p.messages[0]!.content)
           const compiled = !!p.output_config?.format
           calls.push({ system, message, compiled })
           if (opts.schemasRefused && compiled) throw APIError.generate(400, { type: 'error', error: { type: 'invalid_request_error', message: TOO_LARGE } }, undefined, new Headers())

@@ -41,7 +41,7 @@ import type { NewsUsage, RereadMark, StoredAssessment } from '@/lib/news-assessm
 import { audit } from '@/server/admin/audit'
 import { addUsage, assessArticle, type CallLimits, type ScanClient } from './assess'
 import { readArticleText, type ArticleRead } from './feeds'
-import { IN_WINDOW, OPEN_LEAD, groupKey, isOpenLead, knownIncidents, leadMembers, possibleGroups, readInFull, recordsNear, refreshLeadFace, type Member } from './groups'
+import { IN_WINDOW, OPEN_LEAD, groupKey, inboxRegister, isOpenLead, knownKept, leadMembers, possibleGroups, readInFull, recordsNear, refreshLeadFace, type Member } from './groups'
 import { isGoogleNewsLink } from './parse'
 import { findPublisherArticle, publisherHeadline } from './resolve'
 import { articleDetails, closeAutoClosable } from './scan'
@@ -318,6 +318,8 @@ export async function rereadLeads(o: RereadOptions): Promise<RereadResult> {
   }
 
   const full = new Map(listed.map((l) => [l.leadId, l.members.filter(readInFull).length]))
+  // Every incident known, given with each reading, as the scan gives it (DECISIONS.md, item 104): built once, so it is cached. Its own lead is listed too.
+  const register = await inboxRegister(adminDb(), todayIso(o.now()))
   const baseGap = o.gapMs ?? GAP_MS
   const maxGap = o.maxGapMs ?? MAX_GAP_MS
   const gdeltTimeoutMs = o.gdeltTimeoutMs ?? GDELT_TIMEOUT_MS
@@ -399,11 +401,10 @@ export async function rereadLeads(o: RereadOptions): Promise<RereadResult> {
     slot.used = true
     const today = todayIso(now)
     const day = m.publishedAt ? todayIso(m.publishedAt) : today
-    const known = await knownIncidents(db, { headline: publisherHeadline(headline, m.outlet), text: read.text, day, excludeLeadIds: [leadId] })
     const res = await assessArticle(
       o.client,
       o.model,
-      { headline, outlet: read.meta?.siteName ?? m.outlet, url, publishedAt: m.publishedAt?.toISOString() ?? null, text: read.text, today, known: known.lines },
+      { headline, outlet: read.meta?.siteName ?? m.outlet, url, publishedAt: m.publishedAt?.toISOString() ?? null, text: read.text, today, known: register },
       { ...o.limits, endBy: o.endBy },
     )
     if (res.usage) out.usage = addUsage(out.usage, res.usage)
@@ -422,7 +423,7 @@ export async function rereadLeads(o: RereadOptions): Promise<RereadResult> {
       ...a,
       possible_duplicates: possibleDuplicates,
       possible_groups: nearGroups,
-      known: known.lines.map((k) => k.id),
+      ...knownKept(a.known_incident, register),
       article: articleDetails(m, read, foundVia),
       reread: mark('read'),
     }

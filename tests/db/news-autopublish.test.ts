@@ -23,7 +23,7 @@ import { MATCH_PROMPT, type SameIncident, type ScanClient } from '@/server/jobs/
 import { buildAutoRecord } from '@/server/jobs/news/autopublish'
 import { runNewsScan } from '@/server/jobs/news/scan'
 import { getIncident, searchIncidents } from '@/server/public/incidents'
-import { NOT_STATED } from '../fixtures/news'
+import { NOT_STATED, messageText, type MessageContent } from '../fixtures/news'
 import { CHECKLIST_ALL, asApp, asOwner, completeDraft, rejectionCode, team } from './helpers'
 
 let t: Awaited<ReturnType<typeof team>>
@@ -95,10 +95,10 @@ function model(): ScanClient {
   return {
     beta: {
       messages: {
-        parse: (async (params: { system: { text: string }[]; messages: { content: string }[] }) => {
+        parse: (async (params: { system: { text: string }[]; messages: { content: MessageContent }[] }) => {
           const usage = { input_tokens: 100, output_tokens: 80, cache_read_input_tokens: 900, cache_creation_input_tokens: 0 }
           if (params.system[0]!.text === MATCH_PROMPT) return { stop_reason: 'end_turn', parsed_output: sameIncident, model: 'claude-opus-5-5', usage }
-          const headline = /Headline: (.*)/.exec(params.messages[0]!.content)![1]!
+          const headline = /Headline: (.*)/.exec(messageText(params.messages[0]!.content))![1]!
           const w = world.find((x) => x.title === headline)!
           return { stop_reason: 'end_turn', parsed_output: w.reading, model: 'claude-opus-5-5', usage }
         }) as unknown as ScanClient['beta']['messages']['parse'],
