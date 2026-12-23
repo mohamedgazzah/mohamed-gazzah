@@ -225,7 +225,16 @@ export type StoredAssessment = Omit<NewsAssessment, LaterFields> &
     group_check?: { at: string; against: string[] }
     /** When the inbox was last sorted into incidents with this article's lead among them (src/server/jobs/news/sort.ts). */
     sort_check?: { at: string; set_aside?: string }
+    /** When the article, read from its headline only, was last looked up to be read again in full, and how that went (src/server/jobs/news/reread.ts). */
+    reread?: RereadMark
   }
+
+/**
+ * A look-up to read an article again in full: read (its reading is the new
+ * one), not found (not looked up again), the same article as one the scan
+ * has, or GDELT did not answer, or the reading failed (looked up again later).
+ */
+export type RereadMark = { at: string; outcome: 'read' | 'not_found' | 'same_article' | 'no_answer' | 'failed'; tries: number; why?: string }
 
 export type NewsUsage = {
   input_tokens: number

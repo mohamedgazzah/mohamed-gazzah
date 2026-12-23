@@ -1,0 +1,47 @@
+import { after } from 'next/server'
+import { authorizedJob } from '@/server/jobs/auth'
+import { DEFAULT_SCAN_MODEL } from '@/server/jobs/news/assess'
+import { MAX_READS, rereadLeads } from '@/server/jobs/news/reread'
+import { scanClientFromEnv } from '@/server/jobs/news/scan'
+
+export const dynamic = 'force-dynamic'
+// Five minutes: GDELT is asked once every eight seconds or more, and each article found is read by the model.
+export const maxDuration = 300
+
+/**
+ * Reads again in full, at a pace GDELT allows, articles of the open leads the
+ * scan read from their headline only (src/server/jobs/news/reread.ts). It
+ * answers at once (202) and works after the answer, for about four and a half
+ * minutes, so a call through Cloudflare, which cuts a request at 100 s, is not
+ * cut; each run's outcome is in the audit log (inbox.reread). Called again, it
+ * goes on with the articles left.
+ * - `?dry=1` answers with what would be looked up, by lead, and how many
+ *   articles wait to be looked up again later, and changes nothing.
+ * - `?max=N` reads N articles at most in this run (MAX_READS by default).
+ */
+export async function GET(request: Request) {
+  if (!authorizedJob(request)) return new Response('Unauthorized', { status: 401 })
+  const client = scanClientFromEnv()
+  if (!client) return Response.json({ job: 'news-reread', ok: false, error: 'No model is configured (ANTHROPIC_API_KEY).' }, { status: 503 })
+  const params = new URL(request.url).searchParams
+  const model = process.env.NEWS_SCAN_MODEL ?? DEFAULT_SCAN_MODEL
+  const max = params.get('max') === null ? MAX_READS : Number(params.get('max'))
+  if (!Number.isSafeInteger(max) || max < 1 || max > 200) return Response.json({ job: 'news-reread', ok: false, error: 'max takes a whole number from 1 to 200.' }, { status: 400 })
+  const start = Date.now()
+  const limits = { timeoutMs: 90_000, maxRetries: 0 }
+  if (params.get('dry') === '1') {
+    const r = await rereadLeads({ client, model, now: () => new Date(), endBy: start, limits, dryRun: true })
+    return Response.json({ job: 'news-reread', ok: true, dryRun: true, leads: r.leads, queued: r.queued, later: r.later, byLead: r.byLead })
+  }
+  after(async () => {
+    try {
+      const r = await rereadLeads({ client, model, now: () => new Date(), endBy: start + 270_000, limits, maxReads: max })
+      console.info(
+        `[news-reread] looked up ${r.looked}, read ${r.read}, not found ${r.notFound}, no answer ${r.noAnswer}, same article ${r.sameArticle}, failed ${r.failed}, closed ${r.closed}; ${r.remaining} left now, ${r.later} later (${r.stoppedAt})${r.setupError ? `; ${r.setupError}` : ''}`,
+      )
+    } catch (e) {
+      console.error('[news-reread]', (e as Error).message)
+    }
+  })
+  return Response.json({ job: 'news-reread', ok: true, started: true, max, model }, { status: 202 })
+}

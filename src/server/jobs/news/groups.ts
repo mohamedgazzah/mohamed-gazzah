@@ -456,7 +456,7 @@ export async function knownIncidents(db: Db, q: KnownQuery): Promise<Known> {
 // ---------------------------------------------------------------------------
 
 /** The lead shows its best-informed article: headline, address, outlet and date. */
-async function refreshLeadFace(tx: AdminTx, leadId: string): Promise<void> {
+export async function refreshLeadFace(tx: AdminTx, leadId: string): Promise<void> {
   const members = (await leadMembers(tx, [leadId])).get(leadId) ?? []
   const p = members[0]
   if (!p) return
