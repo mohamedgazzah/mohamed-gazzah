@@ -13,7 +13,7 @@ export const maxDuration = 300
 /**
  * Prepares an update of a published record, live or unpublished
  * (src/server/admin/prepared-updates.ts; DECISIONS.md, item 100), as the news
- * scan's account: `?id=US-2026-0006`, and optionally `&urls=` with up to five
+ * scan's account: `?id=US-2026-0012`, and optionally `&urls=` with up to five
  * article addresses, separated by commas, for it to read as well. Call it
  * again and again until it answers `"next": "done"`; each call carries on
  * where the last stopped ("wait": another call or the rewrite is working on
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   const started = Date.now()
   const params = new URL(request.url).searchParams
   const id = (params.get('id') ?? '').trim()
-  if (!/^(US|DEMO)-\d{4}-\d{4,}$/.test(id)) return Response.json({ ok: false, error: 'Give the record’s id, as in ?id=US-2026-0006.' }, { status: 400 })
+  if (!/^(US|DEMO)-\d{4}-\d{4,}$/.test(id)) return Response.json({ ok: false, error: 'Give the record’s id, as in ?id=US-2026-0012.' }, { status: 400 })
   const given = parseGivenUrls(params.get('urls'))
   if (given.problems.length) return Response.json({ ok: false, error: given.problems.join(' ') }, { status: 400 })
   const client = scanClientFromEnv()

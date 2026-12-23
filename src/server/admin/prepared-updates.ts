@@ -285,7 +285,8 @@ function knownLine(id: string, d: IncidentDraftInput): KnownIncidentLine {
  */
 export async function advancePreparation(id: string, opts: AdvanceOptions): Promise<PrepareOutcome> {
   const now = opts.now ?? Date.now
-  const deadline = opts.deadline ?? now() + PREPARE_CHUNK_MS
+  const started = now()
+  const deadline = opts.deadline ?? started + PREPARE_CHUNK_MS
   const timeLeft = () => deadline - now()
   const fetchImpl = opts.fetchImpl ?? fetch
   const model = opts.model ?? opts.env?.NEWS_SCAN_MODEL ?? process.env.NEWS_SCAN_MODEL ?? DEFAULT_SCAN_MODEL
@@ -379,7 +380,7 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
       })
       const via = p.preparedBy === NEWS_SCAN_ACTOR_ID ? ('job' as const) : ('editor' as const)
       const picked = candidatesFrom({ given: p.urls.map((url) => ({ url, via })), found: feeds.items, sources: current.sources, max: MAX_CANDIDATES })
-      state = { ...state, window: { start: todayIso(window.start), end: todayIso(window.end) }, searched: true, feedErrors: feeds.errors.slice(0, 20), candidates: picked.candidates, dropped: picked.dropped.slice(0, 50) }
+      state = { ...state, window: { start: window.start.toISOString().slice(0, 10), end: todayIso(window.end) }, searched: true, feedErrors: feeds.errors.slice(0, 20), candidates: picked.candidates, dropped: picked.dropped.slice(0, 50) }
       if (!(await save(id, { state, phase: 'read' }))) return outcomeOf((await load(id))!)
       p = { ...p, phase: 'read' }
     }
@@ -403,7 +404,8 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
             text: r.text.slice(0, SOURCE_TEXT_CHARS),
             fromPage: r.fromPage,
             headline: c.headline || r.meta?.title || '',
-            outlet: c.outlet || r.meta?.siteName || null,
+            // The publisher's own name for itself, when its page was read (GDELT gives only its domain).
+            outlet: (r.fromPage ? r.meta?.siteName : null) || c.outlet || r.meta?.siteName || null,
             publishedAt: r.meta?.publishedAt ?? (r.meta?.publishedDate ? `${r.meta.publishedDate}T12:00:00Z` : c.publishedAt),
             author: r.meta?.author ?? null,
             wire: r.wire ?? null,
@@ -533,6 +535,8 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
     // 5. The record, written again from every source (or, failing that, the new sources added).
     if (p.phase === 'write') {
       if (opts.background) {
+        // Started at the beginning of a call, so that it ends within the call's 300 seconds; a call that did other work first leaves it to the next.
+        if (now() - started > 10_000) return finish()
         const until = now() + BACKGROUND_WRITE_MS
         state.writingUntil = until + 10_000
         await adminDb()

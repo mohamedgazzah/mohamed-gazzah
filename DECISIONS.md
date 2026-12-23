@@ -1061,6 +1061,82 @@ and components stand.
     - **Not undone from the app.** Undoing a combination is a change by the schema owner (clear
       `combined_into`; the record can then be edited and published again, and the kept record's
       added sources removed by an editor).
+100. **A published record is read again from its sources and the coverage since, and written again
+     whole, for an editor to read and vote on** (the owner's rule of item 94: "simply put,
+     everything must be filled in, and the reviewers job at most is to read through it and vote on
+     it"; US-2026-0006, known from one press release, was unpublished with the note "Needs to be
+     updated"). An update lead (items 93 and 98) only adds an article as a source, cites it on the
+     sentences it reports, and adds its legal steps, agencies and verification; it never rewrites
+     the title or summary. A prepared update does.
+     - **Which records, and who.** Any record published at least once, live or unpublished; not one
+       combined into another (item 99), not an excluded one, and not a demonstration record unless
+       the database allows them (never in production). Any editor prepares one from the record's
+       page ("Prepare an update", with up to five article addresses to read as well), or the job
+       does, as the news scan's account: `GET /api/jobs/prepare-update?id=…&urls=…` (README,
+       docs/DEPLOY.md). One at a time for a record: asking again finds it; a new one sets aside one
+       out of date or discarded. It needs Claude; without it, nothing is prepared and it says so.
+     - **In parts.** Each call answers within about 80 seconds, under Cloudflare's 100, and carries on
+       from where the last stopped, as the backfill does (item 93): the record's sources read again
+       (up to 8,000 characters each, public web addresses only); searches for more coverage; the
+       articles found read; each compared with the record; the record written again. What is done is
+       kept on the proposal (`record.update_proposals`). The update's page carries it on by itself
+       while it is open (or with Continue), and the job answers with where it stands (`next`:
+       continue, wait or done), so it can be called until it is ready. From the job, the rewrite, the
+       one long call, runs after the answer (within the call's 300 seconds).
+     - **More coverage.** Claude proposes up to three searches (else the record's own words are
+       used), asked of Google News and GDELT from three days before the incident to now (GDELT keeps
+       about three months), with the addresses given read first. None that is already one of the
+       record's sources, none twice (a GDELT copy of a Google News story is read at its own
+       address), at most 12; a Google News link is read at the publisher's page found through GDELT
+       (item 98). Each is read as the scan reads an article and compared with this record alone, and
+       only a clear match counts: Claude names this record, with high confidence. Claude then sorts
+       the matches: the kind of source; whether it is a copy or reprint of another source (the same
+       press release on another site, say), which is cited but does not count as independent
+       reporting; and whether it is part of the harassment, such as a post or video by the people
+       who confronted or threatened those targeted, or one spreading their claims. Those are listed
+       with the reason and never added, and their text is never given to the writer. A report read
+       only from its snippet is listed and supplies no fact; one Claude did not sort is left out.
+     - **The rewrite.** One call, with the news scan's model and structured call (`parseWith`): the
+       record field by field and the full text of every source, numbered, the record's own keeping
+       their numbers and the new ones after them, oldest first; none is dropped. The answer is the
+       whole record: every field, under the rules for public text of the scan and of a combination
+       (item 99): every sentence citing its sources, no one named, claims attributed, "allegedly"
+       for the accused, neutral words, the official finding as the authorities state it, nothing
+       from the harassment, and no allegation against those targeted repeated. Each legal step is
+       dated as the source dates the step, not by the article; the county only as a source names
+       it (the record keeps its code while the place is the same; otherwise the editor sets it). It
+       also gives what changes and why, each line naming its sources; notes for the editor (where
+       sources disagree, what no source says, what was left out and why); and a public change note
+       of at most 300 characters. Verification is V2 once two independent news outlets report it,
+       copies not counted, and is never lowered; the notes say when a copy kept it at V1.
+     - **Checked as every proposal is.** The record's own validation, the public-text checks of a
+       combination, the database's publishing preconditions, and the official finding against the
+       dated steps. An answer that fails is sent back once with what failed; if the second fails
+       too, the update adds the new sources alone, cited as an update lead adds them, rewriting
+       nothing, and the page says why.
+     - **The vote** (`/admin/incidents/<id>/update`; the record's page and the leads inbox, "Prepared
+       updates: N ready", link to it): the record as its public page will show it, every field now
+       and as updated with the changes marked, every source with its number, kind, outlet, date and
+       whether it was read in full, the copies and the harassment with their reasons, what changed
+       and why, the notes, and what Claude's calls cost. **Approve** applies only to what the page
+       showed (a fingerprint). It saves the updated record as the editor's next revision ("Updated
+       from a prepared update, read and approved"), claiming the proposal in the same transaction,
+       then submits it, and with one editor approves it (the vote is the review, with the checklist)
+       and publishes it with the public note, as a lead's vote does (`carryThrough()`). An
+       unpublished record is published again; the vote says so before the click. With a second
+       editor it goes to the review queue, and the record's publish form is filled in with the note.
+       **Discard** (an optional note) keeps the proposal; another can be prepared. Nothing in the
+       record changes before Approve.
+     - **The database's rules** (migration 0015): a proposal starts by its preparer (an editor or the
+       news scan's account) from the record's current revision; what it proposes is frozen once
+       ready; Approve and Discard are recorded by whoever decides (Approve by an editor or above,
+       while the record is still at that revision); when the record's revision moves on, or it is
+       combined or excluded, a proposal being prepared or ready goes out of date, and the page offers
+       to prepare it again. Decided proposals are kept. The audit log has `update.prepared`,
+       `update.approved` and `update.discarded`, besides the save, review and publication.
+     - **Public.** Nothing public changes in kind: an approved update is a revision like any other,
+       reviewed and published under the same rules, its public note in the change log. The
+       methodology and the data dictionary are unchanged.
 
 ## Open questions (**Ask**)
 

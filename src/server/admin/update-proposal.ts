@@ -152,7 +152,7 @@ export function candidatesFrom(input: {
   const candidates: Candidate[] = []
   const dropped: { url: string; headline: string; why: string }[] = []
   const seenUrl = new Set<string>()
-  const seenHeadline = new Set<string>()
+  const byStory = new Map<string, Candidate>()
   const consider = (c: Omit<Candidate, 'key' | 'readUrl'>) => {
     const keyed = isGoogleNewsLink(c.url) ? null : sourceKey(normalizeUrl(c.url) ?? c.url)
     const headline = c.headline ? fold(headlineKey(c.headline, c.outlet)) : ''
@@ -161,14 +161,24 @@ export function candidatesFrom(input: {
       dropped.push({ url: c.url, headline: c.headline, why: `already one of the record’s sources ([${asSource}])` })
       return
     }
-    if ((keyed && seenUrl.has(keyed)) || (headline && seenHeadline.has(headline))) return
+    if (keyed && seenUrl.has(keyed)) return
+    const earlier = headline ? byStory.get(headline) : undefined
+    if (earlier) {
+      // One story from Google News and from GDELT: the publisher's own address spares finding it from the Google link.
+      if (earlier.readUrl === null && keyed) {
+        Object.assign(earlier, { url: c.url, readUrl: c.url, via: c.via, publishedAt: earlier.publishedAt ?? c.publishedAt })
+        seenUrl.add(keyed)
+      }
+      return
+    }
     if (keyed) seenUrl.add(keyed)
-    if (headline) seenHeadline.add(headline)
     if (candidates.length >= max) {
       dropped.push({ url: c.url, headline: c.headline, why: `not read: a preparation reads at most ${max} articles` })
       return
     }
-    candidates.push({ ...c, key: KEYS[candidates.length] ?? String(candidates.length + 1), readUrl: isGoogleNewsLink(c.url) ? null : c.url })
+    const added: Candidate = { ...c, key: KEYS[candidates.length] ?? String(candidates.length + 1), readUrl: isGoogleNewsLink(c.url) ? null : c.url }
+    candidates.push(added)
+    if (headline) byStory.set(headline, added)
   }
   for (const g of input.given) consider({ url: g.url, headline: '', outlet: null, publishedAt: null, snippet: null, via: g.via })
   for (const f of input.found) {

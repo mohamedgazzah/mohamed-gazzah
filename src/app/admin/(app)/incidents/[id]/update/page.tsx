@@ -15,6 +15,8 @@ import { LIST_PRICES_NAME, listPriceCost } from '@/server/jobs/news/cost'
 import { approveUpdateAction, discardUpdateAction, prepareUpdateAction } from '../../../../_actions/prepared-updates'
 
 export const metadata = { title: 'Prepared update' }
+// Its actions carry a prepared update on in parts of about 80 seconds (src/app/admin/_actions/prepared-updates.ts), and the rewrite after the response.
+export const maxDuration = 300
 
 /**
  * A prepared update of a published record (DECISIONS.md, item 100): the
@@ -437,7 +439,7 @@ function Vote({ view }: { view: UpdateView }) {
   if (view.oneEditor) {
     approveText = `Approve saves the updated record as ${id}’s next revision and ${republish ? 'publishes it again' : 'publishes it'}, with the public note “${p.publicNote ?? ''}”. You are the only editor, so your vote is its review (one-editor mode).`
   } else {
-    approveText = `Approve saves the updated record as ${id}’s next revision and sends it to the review queue. Once a second editor approves it, it is ${republish ? 'published again' : 'published'} with the public note “${p.publicNote ?? ''}”.`
+    approveText = `Approve saves the updated record as ${id}’s next revision and sends it to the review queue. Once a second editor approves it, ${republish ? 'publishing it again' : 'publishing it'} from the record’s page uses the public note “${p.publicNote ?? ''}”, filled in there.`
   }
   return (
     <>

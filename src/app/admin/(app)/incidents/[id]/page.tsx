@@ -28,6 +28,8 @@ import {
 } from '../../../_actions/records'
 
 export const metadata = { title: 'Record' }
+// Its actions carry a prepared update on in parts of about 80 seconds (src/app/admin/_actions/prepared-updates.ts), and the rewrite after the response.
+export const maxDuration = 300
 
 const DONE: Record<string, string> = {
   submitted: 'Submitted for review. A second editor will check it.',
@@ -491,7 +493,7 @@ function PreparedUpdatePanel({ incidentId, proposal: p, live }: { incidentId: st
       </h2>
       <p className="hint">
         The record read again from its sources, with the coverage found since, and written again whole: for you to read, field by field, and vote on. Nothing
-        changes until you approve it{live ? '' : '; approving it publishes the record again'}.
+        changes until you approve it{live ? '' : '; once it is approved and published, the record is public again'}.
       </p>
       <p className="text-base">
         <span className="text-muted">{p ? `${UPDATE_STATUS_LABELS[p.status]}. ` : ''}</span>
