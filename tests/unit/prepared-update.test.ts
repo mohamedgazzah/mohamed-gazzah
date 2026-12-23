@@ -35,7 +35,7 @@ import {
   updateRows,
 } from '@/server/admin/update-proposal'
 import { DEFAULT_SCAN_MODEL, type ScanClient } from '@/server/jobs/news/assess'
-import { listPriceCost } from '@/server/jobs/news/cost'
+import { hasListPrices, listPriceCost, listPricesName } from '@/server/jobs/news/cost'
 import { fetchFeeds, gdeltQueryOf, querySources, sourceUrl, type FeedItem } from '@/server/jobs/news/feeds'
 import {
   CLASSIFY_PROMPT,
@@ -599,9 +599,25 @@ describe('the model’s calls', () => {
     expect(w).toMatchObject({ ok: false, retry: true })
   })
 
-  it('prices the tokens of the default model only', () => {
+  it('prices the tokens of the models whose list prices are known, and names those prices', () => {
     expect(listPriceCost(DEFAULT_SCAN_MODEL, { input: 1_000_000, output: 100_000, cacheRead: 0, cacheWrite: 0 })).toBeCloseTo(6)
     expect(listPriceCost('another-model', { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 })).toBeNull()
     expect(listPriceCost(DEFAULT_SCAN_MODEL, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })).toBeNull()
+    expect(listPricesName(DEFAULT_SCAN_MODEL)).toBe('Claude Opus 5.5 list prices')
+    expect(listPricesName('another-model')).toBeNull()
+    expect(listPricesName('constructor')).toBeNull()
+    expect(hasListPrices('constructor')).toBe(false)
+  })
+
+  it('prices a call to the low-cost model by its prompt’s length, cached tokens included, and no sum of its calls', () => {
+    const haiku = 'claude-haiku-5-5'
+    expect(hasListPrices(haiku)).toBe(true)
+    expect(listPricesName(haiku)).toBe('Claude Haiku 5.5 list prices')
+    // 100,000 tokens or fewer: $0.10 in, $0.50 out, $0.01 read from the cache, $0.125 written to it, per million.
+    expect(listPriceCost(haiku, { input: 50_000, output: 1_000, cacheRead: 40_000, cacheWrite: 10_000 }, { oneCall: true })).toBeCloseTo(0.005 + 0.0005 + 0.0004 + 0.00125, 6)
+    // Over 100,000, the cached tokens counted: five times those prices.
+    expect(listPriceCost(haiku, { input: 60_000, output: 1_000, cacheRead: 50_000, cacheWrite: 0 }, { oneCall: true })).toBeCloseTo(0.03 + 0.0025 + 0.0025, 6)
+    // A sum of several calls does not tell which passed the mark.
+    expect(listPriceCost(haiku, { input: 50_000, output: 1_000, cacheRead: 0, cacheWrite: 0 })).toBeNull()
   })
 })

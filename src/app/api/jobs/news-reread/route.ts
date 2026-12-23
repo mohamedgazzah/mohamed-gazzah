@@ -1,6 +1,7 @@
 import { after } from 'next/server'
 import { authorizedJob } from '@/server/jobs/auth'
 import { DEFAULT_SCAN_MODEL } from '@/server/jobs/news/assess'
+import { hasListPrices } from '@/server/jobs/news/cost'
 import { MAX_READS, rereadLeads } from '@/server/jobs/news/reread'
 import { scanClientFromEnv } from '@/server/jobs/news/scan'
 import { TRIAL_MAX, searchTrial } from '@/server/jobs/news/search-trial'
@@ -23,7 +24,9 @@ export const maxDuration = 300
  * - `?max=N` reads N articles at most in this run (MAX_READS by default).
  * - `?trial=1&ids=a,b` tries the web search lookup (DECISIONS.md, item 105)
  *   on those articles (TRIAL_MAX at most) and answers with what it found,
- *   read and cost, changing nothing.
+ *   read and cost, changing nothing. `&model=` has another model search, one
+ *   whose list prices are known (src/server/jobs/news/cost.ts); the scan's
+ *   searches otherwise.
  */
 export async function GET(request: Request) {
   if (!authorizedJob(request)) return new Response('Unauthorized', { status: 401 })
@@ -40,8 +43,12 @@ export async function GET(request: Request) {
     const ids = (params.get('ids') ?? '').split(',').filter(Boolean)
     if (!ids.length || ids.length > TRIAL_MAX || !ids.every((id) => UUID.test(id)))
       return Response.json({ job: 'news-reread', ok: false, error: `ids takes 1 to ${TRIAL_MAX} article ids, separated by commas.` }, { status: 400 })
-    const r = await searchTrial({ client: search, model, ids, limits: { timeoutMs: 50_000, maxRetries: 0 }, pageTimeoutMs: 12_000 })
-    return Response.json({ job: 'news-reread', ok: true, trial: true, model, ...r })
+    const asked = params.get('model')
+    if (asked !== null && !hasListPrices(asked))
+      return Response.json({ job: 'news-reread', ok: false, error: 'model takes a model whose list prices are known (src/server/jobs/news/cost.ts).' }, { status: 400 })
+    const searcher = asked ?? model
+    const r = await searchTrial({ client: search, model: searcher, ids, limits: { timeoutMs: 50_000, maxRetries: 0 }, pageTimeoutMs: 12_000 })
+    return Response.json({ job: 'news-reread', ok: true, trial: true, model: searcher, ...r })
   }
   const limits = { timeoutMs: 90_000, maxRetries: 0 }
   if (params.get('dry') === '1') {
