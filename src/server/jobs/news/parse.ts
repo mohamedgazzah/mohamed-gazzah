@@ -6,7 +6,15 @@
  * author feeds are parsed in ./bluesky.ts.
  */
 
-export type RawItem = { url: string; headline: string; outlet: string | null; publishedAt: string | null; snippet: string | null }
+export type RawItem = {
+  url: string
+  headline: string
+  outlet: string | null
+  publishedAt: string | null
+  snippet: string | null
+  /** The outlet's own website (its host), when the feed names it: Google News gives it with the outlet's name. */
+  site?: string | null
+}
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', hellip: '…' }
 
@@ -44,6 +52,22 @@ function toIso(date: string | null): string | null {
 }
 
 /** Items of an RSS 2.0 or Atom feed. An item's outlet is its <source>, or Bing's <News:Source>. */
+/**
+ * The host of an outlet's website as a feed gives it (Google News:
+ * <source url="https://www.example.com">Example News</source>), lower case;
+ * null unless it is a public web address.
+ */
+export function siteHost(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const value = decodeEntities(raw).trim()
+  if (!isPublicWebAddress(value)) return null
+  try {
+    return new URL(value).hostname.toLowerCase().replace(/\.$/, '') || null
+  } catch {
+    return null
+  }
+}
+
 export function parseFeed(xml: string): RawItem[] {
   const items: RawItem[] = []
   for (const m of xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)) {
@@ -53,12 +77,14 @@ export function parseFeed(xml: string): RawItem[] {
     if (!url || !headline) continue
     const source = block.match(/<source(?:\s[^>]*)?>([\s\S]*?)<\/source>/i)
     const description = tag(block, 'description')
+    const site = siteHost(block.match(/<source\b[^>]*?\burl\s*=\s*(?:"([^"]*)"|'([^']*)')/i)?.slice(1).find((v) => v !== undefined))
     items.push({
       url,
       headline,
       outlet: (source ? stripTags(unwrap(source[1]!)) : stripTags(tag(block, 'News:Source') ?? '')) || null,
       publishedAt: toIso(tag(block, 'pubDate') ?? tag(block, 'dc:date')),
       snippet: description ? stripTags(description) || null : null,
+      ...(site ? { site } : {}),
     })
   }
   for (const m of xml.matchAll(/<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/gi)) {

@@ -1,12 +1,13 @@
 /**
- * Reading again in full (DECISIONS.md, item 103), against stand-ins for GDELT,
- * the publishers' pages and the model: of the open leads read from their
- * Google News headline only, one whose publisher's article GDELT has is read
- * again at the publisher's address and its lead shows it; one GDELT has not is
- * marked and not looked up again; one GDELT did not answer for is looked up
- * again once due; one read again as outside the United States is closed; one
- * whose article the scan has already is not read again. A lead with enough
- * read in full, and a lead an editor triaged, are not looked up.
+ * Reading again in full (DECISIONS.md, items 103 and 106), against stand-ins
+ * for the outlets' sitemaps, the web search, the publishers' pages and the
+ * model: of the open leads read from their Google News headline only, one
+ * whose article its outlet's sitemap lists is read again at the publisher's
+ * address and its lead shows it; one found with a web search, read again as
+ * outside the United States, is closed; one found nowhere is marked and
+ * looked up again the next day, as is one its outlet's sitemap lists only
+ * then; one whose article the scan has already is not read again. A lead
+ * with enough read in full, and a lead an editor triaged, are not looked up.
  */
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, like } from 'drizzle-orm'
@@ -19,6 +20,8 @@ import type { SessionUser } from '@/server/admin/session'
 import { SYSTEM_PROMPT, type ScanClient } from '@/server/jobs/news/assess'
 import { groupKey } from '@/server/jobs/news/groups'
 import { rereadLeads, type RereadOptions } from '@/server/jobs/news/reread'
+import { LOOKUP_AGAIN_MS } from '@/server/jobs/news/scan'
+import type { SearchClient } from '@/server/jobs/news/websearch'
 import { NOT_STATED, messageText, type MessageContent } from '../fixtures/news'
 import { makeUser } from './helpers'
 
@@ -35,6 +38,8 @@ const HEADLINES = {
   enough: `Another report of the Plano mosque attack ${TAG}`,
   triaged: `Mosque in Toledo receives a threatening letter ${TAG}`,
 }
+/** The outlets' websites, as Google News named them; none for those found before the scan kept it. */
+const SITES: Partial<Record<keyof typeof HEADLINES, string>> = { somali: 'fictionalcourier.com', urbana: 'fictionalradio.com', vigil: 'fictionalcourier.com' }
 const OUTLETS: Record<keyof typeof HEADLINES, string> = {
   somali: 'Fictional Courier',
   sentinel: 'The Grand Junction Daily Sentinel',
@@ -60,22 +65,28 @@ const body = (what: string) => [
   'Officials said more details would be released once the investigation allows, and asked anyone with information to come forward.',
 ]
 
-/** GDELT's lookups asked, by the headline's first words; GDELT answers the Urbana lookup only once `urbanaAnswers`. */
+/** Every address asked for, and every headline searched for; the radio's sitemap lists Urbana's article only once `urbanaListed`. */
 let lookups: string[] = []
-let urbanaAnswers = false
+let searched: string[] = []
+let urbanaListed = false
+
+const urlset = (entries: { loc: string; title: string }[]) =>
+  `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">${entries
+    .map((e) => `<url><loc>${e.loc}</loc><news:news><news:title>${e.title}</news:title></news:news></url>`)
+    .join('')}</urlset>`
 
 const fakeFetch = (async (input: string | URL | Request) => {
   const url = new URL(String(input instanceof Request ? input.url : input))
-  if (url.hostname === 'api.gdeltproject.org') {
-    const query = url.searchParams.get('query') ?? ''
-    lookups.push(query)
-    const result = (name: keyof typeof PAGES) => Response.json({ articles: [{ url: PAGES[name], title: HEADLINES[name], domain: new URL(PAGES[name]).hostname, seendate: '20261212T140000Z' }] })
-    if (query.includes('Somali rideshare driver')) return result('somali')
-    if (query.includes('email threats sent')) return result('london')
-    if (query.includes('vigil for the rideshare')) return result('vigil')
-    if (query.includes('Urbana Islamic center')) return urbanaAnswers ? result('urbana') : new Response('Please limit requests', { status: 429 })
-    return Response.json({ articles: [] })
-  }
+  lookups.push(url.href)
+  if (url.pathname === '/robots.txt') return new Response(`User-agent: *\nSitemap: https://${url.hostname}/news-sitemap.xml\n`)
+  if (url.href === 'https://fictionalcourier.com/news-sitemap.xml')
+    return new Response(
+      urlset([
+        { loc: `${PAGES.somali}/`, title: HEADLINES.somali },
+        { loc: PAGES.vigil, title: HEADLINES.vigil },
+      ]),
+    )
+  if (url.href === 'https://fictionalradio.com/news-sitemap.xml') return new Response(urlset(urbanaListed ? [{ loc: PAGES.urbana, title: HEADLINES.urbana }] : []))
   if (url.href === PAGES.somali) return new Response(page(body('A Somali rideshare driver died days after he was attacked in Minneapolis, Minnesota'), 'Fictional Courier'))
   if (url.href === PAGES.london) return new Response(page(body('A council in Westminster, London, condemned email threats sent to mosques in the borough'), 'Fictional Gazette'))
   if (url.href === PAGES.vigil) return new Response(page(body('Hundreds attended a vigil in Minneapolis for the rideshare driver'), 'Fictional Courier'))
@@ -112,6 +123,31 @@ const headlineOnly = (outlet: string, over: Partial<StoredAssessment> = {}): Sto
   article: { outlet, title: null, published_date: '2026-12-12', author: null, wire: null, from_page: false },
   ...over,
 })
+
+/** The stand-in web search: it finds the London article; nothing else. */
+function searcher(): SearchClient {
+  return {
+    beta: {
+      messages: {
+        create: async (params: { model: string; messages: { content: string }[] }) => {
+          const headline = /Headline: (.*)/.exec(params.messages[0]!.content)![1]!
+          searched.push(headline)
+          const found = headline.includes('Westminster') ? [{ type: 'web_search_result', url: `${PAGES.london}?utm_source=search`, title: `${HEADLINES.london} | Fictional Gazette`, page_age: null, encrypted_content: 'x' }] : []
+          return {
+            model: params.model,
+            stop_reason: 'end_turn',
+            content: [
+              { type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: { query: headline } },
+              { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: found },
+              { type: 'text', text: found[0]?.url ?? 'NONE' },
+            ],
+            usage: { input_tokens: 9_000, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, server_tool_use: { web_search_requests: 1 } },
+          }
+        },
+      },
+    },
+  } as unknown as SearchClient
+}
 
 /** The stand-in model: the article's page, read in full, says where it happened. */
 function model(): ScanClient & { reads: string[] } {
@@ -167,6 +203,7 @@ async function scanLead(name: keyof typeof HEADLINES, opts: { full?: number; tri
       .values({ url, headline, outlet, publishedAt: new Date('2026-12-12T14:00:00Z'), feed: 'google-1', leadSource: 'news_monitor', status: 'lead', assessment, model: 'claude-opus-5-5', usage: EARLIER_USAGE, leadId: lead!.id, assessedAt: new Date() })
       .returning()
   const [candidate] = await insert(google(name), `${HEADLINES[name]} - ${outlet}`, headlineOnly(outlet))
+  if (SITES[name]) await db.update(newsCandidates).set({ outletSite: SITES[name] }).where(eq(newsCandidates.id, candidate!.id))
   for (let i = 0; i < (opts.full ?? 0); i++)
     await insert(`https://fictionalwire.com/${TAG}/${name}-${i}`, `${HEADLINES[name]} (${i})`, headlineOnly(outlet, { article: { outlet: `Wire ${i}`, title: 'A report', published_date: '2026-12-12', author: null, wire: null, from_page: true } }))
   return { lead: lead!, candidate: candidate! }
@@ -183,9 +220,7 @@ const run = (opts: Partial<RereadOptions> & { client: ScanClient }) =>
     endBy: Date.now() + 60_000,
     limits: { timeoutMs: 10_000, maxRetries: 0 },
     fetchImpl: fakeFetch,
-    gapMs: 0,
-    maxGapMs: 0,
-    gdeltTimeoutMs: 5_000,
+    search: { client: searcher(), model: 'claude-haiku-5-5' },
     pageTimeoutMs: 5_000,
     readReserveMs: 5_000,
     concurrency: 1,
@@ -223,69 +258,84 @@ describe('reading again in full', () => {
     expect(r.queued).toBe(5)
     expect(Object.keys(r.byLead!).sort()).toEqual(['somali', 'sentinel', 'urbana', 'london', 'vigil'].map((n) => groupKey(made[n]!.lead.id)).sort())
     expect(lookups).toEqual([])
+    expect(searched).toEqual([])
     expect(client.reads).toEqual([])
     expect((await candidate(made.somali!.candidate.id)).assessment?.reread).toBeUndefined()
   })
 
-  it('reads the articles GDELT finds at their publisher’s address, and marks those it does not', async () => {
+  it('reads the articles found at their publisher’s address, in its sitemaps or with a web search, and marks those it does not find', async () => {
     lookups = []
+    searched = []
     const client = model()
     const r = await run({ client })
-    expect(r).toMatchObject({ queued: 5, looked: 5, read: 2, notFound: 1, noAnswer: 1, sameArticle: 1, failed: 0, setupError: null })
+    expect(r).toMatchObject({ queued: 5, looked: 5, read: 2, notFound: 2, sameArticle: 1, failed: 0, searches: 3, setupError: null })
     // Read: the driver's article and the London one; not the vigil's, which the scan had already.
     expect(client.reads.sort()).toEqual([HEADLINES.london, HEADLINES.somali].sort())
+    // Searched for: those not in their outlet's sitemaps (or whose outlet's website is not known), once each.
+    expect(searched.sort()).toEqual([HEADLINES.london, HEADLINES.sentinel, HEADLINES.urbana].sort())
 
-    // The driver's article: at its publisher's address, with the publisher's headline, read in full, and its lead shows it.
+    // The driver's article: in its outlet's news sitemap, at its publisher's address, with the publisher's headline, read in full, and its lead shows it.
     const somali = await candidate(made.somali!.candidate.id)
-    expect(somali).toMatchObject({ url: PAGES.somali, headline: HEADLINES.somali, status: 'lead', leadId: made.somali!.lead.id, note: 'Read again in full, from its publisher’s own page, found through GDELT.' })
+    expect(somali).toMatchObject({ url: PAGES.somali, headline: HEADLINES.somali, status: 'lead', leadId: made.somali!.lead.id, note: 'Read again in full, from its publisher’s own page, found in its sitemaps.' })
     expect(somali.assessment).toMatchObject({ state_code: 'MN', city: 'Minneapolis', confidence: 'high', reread: { outcome: 'read', tries: 1, at: NOW.toISOString() } })
     expect(somali.assessment?.article).toMatchObject({ outlet: 'Fictional Courier', from_page: true, found_via: google('somali') })
     // What it cost is added to what its first reading cost.
     expect(somali.usage).toMatchObject({ input_tokens: 3500, output_tokens: 700, cache_read_input_tokens: 9000 })
     expect(await lead(made.somali!.lead.id)).toMatchObject({ status: 'new', url: PAGES.somali, headline: HEADLINES.somali, outlet: 'Fictional Courier', triagedBy: null })
 
-    // GDELT has no article with the sentinel's headline: its reading stays, marked, as GDELT said.
+    // Found nowhere, the sentinel's: its reading stays, marked, and why.
     const sentinel = await candidate(made.sentinel!.candidate.id)
     expect(sentinel).toMatchObject({ url: google('sentinel'), status: 'lead' })
-    expect(sentinel.assessment).toMatchObject({ confidence: 'low', article: { from_page: false }, reread: { outcome: 'not_found', tries: 1, why: 'GDELT has no article with this headline' } })
-    // GDELT did not answer for Urbana's: looked up again later.
-    expect((await candidate(made.urbana!.candidate.id)).assessment?.reread).toMatchObject({ outcome: 'no_answer', tries: 1, why: 'GDELT did not answer (HTTP 429)' })
+    expect(sentinel.assessment).toMatchObject({
+      confidence: 'low',
+      article: { from_page: false },
+      reread: { outcome: 'not_found', tries: 1, why: 'Google News named no website for the outlet; the web search found no article with this headline' },
+    })
+    // Urbana's: not yet in the radio's sitemap, nor found with the search; looked up again tomorrow.
+    expect((await candidate(made.urbana!.candidate.id)).assessment?.reread).toMatchObject({ outcome: 'not_found', tries: 1, why: 'no recent articles in fictionalradio.com’s sitemaps; the web search found no article with this headline' })
     // The vigil's: the scan has the publisher's article already, so it is not read again, nor moved.
     const vigil = await candidate(made.vigil!.candidate.id)
     expect(vigil).toMatchObject({ url: google('vigil'), status: 'lead' })
     expect(vigil.assessment?.reread).toMatchObject({ outcome: 'same_article' })
 
-    // Read again, the London one is outside the United States: closed as the scan closes one.
+    // Found with a web search and read again, the London one is outside the United States: closed as the scan closes one.
+    expect((await candidate(made.london!.candidate.id)).note).toBe('Read again in full, from its publisher’s own page, found with a web search.')
     expect(await lead(made.london!.lead.id)).toMatchObject({ status: 'out_of_scope', triagedBy: NEWS_SCAN_ACTOR_ID })
     expect(r.closed).toBeGreaterThanOrEqual(1)
 
     // A lead with three read in full, and one an editor triaged, are not looked up.
-    expect(lookups.some((q) => q.includes('Plano mosque attack') || q.includes('Toledo'))).toBe(false)
+    expect(searched.some((h) => h.includes('Plano mosque attack') || h.includes('Toledo'))).toBe(false)
     expect((await candidate(made.enough!.candidate.id)).assessment?.reread).toBeUndefined()
     expect((await candidate(made.triaged!.candidate.id)).assessment?.reread).toBeUndefined()
+    // Each outlet's sitemaps read once in the run.
+    expect(lookups.filter((u) => u === 'https://fictionalcourier.com/robots.txt')).toHaveLength(1)
 
     // The run, in the audit log.
     const [entry] = await adminDb().select().from(auditLog).where(eq(auditLog.action, 'inbox.reread')).orderBy(desc(auditLog.id)).limit(1)
-    expect(entry!.details).toMatchObject({ via: 'news_scan', read: 2, notFound: 1, noAnswer: 1, sameArticle: 1, remaining: 0, later: 1 })
+    expect(entry!.details).toMatchObject({ via: 'news_scan', read: 2, notFound: 2, sameArticle: 1, searches: 3, remaining: 0, later: 2 })
     expect((entry!.details as { articles: { candidate: string; outcome: string; after?: { state: string } }[] }).articles).toEqual(
       expect.arrayContaining([expect.objectContaining({ candidate: made.somali!.candidate.id, outcome: 'read', after: expect.objectContaining({ state: 'MN' }) })]),
     )
   })
 
-  it('looks up again an article GDELT did not answer for only once due, and nothing else again', async () => {
+  it('looks up again an article not found only a day later, and nothing else again', async () => {
     lookups = []
-    urbanaAnswers = true
+    searched = []
+    urbanaListed = true
     const client = model()
     const soon = await run({ client, now: () => minutes(5) })
-    expect(soon).toMatchObject({ queued: 0, looked: 0, read: 0, later: 1 })
+    expect(soon).toMatchObject({ queued: 0, looked: 0, read: 0, later: 2 })
     expect(lookups).toEqual([])
 
-    const due = await run({ client, now: () => minutes(31) })
-    expect(due).toMatchObject({ queued: 1, looked: 1, read: 1, later: 0 })
+    // A day later: the radio's sitemap lists Urbana's article now; the sentinel's is still found nowhere (and its second lookup searches nothing).
+    const due = await run({ client, now: () => new Date(NOW.getTime() + LOOKUP_AGAIN_MS) })
+    expect(due).toMatchObject({ queued: 2, looked: 2, read: 1, notFound: 1, searches: 0, later: 1 })
+    expect(searched).toEqual([])
     expect(client.reads).toEqual([HEADLINES.urbana])
     const urbana = await candidate(made.urbana!.candidate.id)
     expect(urbana).toMatchObject({ url: PAGES.urbana, headline: HEADLINES.urbana })
     expect(urbana.assessment).toMatchObject({ state_code: 'IL', reread: { outcome: 'read', tries: 2 } })
+    expect((await candidate(made.sentinel!.candidate.id)).assessment?.reread).toMatchObject({ outcome: 'not_found', tries: 2 })
   })
 })
 

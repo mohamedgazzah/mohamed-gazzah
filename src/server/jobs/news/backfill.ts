@@ -24,15 +24,19 @@
  * without one it does nothing.
  */
 import 'server-only'
-import { and, count, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm'
-import { adminDb } from '@/db/admin'
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import { adminDb, type AdminTx } from '@/db/admin'
 import { newsBackfills, newsCandidates } from '@/db/schema'
 import { autopublishSettings } from '@/lib/auto-publish'
 import { MAX_BACKFILL_DAYS, backfillSettings, type BackfillStats } from '@/lib/news-backfill'
+import { audit } from '@/server/admin/audit'
 import { DEFAULT_SCAN_MODEL, type CallLimits, type ScanClient } from './assess'
 import { blueskyAccounts, fetchBlueskyPosts, handleDomain, postToItem } from './bluesky'
 import { GDELT_POLICY, USER_AGENT, dedupe, fetchFeeds, type FeedItem, type GdeltPolicy, type SearchWindow } from './feeds'
-import { addCandidates, emptyResult, publishedByBackfill, readArticles, scanClientFromEnv, waitingCount, type ReadScope, type ScanResult } from './scan'
+import { addCandidates, emptyResult, publishedByBackfill, readArticles, scanClientFromEnv, searchFromEnv, waitingCount, type ReadScope, type ScanResult } from './scan'
+import { sitemapCache } from './sitemap'
+import { isDailyLimit } from './spend'
+import type { SearchClient } from './websearch'
 
 const DAY_MS = 86_400_000
 /** A chunk answers within this, so a call through Cloudflare (100 s) gets its answer. */
@@ -57,6 +61,8 @@ export type BackfillOptions = {
   /** The Anthropic client. Default: one from ANTHROPIC_API_KEY. Without one the backfill does nothing. */
   client?: ScanClient | null
   model?: string
+  /** The web search for Google News items' own articles; default one from ANTHROPIC_API_KEY, unless `client` is given. */
+  search?: { client: SearchClient; model: string } | null
   now?: () => Date
   /** Epoch milliseconds by which the chunk answers (default: now + CHUNK_MS). */
   deadline?: number
@@ -143,11 +149,13 @@ async function currentRun(opts: { days: number; restart: boolean; now: Date; max
         .set({ phase: 'done', finishedAt: new Date(), updatedAt: new Date(), leaseUntil: null })
         .where(and(ne(newsBackfills.phase, 'done'), ne(newsBackfills.id, run!.id)))
         .returning({ id: newsBackfills.id })
-      if (old.length)
+      if (old.length) {
         await tx
           .update(newsCandidates)
           .set({ backfillId: run!.id, status: 'pending', claimedAt: null })
           .where(and(inArray(newsCandidates.backfillId, old.map((o) => o.id)), inArray(newsCandidates.status, ['pending', 'working'])))
+        for (const o of old) await handOn(tx, o.id)
+      }
     }
     return run!
   })
@@ -163,16 +171,41 @@ async function lease(id: string): Promise<boolean> {
   return rows.length > 0
 }
 
-/** Articles of the run the model has read (or been asked to read): the cost cap counts these. */
+/**
+ * Articles of the run the model has read (or been asked to read): the cost
+ * cap counts these. One held to be read in full (item 106) keeps its reading,
+ * its tries starting again: it is still counted.
+ */
 async function articlesRead(id: string): Promise<number> {
   const [row] = await adminDb()
     .select({ n: count() })
     .from(newsCandidates)
-    .where(and(eq(newsCandidates.backfillId, id), gt(newsCandidates.attempts, 0)))
+    .where(and(eq(newsCandidates.backfillId, id), or(gt(newsCandidates.attempts, 0), isNotNull(newsCandidates.assessment))))
   return row?.n ?? 0
 }
 
-type Counter = 'windows' | 'found' | 'added' | 'read' | 'leads' | 'published' | 'attached' | 'closed' | 'skipped' | 'failed' | 'grouped' | 'resolved'
+/**
+ * A run's articles still waiting to be read in full when it ends (item 106):
+ * the morning scan's from then on, which looks them up as it does its own,
+ * under its own limits (the look-back reads only its own articles, and only
+ * while it runs). The run keeps their count, and the audit log which they were.
+ */
+async function handOn(tx: AdminTx, runId: string): Promise<number> {
+  const rows = await tx
+    .update(newsCandidates)
+    .set({ backfillId: null })
+    .where(and(eq(newsCandidates.backfillId, runId), eq(newsCandidates.status, 'unread')))
+    .returning({ id: newsCandidates.id })
+  if (!rows.length) return 0
+  const [run] = await tx.select({ stats: newsBackfills.stats }).from(newsBackfills).where(eq(newsBackfills.id, runId))
+  const stats: BackfillStats = { ...(run?.stats ?? {}) }
+  add(stats, 'handedOn', rows.length)
+  await tx.update(newsBackfills).set({ stats, updatedAt: new Date() }).where(eq(newsBackfills.id, runId))
+  await audit(tx, null, 'news_backfill.handed_on', 'news_backfill', runId, { via: 'news_backfill', ids: rows.map((r) => r.id) })
+  return rows.length
+}
+
+type Counter = 'windows' | 'found' | 'added' | 'read' | 'leads' | 'published' | 'attached' | 'closed' | 'skipped' | 'failed' | 'grouped' | 'resolved' | 'handedOn'
 const add = (stats: BackfillStats, key: Counter, n: number) => {
   stats[key] = (stats[key] ?? 0) + n
 }
@@ -184,7 +217,7 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
   const deadline = opts.deadline ?? started + CHUNK_MS
   const env = opts.env ?? process.env
   const fetchImpl = opts.fetchImpl ?? fetch
-  const client = opts.client === undefined ? scanClientFromEnv(env) : opts.client
+  const client = opts.client === undefined ? scanClientFromEnv(env, 'backfill') : opts.client
   const model = opts.model ?? env.NEWS_SCAN_MODEL ?? DEFAULT_SCAN_MODEL
   const settings = backfillSettings(env)
   const chunk: BackfillResult['chunk'] = {
@@ -350,8 +383,9 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
         limits: opts.limits ?? BACKFILL_CALL_LIMITS,
         // Every article's page and calls end by the chunk's answer, so the call through Cloudflare gets it.
         endBy: deadline,
-        // A Google News headline's lookup in GDELT keeps to the backfill's own pace there.
-        lookupGapMs: opts.gdelt?.gapMs,
+        // A Google News headline's own article is looked up as the morning scan's are, in its outlet's sitemaps and with a web search.
+        search: opts.client === undefined ? searchFromEnv('backfill', env) : (opts.search ?? null),
+        sitemaps: sitemapCache(),
         auto: { enabled: autoEnabled, cap: { max: run.maxPublish, counted: (db) => publishedByBackfill(run.id, db), reason: 'the backfill’s publishing limit (NEWS_BACKFILL_MAX_PUBLISH) reached' } },
         budget: { leads: Number.POSITIVE_INFINITY, articles: Math.max(0, run.maxArticles - already) },
         result: scan,
@@ -380,6 +414,9 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
           .update(newsCandidates)
           .set({ status: 'skipped', note: 'Not read: the backfill reached its article limit (NEWS_BACKFILL_MAX_ARTICLES).', claimedAt: null })
           .where(and(eq(newsCandidates.backfillId, run.id), inArray(newsCandidates.status, ['pending', 'working'])))
+        // Those waiting to be read in full go on to the morning scan.
+        const handed = await adminDb().transaction((tx) => handOn(tx, run.id))
+        if (handed) add(stats, 'handedOn', handed)
         await save({ phase: 'done', finishedAt: new Date() })
       } else await save()
     }
@@ -391,8 +428,10 @@ export async function runBackfillChunk(opts: BackfillOptions = {}): Promise<Back
   result.phase = run.phase as BackfillResult['phase']
   result.done = run.phase === 'done'
   result.cursor = run.cursor.toISOString()
-  result.totals = { ...run.stats, articlesRead: read, maxArticles: run.maxArticles, publishedRecords: published, maxPublish: run.maxPublish, waiting }
-  result.ok = !result.aiError
+  // Those handed on to the morning scan when it ended were read too (articlesRead counts only the run's own).
+  result.totals = { ...run.stats, articlesRead: read + (run.stats.handedOn ?? 0), maxArticles: run.maxArticles, publishedRecords: published, maxPublish: run.maxPublish, waiting }
+  // The day's limit on model spending is not a failure: the run carries on tomorrow.
+  result.ok = !result.aiError || isDailyLimit(result.aiError)
   // Time used, for the logs: a chunk should answer well within Cloudflare's 100 s.
   console.info(`[news-backfill] chunk ${run.phase} in ${Math.round((now().getTime() - started) / 1000)} s: ${JSON.stringify(chunk)}`)
   return result

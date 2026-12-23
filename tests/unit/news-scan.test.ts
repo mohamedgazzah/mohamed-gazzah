@@ -195,7 +195,7 @@ describe('recognizing an article seen before', () => {
       return new Response('<article><p>Never read.</p></article>')
     }) as typeof fetch
     const read = await readArticleText(fetchImpl, { url: 'https://www.bing.com/news/apiclick.aspx?url=https%3a%2f%2fnews.example.org%2fa', snippet: 'The snippet.' })
-    expect(read).toEqual({ text: 'The snippet.', fromPage: false })
+    expect(read).toEqual({ text: 'The snippet.', fromPage: false, why: 'only its headline: its own page is not known' })
     expect(asked).toBe(0)
   })
 

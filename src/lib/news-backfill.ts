@@ -50,6 +50,8 @@ export type BackfillStats = {
   /** Articles that joined another article's lead as reports of its incident; Google News items read at their publisher's own address. */
   grouped?: number
   resolved?: number
+  /** Articles still waiting to be read in full when the run ended (item 106), handed to the morning scan, which looks them up from then on. */
+  handedOn?: number
   /** Sources that failed in the last chunk, as the morning scan reports them. */
   lastErrors?: { feed: string; error: string }[]
   /** Bluesky accounts whose posts over the range are collected (or given up on after repeated failures). */

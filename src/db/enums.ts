@@ -654,7 +654,7 @@ export const LEAD_STATUS_META: Record<LeadStatus, Meta> = {
 }
 
 /** Articles found by the morning news scan (src/server/jobs/news). */
-export const NEWS_CANDIDATE_STATUSES = ['pending', 'working', 'lead', 'attached', 'closed', 'skipped', 'failed'] as const
+export const NEWS_CANDIDATE_STATUSES = ['pending', 'working', 'lead', 'attached', 'closed', 'unread', 'skipped', 'failed'] as const
 export type NewsCandidateStatus = (typeof NEWS_CANDIDATE_STATUSES)[number]
 export const NEWS_CANDIDATE_STATUS_META: Record<NewsCandidateStatus, Meta> = {
   pending: { label: 'Waiting', description: 'Found, not read yet.' },
@@ -667,6 +667,10 @@ export const NEWS_CANDIDATE_STATUS_META: Record<NewsCandidateStatus, Meta> = {
   closed: {
     label: 'Closed automatically',
     description: 'Not relevant, outside the United States, or a roundup of headlines: its lead is kept, closed, out of the inbox.',
+  },
+  unread: {
+    label: 'Not read in full',
+    description: 'Its article could not be read in full yet, so nothing is decided from its headline. Looked up again each day, four times at most.',
   },
   skipped: { label: 'Skipped', description: 'Judged outside the inclusion criteria; kept here so editors can check.' },
   failed: { label: 'Failed', description: 'Could not be read after several tries.' },

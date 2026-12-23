@@ -8,10 +8,16 @@
  *     to the record it reports (regroupLeads in ./groups.ts; item 98);
  *  4. reads waiting articles until its time is up, those with their own
  *     address (Bing, GDELT, organization feeds, Bluesky) before Google News
- *     headlines, whose publisher's own address is looked up in GDELT first
- *     (./resolve.ts): Claude judges each against the inclusion criteria and
- *     extracts every field of a record the article states, given the short
- *     list of incidents already known that it may report (knownIncidents);
+ *     headlines, whose own article is looked up first, in its outlet's
+ *     sitemaps and then with one web search (./resolve.ts), and each page
+ *     read whole (./readable.ts): Claude judges each against the inclusion
+ *     criteria and extracts every field of a record the article states,
+ *     given the list of incidents already known that it may report, and says
+ *     whether the text is the whole article (`complete`). Nothing is decided
+ *     from less than the whole article (item 106): an article not read in
+ *     full is closed only when Claude is sure from what it does state that
+ *     it is out of scope; otherwise it waits, not read in full (unread), and
+ *     is looked up again the next day, four times at most;
  *  5. closes, without an editor, the articles judged not relevant (kept with
  *     the reason), adds an article that reports an incident already on the
  *     site to that record, or leaves the editors an update lead naming it
@@ -29,7 +35,10 @@
  * still runs, with a keyword rule instead, and never publishes or closes
  * anything. With a key the API refuses (401, 403), an unknown model or a
  * format it will not take, a pass reads nothing more, leaves every article
- * waiting and reports the failure (`aiError`; the job answers 502). Articles
+ * waiting and reports the failure (`aiError`; the job answers 502). So it
+ * does when the day's model calls reach the daily limit on model spending
+ * (./spend.ts), and its articles wait for the next day (stoppedAt
+ * spend_limit; the job answers 200). Articles
  * that an earlier version sent to the inbox unread in that case are read
  * again (requeueRefused), their leads kept.
  *
@@ -42,7 +51,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { adminDb, withActor, type AdminTx } from '@/db/admin'
-import { NEWS_SCAN_ACTOR_ID, incidents, leads, newsCandidates, publications, sources } from '@/db/schema'
+import { NEWS_SCAN_ACTOR_ID, auditLog, incidents, leads, newsCandidates, publications, sources } from '@/db/schema'
 import { METHODOLOGY_VERSION, type NewsCandidateStatus } from '@/db/enums'
 import { AUTO_PUBLISHED_CHANGE_NOTE, AUTO_PUBLISHED_LABEL, autopublishSettings } from '@/lib/auto-publish'
 import { todayIso } from '@/lib/format'
@@ -50,8 +59,10 @@ import {
   AUTO_CLOSED_REASON_PREFIX,
   autoCloseReason,
   autoClosedTriageReason,
+  isAutoClosedLead,
   type ArticleDetails,
   type AutoCloseReason,
+  type NewsLookup,
   type StoredAssessment,
   type StoredMatch,
 } from '@/lib/news-assessment'
@@ -64,10 +75,14 @@ import { DEFAULT_CALL_LIMITS, DEFAULT_SCAN_MODEL, MIN_CALL_MS, addUsage, assessA
 import { attachGate, autopublishGate, buildAutoRecord, findingUpdate, newSource } from './autopublish'
 import { attachToRecord, judgeSameIncident, loadMatchTargets } from './coverage'
 import { GDELT_POLICY, fetchFeeds, readArticleText, type ArticleRead, type FeedItem, type GdeltPolicy } from './feeds'
-import { groupKey, groupTarget, inboxRegister, joinGroup, knownKept, leadIdForKey, namedTheSame, openGroups, possibleGroups, rankMembers, recordsNear, regroupLeads } from './groups'
+import { groupKey, groupTarget, inboxRegister, isOpenLead, joinGroup, knownKept, leadIdForKey, namedTheSame, openGroups, possibleGroups, rankMembers, readInFull, recordsNear, regroupLeads } from './groups'
 import { sortInbox } from './sort'
 import { GOOGLE_NEWS_PREFIX, headlineKey, isBlueskyPostUrl, isGoogleNewsLink, keywordMatch, normalizeUrl } from './parse'
 import { findPublisherArticle, publisherHeadline } from './resolve'
+import { wordsOf } from './readable'
+import { sitemapCache, type SitemapCache } from './sitemap'
+import { dailyLimitUsd, isDailyLimit, meteredClient } from './spend'
+import { searchClientFromEnv, searchModelFromEnv, type SearchClient } from './websearch'
 
 export { keywordMatch }
 
@@ -99,16 +114,24 @@ export const BUDGETED_CALL_LIMITS: CallLimits = { timeoutMs: 45_000, maxRetries:
 /** Left for reading after GDELT in a budgeted pass that collects (the other feeds take 12 s at most). */
 const COLLECT_RESERVE_MS = 15_000
 /**
- * A Google News item's publisher looked up in GDELT (./resolve.ts): GDELT's
- * answer within 20 s (10 s in a budgeted pass), the page then read like any.
- * The lookup is sent only while a new article could still start (its turn at
- * GDELT may wait behind others'), and in a budgeted pass only if the page, a
- * reading of 25 s and the comparison could still follow by the end; else the
- * item waits for the next pass, its try not counted.
+ * A Google News item's own article looked up (./resolve.ts): its outlet's
+ * sitemaps (read once a pass for each website), a web search when this
+ * lookup may run one, and the page, all within LOOKUP_MS. A lookup starts
+ * only with MIN_LOOKUP_MS left before the pass's end; after it, the article
+ * is read in the same pass only with READ_AFTER_MS left (a reading and a
+ * comparison), else by the next pass, from the page found. An article not
+ * read in full is looked up again LOOKUP_AGAIN_MS later, MAX_LOOKUPS times
+ * in all, searching the web on the lookups in SEARCH_ON (the first, and the
+ * third: a page may be indexed a day or two late).
  */
-const LOOKUP_MS = 20_000
-const BUDGETED_LOOKUP_MS = 10_000
-const LOOKUP_RESERVE_MS = BUDGETED_LOOKUP_MS + BUDGETED_PAGE_MS + 25_000 + COMPARE_RESERVE_MS
+const LOOKUP_MS = 45_000
+const MIN_LOOKUP_MS = 30_000
+const READ_AFTER_MS = 25_000 + COMPARE_RESERVE_MS
+export const MAX_LOOKUPS = 4
+export const LOOKUP_AGAIN_MS = 20 * 3_600_000
+const SEARCH_ON: ReadonlySet<number> = new Set([1, 3])
+/** A web search's call: its own time, no retry (the lookup is made again the next day). */
+const SEARCH_LIMITS: CallLimits = { timeoutMs: 30_000, maxRetries: 0 }
 /**
  * Regrouping at the start of a pass (regroupLeads): leads looked at, and
  * comparisons, at most. A budgeted pass compares only while its first batch
@@ -134,12 +157,18 @@ export type ScanOptions = {
   /** The Anthropic client; null runs the keyword rule. Default: one from ANTHROPIC_API_KEY, if set. */
   client?: ScanClient | null
   model?: string
+  /**
+   * The web search for a Google News item's own article (./websearch.ts);
+   * null for none. Default: one from ANTHROPIC_API_KEY, unless `client` is
+   * given (tests give both).
+   */
+  search?: { client: SearchClient; model: string } | null
   maxLeadsPerDay?: number
   /** Publish readings that pass every check (default: NEWS_AUTOPUBLISH=on). Never without a model. */
   autopublish?: boolean
   /** Records the scan may publish in any 24 hours (default: NEWS_AUTOPUBLISH_MAX_PER_DAY, or 10). */
   maxAutoPublishPerDay?: number
-  /** How GDELT is asked (default GDELT_POLICY; tests shorten the waits). Its gapMs also spaces the lookups of Google News items. */
+  /** How GDELT is asked as a source (default GDELT_POLICY; tests shorten the waits). */
   gdelt?: Partial<GdeltPolicy>
   /** Join the leads that report one incident before reading (regroupLeads; default on, with a model). */
   regroup?: boolean
@@ -168,8 +197,12 @@ export type ScanResult = {
   /** Leads joined into one incident, tied to the record their incident is, or set aside, by the sort of the inbox at the start of this pass (sortInbox). */
   sorted: number
   read: number
-  /** Google News items whose publisher's own article was found through GDELT and read in full. */
+  /** Google News items whose own article was looked up (./resolve.ts) this pass. */
+  lookups: number
+  /** Google News items whose own article was found this pass, in its outlet's sitemaps or with a web search, and read in full. */
   resolved: number
+  /** Articles not read in full, left waiting to be looked up again tomorrow: nothing decided from their headline (status unread). */
+  held: number
   /** New leads for the editors, update leads included. Articles that already had one (requeued) are counted in `reread` instead, and not against the daily limit. */
   leads: number
   /** Requeued articles read this pass: each lead now has the reading, or was published from it. */
@@ -194,7 +227,8 @@ export type ScanResult = {
   feedErrors: { feed: string; error: string }[]
   /** Every source failed: nothing new could be found (network or source outage). */
   allFeedsFailed: boolean
-  stoppedAt: 'done' | 'deadline' | 'daily_limit' | 'article_limit' | 'ai_error'
+  /** daily_limit: the daily limit on new leads; spend_limit: the daily limit on model spending (./spend.ts). */
+  stoppedAt: 'done' | 'deadline' | 'daily_limit' | 'article_limit' | 'ai_error' | 'spend_limit'
 }
 
 export function emptyResult(over: Partial<ScanResult> = {}): ScanResult {
@@ -211,7 +245,9 @@ export function emptyResult(over: Partial<ScanResult> = {}): ScanResult {
     regrouped: 0,
     sorted: 0,
     read: 0,
+    lookups: 0,
     resolved: 0,
+    held: 0,
     leads: 0,
     reread: 0,
     closed: 0,
@@ -231,14 +267,39 @@ export function emptyResult(over: Partial<ScanResult> = {}): ScanResult {
   }
 }
 
-export function scanClientFromEnv(env: NodeJS.ProcessEnv = process.env): ScanClient | null {
+/** The client for the model, metered against the daily limit on model spending (./spend.ts); `job` names what its calls are for. */
+export function scanClientFromEnv(env: NodeJS.ProcessEnv = process.env, job = 'news-scan'): ScanClient | null {
   if (env.NEWS_SCAN_AI === 'off') return null
   if (!env.ANTHROPIC_API_KEY && !env.ANTHROPIC_AUTH_TOKEN) return null
-  return new Anthropic()
+  return meteredClient(new Anthropic(), { job })
 }
 
 type Candidate = typeof newsCandidates.$inferSelect
 type Db = NodePgDatabase | AdminTx
+
+/** An article not read in full whose next lookup is due. */
+const LOOKUP_DUE = and(eq(newsCandidates.status, 'unread'), sql`(${newsCandidates.lookup} ->> 'next')::timestamptz <= now()`)
+
+/** Its own article is looked up now: never yet, or the next lookup is due. */
+export function lookupDue(lookup: NewsLookup | null | undefined, now: Date): boolean {
+  return !lookup || (lookup.next !== null && Date.parse(lookup.next) <= now.getTime())
+}
+
+/** The lookup after `prior`: counted, and the next one scheduled unless this was the last. */
+export function nextLookup(prior: NewsLookup | null | undefined, now: Date, found: Pick<NewsLookup, 'how' | 'why'> & { searches?: number; via?: string | null; words?: number }): NewsLookup {
+  const tries = (prior?.tries ?? 0) + 1
+  const via = found.via ?? prior?.via
+  return {
+    tries,
+    at: now.toISOString(),
+    next: tries < MAX_LOOKUPS ? new Date(now.getTime() + LOOKUP_AGAIN_MS).toISOString() : null,
+    how: found.how,
+    ...(found.why ? { why: found.why.slice(0, 300) } : {}),
+    searches: (prior?.searches ?? 0) + (found.searches ?? 0),
+    ...(via ? { via } : {}),
+    ...(found.words !== undefined ? { words: found.words } : {}),
+  }
+}
 
 /** Which articles a pass reads: the morning scan's (no backfill), or one backfill run's. */
 export type ReadScope = { backfillId: string | null }
@@ -276,6 +337,7 @@ export async function addCandidates(items: FeedItem[], scope: ReadScope): Promis
         url: i.url,
         headline: i.headline.slice(0, 500),
         outlet: i.outlet?.slice(0, 200) ?? null,
+        outletSite: i.site?.slice(0, 200) ?? null,
         publishedAt: i.publishedAt ? new Date(i.publishedAt) : null,
         feed: i.feed,
         leadSource: i.leadSource,
@@ -296,12 +358,14 @@ export async function addCandidates(items: FeedItem[], scope: ReadScope): Promis
  * before Google News links, whose pages cannot be read: only an article read in
  * full can be published, so a pass's time and the daily lead limit go to those
  * first. Oldest first within each. `withLead` takes only articles that already
- * have a lead (requeueRefused), which the daily limit does not hold back.
+ * have a lead (requeueRefused), which the daily limit does not hold back. An
+ * article not read in full (unread) is taken again once its next lookup is
+ * due.
  */
 async function claim(n: number, exclude: string[], withLead: boolean, scope: ReadScope): Promise<Candidate[]> {
   const db = adminDb()
   const staleBefore = sql`now() - make_interval(mins => ${STALE_CLAIM_MINUTES})`
-  const open = or(eq(newsCandidates.status, 'pending'), and(eq(newsCandidates.status, 'working'), lt(newsCandidates.claimedAt, staleBefore)))
+  const open = or(eq(newsCandidates.status, 'pending'), and(eq(newsCandidates.status, 'working'), lt(newsCandidates.claimedAt, staleBefore)), LOOKUP_DUE)
   // Abandoned too often: give up on it.
   await db
     .update(newsCandidates)
@@ -319,7 +383,14 @@ async function claim(n: number, exclude: string[], withLead: boolean, scope: Rea
         withLead ? isNotNull(newsCandidates.leadId) : undefined,
       ),
     )
-    .orderBy(sql`starts_with(${newsCandidates.url}, ${GOOGLE_NEWS_PREFIX})`, asc(newsCandidates.createdAt), asc(newsCandidates.id))
+    // New articles first; then those looked up again (item 106), in the order they fell due, so a backlog of lookups never holds back the day's news.
+    .orderBy(
+      sql`${newsCandidates.status} = 'unread'`,
+      sql`CASE WHEN ${newsCandidates.status} = 'unread' THEN (${newsCandidates.lookup} ->> 'next')::timestamptz END`,
+      sql`starts_with(${newsCandidates.url}, ${GOOGLE_NEWS_PREFIX})`,
+      asc(newsCandidates.createdAt),
+      asc(newsCandidates.id),
+    )
     .limit(n)
     .for('update', { skipLocked: true })
   return db
@@ -490,6 +561,40 @@ function bestDate(c: Candidate, details: ArticleDetails | null | undefined): Dat
   return d && !Number.isNaN(d.getTime()) ? d : c.publishedAt
 }
 
+/** Why a lead is closed when none of its articles has been read in full (item 106). */
+export const NOT_READ_REASON = `${AUTO_CLOSED_REASON_PREFIX}None of its articles has been read in full yet. Each is looked up again, and one read in full that reports an incident makes a lead then, with any other reports of it.`
+
+/**
+ * A lead an editor added by hand: its creation is in the audit log under that
+ * editor's account (the scan's leads are created under none, or the scan's).
+ */
+export async function madeByHand(db: NodePgDatabase | AdminTx, leadId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(and(eq(auditLog.entityType, 'lead'), eq(auditLog.entityId, leadId), eq(auditLog.action, 'lead.create'), isNotNull(auditLog.actorId), ne(auditLog.actorId, NEWS_SCAN_ACTOR_ID)))
+    .limit(1)
+  return !!row
+}
+
+/**
+ * An open lead the scan made, left with no report (none of its articles read
+ * in full, item 106): closed by the scan's account. A lead a person triaged
+ * is never touched, nor one an editor added by hand (madeByHand).
+ */
+export async function closeIfNoReports(tx: AdminTx, leadId: string, details: Record<string, unknown> = {}): Promise<boolean> {
+  const [lead] = await tx.select().from(leads).where(eq(leads.id, leadId)).for('update')
+  if (!lead || !isOpenLead(lead)) return false
+  const [left] = await tx
+    .select({ n: count() })
+    .from(newsCandidates)
+    .where(and(eq(newsCandidates.leadId, leadId), eq(newsCandidates.status, 'lead')))
+  if ((left?.n ?? 0) > 0 || (await madeByHand(tx, leadId))) return false
+  await tx.update(leads).set({ status: 'out_of_scope', triageReason: NOT_READ_REASON, triagedBy: NEWS_SCAN_ACTOR_ID, triagedAt: new Date() }).where(eq(leads.id, leadId))
+  await audit(tx, NEWS_SCAN_ACTOR_ID, 'lead.out_of_scope', 'lead', leadId, { via: 'news_scan', auto_closed: true, reason: 'not_read_in_full', ...details })
+  return true
+}
+
 /**
  * A lead in the inbox and the article marked as sent, together. An article
  * that already has its lead (sent there unread: requeueRefused) gets the
@@ -497,7 +602,9 @@ function bestDate(c: Candidate, details: ArticleDetails | null | undefined): Dat
  * (plan.close) is made, or its existing lead closed if no editor has triaged
  * it, as out of scope or a duplicate, with the scan's reason, so it never
  * shows in the inbox; a lead with other reports of its incident stays open,
- * and only the article is closed.
+ * and only the article is closed. A lead the scan closed as out of scope
+ * (closed automatically, never triaged by a person) is reopened by a reading
+ * that is not closed: its article was read again, in full (item 106).
  */
 async function makeLead(c: Candidate, patch: Partial<Candidate>, plan: LeadPlan = {}) {
   await adminDb().transaction(async (tx) => {
@@ -506,10 +613,22 @@ async function makeLead(c: Candidate, patch: Partial<Candidate>, plan: LeadPlan 
     const closed = plan.close
       ? { status: plan.close.status, triageReason: plan.close.reason, triagedBy: NEWS_SCAN_ACTOR_ID, triagedAt: new Date(), ...(plan.close.incidentId ? { incidentId: plan.close.incidentId } : {}) }
       : null
-    let leadId = c.leadId ? ((await tx.select({ id: leads.id }).from(leads).where(eq(leads.id, c.leadId)))[0]?.id ?? null) : null
+    const existing = c.leadId
+      ? ((await tx.select({ id: leads.id, status: leads.status, incidentId: leads.incidentId, triagedBy: leads.triagedBy, triageReason: leads.triageReason, submissionId: leads.submissionId }).from(leads).where(eq(leads.id, c.leadId)).for('update'))[0] ?? null)
+      : null
+    let leadId = existing?.id ?? null
     /** The lead is closed by the scan: made closed, or closed now (an editor's triage is left as it is). */
     let isClosed = !!closed
-    if (leadId) {
+    /** Closed automatically by the scan, as out of scope: no person has triaged it. */
+    const scanClosed = !!existing && existing.status === 'out_of_scope' && !existing.incidentId && !existing.submissionId && isAutoClosedLead(existing, NEWS_SCAN_ACTOR_ID)
+    if (leadId && scanClosed && closed) {
+      // Read again and closed again: its article stays closed with it.
+      await audit(tx, null, 'lead.reading', 'lead', leadId, details)
+    } else if (leadId && scanClosed) {
+      await tx.update(leads).set({ status: 'new', triageReason: null, triagedBy: null, triagedAt: null }).where(and(eq(leads.id, leadId), eq(leads.status, 'out_of_scope')))
+      await audit(tx, NEWS_SCAN_ACTOR_ID, 'lead.reopened', 'lead', leadId, { ...details, reread: true })
+      if (plan.matchedIncidentId) await tx.update(leads).set({ matchedIncidentId: plan.matchedIncidentId }).where(eq(leads.id, leadId))
+    } else if (leadId) {
       await audit(tx, null, 'lead.reading', 'lead', leadId, details)
       const untriaged = and(eq(leads.id, leadId), eq(leads.status, 'new'), isNull(leads.incidentId))
       const others = closed
@@ -623,9 +742,15 @@ async function publishFromNews(c: Candidate, reading: Reading, opts: { cap: Publ
     const out = await withActor(NEWS_SCAN_ACTOR_ID, 'Published automatically from a news report', async (tx): Promise<Published> => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('record.news_autopublish'))`)
       if (c.leadId) {
-        const [lead] = await tx.select({ status: leads.status, incidentId: leads.incidentId }).from(leads).where(eq(leads.id, c.leadId)).for('update')
+        const [lead] = await tx
+          .select({ status: leads.status, incidentId: leads.incidentId, triagedBy: leads.triagedBy, triageReason: leads.triageReason, submissionId: leads.submissionId })
+          .from(leads)
+          .where(eq(leads.id, c.leadId))
+          .for('update')
         if (!lead) return { ok: false, reason: 'its lead was removed' }
-        if (lead.status !== 'new' || lead.incidentId) return { ok: false, reason: 'an editor has already triaged its lead' }
+        // A lead the scan closed by itself, as out of scope, is published from once its article is read again in full (item 106).
+        const scanClosed = lead.status === 'out_of_scope' && !lead.incidentId && !lead.submissionId && isAutoClosedLead(lead, NEWS_SCAN_ACTOR_ID)
+        if (!scanClosed && (lead.status !== 'new' || lead.incidentId)) return { ok: false, reason: 'an editor has already triaged its lead' }
       }
       if ((await opts.cap.counted(tx)) >= opts.cap.max) return { ok: false, reason: opts.cap.reason ?? 'daily limit reached' }
       const duplicates = await recordsNear(reading.assessment, draft.dateStart, tx)
@@ -682,7 +807,7 @@ async function publishFromNews(c: Candidate, reading: Reading, opts: { cap: Publ
   }
 }
 
-/** The article's own details from its page, for a complete lead or source. `foundVia`: the Google News link it was found through. */
+/** The article's own details from its page, for a complete lead or source. `foundVia`: the Google News link it was found through. `read.fromPage`: read in full. */
 export function articleDetails(c: Pick<Candidate, 'outlet' | 'publishedAt'>, read: ArticleRead, foundVia?: string | null): ArticleDetails {
   return {
     outlet: read.meta?.siteName ?? c.outlet ?? null,
@@ -716,20 +841,23 @@ export type ReadContext = {
   auto: { enabled: boolean; cap: PublishCap }
   /** New leads for the editors this pass may still make, and articles it may still read with the model. */
   budget: { leads: number; articles: number }
-  /** Between two GDELT requests, for the lookups of Google News items (default GDELT_POLICY.gapMs; tests shorten it). */
-  lookupGapMs?: number
+  /** The web search for a Google News item's own article; null for none (its outlet's sitemaps are still read). */
+  search: { client: SearchClient; model: string } | null
+  /** The pass's websites, each one's sitemaps read once. */
+  sitemaps: SitemapCache
   result: ScanResult
 }
 
 /**
- * The article now stands for its publisher's own address, found through
- * GDELT, and its headline is the publisher's (without the outlet Google News
- * adds); not when the scan already has that address, as an article, a lead or
- * a record's source (the same article, found twice).
+ * The article now stands for its publisher's own address, found by looking
+ * up its Google News headline (./resolve.ts), and its headline is the
+ * publisher's (without the outlet Google News adds); not when the scan
+ * already has that address, as an article, a lead or a record's source (the
+ * same article, found twice).
  */
 async function moveToPublisher(c: Candidate, url: string, headline: string): Promise<{ ok: true } | { ok: false; note: string }> {
   const db = adminDb()
-  const same = `The same article as ${url}, which the scan already has (its Google News headline was looked up in GDELT).`
+  const same = `The same article as ${url}, which the scan already has (found by looking up its Google News headline).`
   const [lead, source] = await Promise.all([
     db.select({ id: leads.id }).from(leads).where(eq(leads.url, url)).limit(1),
     db.select({ id: sources.id }).from(sources).where(eq(sources.url, url)).limit(1),
@@ -761,6 +889,15 @@ async function hasOtherReports(c: Candidate): Promise<boolean> {
 
 const RECORD_ID = /^(US|DEMO)-\d{4}-\d{4,}$/
 
+async function saveLookup(id: string, lookup: NewsLookup) {
+  await adminDb().update(newsCandidates).set({ lookup }).where(eq(newsCandidates.id, id))
+}
+
+/** A reading of the whole article (item 106), as a lead's reports are told apart: ./groups.ts, readInFull. */
+export function inFullReading(a: StoredAssessment, url: string): boolean {
+  return readInFull({ url, assessment: a })
+}
+
 /**
  * Reads waiting articles in the scope until the time, the lead budget or the
  * article budget is spent: the steps every pass and every backfill chunk share.
@@ -776,8 +913,14 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
   const register = client ? await inboxRegister(adminDb(), today) : []
   const listed = new Set(register.map((k) => k.id))
 
-  /** Back to wait, unread, its try not counted: the model could not be used (result.aiError). */
-  const putBack = (c: Candidate) => finish(c, 'pending', { attempts: c.attempts - 1, note: `Not read yet: the model could not be used (${result.aiError}).` })
+  /** Back to wait, unread, its try not counted: the model could not be used (result.aiError), or the day's model spending reached its limit. */
+  const putBack = (c: Candidate) =>
+    finish(c, 'pending', {
+      attempts: c.attempts - 1,
+      note: isDailyLimit(result.aiError)
+        ? `Waiting: today’s model spending reached the daily limit ($${dailyLimitUsd().toFixed(2)}); read tomorrow.`
+        : `Not read yet: the model could not be used (${result.aiError}).`,
+    })
   /** Room for its lead: always for an article that has one already (requeueRefused), which is not counted again. */
   const room = (c: Candidate) => !!c.leadId || budget.leads > 0
   const take = (c: Candidate) => {
@@ -1015,43 +1158,110 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
     }
   }
 
+  /** The pass's end: by when an article's work must be done (a budgeted pass), or after which no new article starts. */
+  const passEnd = () => ctx.endBy ?? ctx.deadline
+  /** Time left in the pass, on its own clock (ctx.now). */
+  const timeLeft = () => passEnd() - ctx.now().getTime()
+
+  /**
+   * Its lead, when a person has triaged it (or made it): an article of such a
+   * lead keeps its place there, read in full or not. A lead the scan made and
+   * no one has triaged, open or closed by the scan, lists as its reports only
+   * articles read in full (item 106).
+   */
+  const keepsLead = async (c: Candidate): Promise<boolean> => {
+    if (!c.leadId) return false
+    const [lead] = await adminDb()
+      .select({ status: leads.status, incidentId: leads.incidentId, submissionId: leads.submissionId, triagedBy: leads.triagedBy, triageReason: leads.triageReason, source: leads.source })
+      .from(leads)
+      .where(eq(leads.id, c.leadId))
+    return !!lead && !isOpenLead(lead) && !isAutoClosedLead(lead, NEWS_SCAN_ACTOR_ID)
+  }
+
+  /**
+   * Not read in full, and nothing decided from what was read (item 106): it
+   * waits, unread, with its reading kept, to be looked up again tomorrow
+   * (MAX_LOOKUPS lookups in all), its tries starting again. Not even its lead:
+   * it is no longer one of the reports of a lead the scan made (keepsLead),
+   * and once read in full it is compared with the incidents known then, its
+   * old lead's among them. That lead, left with no report, is closed.
+   */
+  const hold = async (c: Candidate, patch: Reading, lookup: NewsLookup) => {
+    result.held += 1
+    const why = lookup.why ?? 'its whole article could not be read'
+    const from = c.leadId ? `, and it is no longer one of ${groupKey(c.leadId)}’s reports` : ''
+    const note = lookup.next
+      ? `Not read in full (${why}); looked up again tomorrow. Nothing is decided from its headline${from}.`
+      : `Not read in full (${why}) after ${lookup.tries} lookups. Nothing is decided from its headline${from}.`
+    await finish(c, 'unread', { assessment: patch.assessment, model: patch.model, usage: patch.usage ?? null, lookup, attempts: 0, note, leadId: null })
+    if (c.leadId) {
+      const leadId = c.leadId
+      if (await adminDb().transaction((tx) => closeIfNoReports(tx, leadId, { candidate: c.id }))) result.closed += 1
+    }
+  }
+
   const process1 = async (claimed: Candidate) => {
     let c = claimed
     if (result.aiError) return putBack(c)
-    // A Google News headline: its publisher's own article, found through GDELT, is read in full instead (./resolve.ts).
+    const now = ctx.now()
+    /** Counted against the pass's article budget (an article not read by the model before). */
+    const uncount = () => {
+      if (!(claimed.assessment && claimed.model)) budget.articles += 1
+    }
+    /** The lookup made now (looked), or the last one made. */
+    let lookup: NewsLookup | null = c.lookup ?? null
+    let looked = false
     let found: ArticleRead | null = null
-    let foundVia: string | null = null
-    let lookupNote: string | null = null
-    if (client && isGoogleNewsLink(c.url) && !(c.assessment && c.model) && !c.leadId) {
+    // A Google News headline: its own article is looked up, in its outlet's sitemaps and then with a web search, and read in full instead (./resolve.ts).
+    if (client && isGoogleNewsLink(c.url) && lookupDue(c.lookup, now)) {
+      if (timeLeft() < MIN_LOOKUP_MS) {
+        // Too late in this pass: it waits for the next, its try not counted, unread.
+        uncount()
+        return finish(c, 'pending', { attempts: c.attempts - 1, note: 'Waiting to look up its own article: no time was left in this pass.' })
+      }
+      const n = (c.lookup?.tries ?? 0) + 1
+      // On the process's clock, which the lookup's requests keep to (the pass's may differ: tests set it).
+      const until = Date.now() + Math.min(timeLeft(), LOOKUP_MS)
       const res = await findPublisherArticle(
         fetchImpl,
-        { headline: c.headline, outlet: c.outlet, publishedAt: c.publishedAt, snippet: c.snippet },
+        { headline: c.headline, outlet: c.outlet, site: c.outletSite, publishedAt: c.publishedAt, snippet: c.snippet },
         {
-          now: ctx.now(),
-          startBy: ctx.endBy === undefined ? ctx.deadline - ctx.callMs : ctx.endBy - LOOKUP_RESERVE_MS,
-          gdeltTimeoutMs: ctx.endBy === undefined ? LOOKUP_MS : BUDGETED_LOOKUP_MS,
-          pageTimeoutMs: ctx.endBy === undefined ? undefined : BUDGETED_PAGE_MS,
-          gapMs: ctx.lookupGapMs ?? GDELT_POLICY.gapMs,
+          now,
+          until,
+          pageTimeoutMs: BUDGETED_PAGE_MS,
+          sitemaps: ctx.sitemaps,
+          search: ctx.search && SEARCH_ON.has(n) ? { ...ctx.search, limits: { ...SEARCH_LIMITS, endBy: until } } : null,
         },
       )
-      if (!res.found && res.why === 'no_time') {
-        // GDELT's turn would come too late in this pass: it waits for the next, its try not counted, unread.
-        budget.articles += 1
-        return finish(c, 'pending', { attempts: c.attempts - 1, note: 'Waiting to look up its publisher’s own address in GDELT: no time was left in this pass.' })
+      if (!res.found && res.setup) {
+        // The web search could not be used (a refused key, or the day's limit on model spending): not this article.
+        setupFailed(res.setup)
+        return putBack(c)
       }
+      result.lookups += 1
+      looked = true
       if (res.found) {
         const headline = publisherHeadline(c.headline, c.outlet) || c.headline
         const moved = await moveToPublisher(c, res.url, headline)
         if (!moved.ok) {
-          budget.articles += 1
+          uncount()
           result.skipped += 1
-          return finish(c, 'skipped', { note: moved.note })
+          return finish(c, 'skipped', { note: moved.note, lookup: nextLookup(c.lookup, now, { how: res.how, searches: res.searches }) })
         }
-        foundVia = c.url
-        c = { ...c, url: res.url, headline }
+        lookup = nextLookup(c.lookup, now, { how: res.how, searches: res.searches, via: c.url, why: res.read.fromPage ? undefined : res.read.why, words: wordsOf(res.read.text) })
+        c = { ...c, url: res.url, headline, lookup }
         found = res.read
         if (res.read.fromPage) result.resolved += 1
-      } else if (res.asked) lookupNote = `Read from its Google News headline: ${res.why}.`
+      } else {
+        lookup = nextLookup(c.lookup, now, { how: null, searches: res.searches, why: res.why })
+        c = { ...c, lookup }
+      }
+      await saveLookup(c.id, lookup)
+      if (timeLeft() < READ_AFTER_MS) {
+        // No time left to read it well in this pass: the next one does, from the page found (or its headline), its lookup made.
+        uncount()
+        return finish(c, 'pending', { attempts: c.attempts - 1, note: res.found ? 'Its own article was found; read by the next pass.' : `Its own article was not found (${res.why}); read by the next pass.` })
+      }
     }
     const read = found ?? (await readArticleText(fetchImpl, c, ctx.endBy === undefined ? {} : { timeoutMs: BUDGETED_PAGE_MS }))
     if (!client) {
@@ -1067,17 +1277,32 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
       }
       return
     }
+    /** This try, for an article it leaves not read in full: the lookup made now, the last one (not due again yet), or a new reading of its own page. */
+    const thisTry = (why: string | undefined): NewsLookup => {
+      if (looked && lookup) return why && lookup.how ? { ...lookup, why } : lookup
+      if (isGoogleNewsLink(c.url) && lookup) return lookup
+      return nextLookup(c.lookup, now, { how: null, why, words: wordsOf(read.text) })
+    }
     const fallbackDay = c.publishedAt ? todayIso(c.publishedAt) : today
-    // Read in an earlier pass but held back by the daily limit: use that reading, with the page's details as read now.
+    const foundVia = lookup?.via ?? null
     if (c.assessment && c.model) {
-      result.read += 1
       const earlier = c.assessment
-      const assessment: StoredAssessment = {
-        ...earlier,
-        possible_groups: await possibleGroups(adminDb(), earlier, fallbackDay, c.leadId),
-        article: read.fromPage ? articleDetails(c, read, earlier.article?.found_via) : (earlier.article ?? articleDetails(c, read)),
+      // Read in full in an earlier pass but held back by the daily limit: use that reading, with the page's details as read now.
+      if (inFullReading(earlier, c.url)) {
+        result.read += 1
+        const assessment: StoredAssessment = {
+          ...earlier,
+          possible_groups: await possibleGroups(adminDb(), earlier, fallbackDay, c.leadId),
+          article: read.fromPage ? articleDetails(c, read, earlier.article?.found_via ?? foundVia) : (earlier.article ?? articleDetails(c, read)),
+        }
+        return handleReading(c, { assessment, model: c.model, usage: c.usage, note: null }, read)
       }
-      return handleReading(c, { assessment, model: c.model, usage: c.usage, note: null }, read)
+      // Read before, not in full, and still not: held again, its reading kept, without asking the model again (nor when its page is
+      // the one the model found partial, unchanged: the same address and length as when it was read; a page found now is read).
+      const unchanged = read.fromPage && earlier.complete === false && claimed.url === c.url && claimed.lookup?.words === wordsOf(read.text)
+      if ((!read.fromPage || unchanged) && !(await keepsLead(c))) {
+        return hold(c, { assessment: earlier, model: c.model, usage: c.usage, note: null }, thisTry(unchanged ? 'the page gives only part of the article' : (lookup?.why ?? read.why)))
+      }
     }
     // Another article's call was refused while this page loaded.
     if (result.aiError) return putBack(c)
@@ -1086,12 +1311,22 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
     const res = await assessArticle(
       client,
       model,
-      { headline: c.headline, outlet: read.meta?.siteName ?? c.outlet, url: c.url, publishedAt: c.publishedAt?.toISOString() ?? null, text: read.text, today, known: register, knownSince: since },
+      {
+        headline: c.headline,
+        outlet: read.meta?.siteName ?? c.outlet,
+        url: c.url,
+        publishedAt: c.publishedAt?.toISOString() ?? null,
+        text: read.text,
+        today,
+        known: register,
+        knownSince: since,
+        partial: read.fromPage ? null : (read.why ?? null),
+      },
       // With a time to answer by, the reading leaves time for a comparison after it.
       ctx.endBy === undefined ? ctx.limits : { ...ctx.limits, endBy: ctx.endBy - COMPARE_RESERVE_MS },
     )
     if (!res.ok && res.setup) {
-      // The key, its permission, the model or the request's format: not this article. Nothing more is read this pass, and nothing is sent on unread.
+      // The key, its permission, the model, the request's format, or the day's limit on model spending: not this article. Nothing more is read this pass, and nothing is sent on unread.
       setupFailed(res.error)
       return putBack(c)
     }
@@ -1100,7 +1335,7 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
       if (res.retry && c.attempts < MAX_ATTEMPTS) {
         result.retrying += 1
         await finish(c, 'pending', { note: res.error, usage: res.usage ?? null })
-      } else if (!res.retry && room(c)) {
+      } else if (!res.retry && room(c) && (read.fromPage || (await keepsLead(c)))) {
         // Declined or unreadable for good: an editor decides.
         take(c)
         await makeLead(c, { note: res.error, usage: res.usage ?? null })
@@ -1111,21 +1346,31 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
       return
     }
     const a = res.assessment
+    // Read in full: the page passed its checks (./readable.ts), and Claude found the text is the whole article.
+    const inFull = (read.fromPage || isBlueskyPostUrl(c.url)) && a.complete !== false
+    const readFor: ArticleRead = { ...read, fromPage: read.fromPage && a.complete !== false }
     const [possibleDuplicates, nearGroups] = await Promise.all([recordsNear(a, fallbackDay), possibleGroups(adminDb(), a, fallbackDay, c.leadId)])
     const stored: StoredAssessment = {
       ...a,
       possible_duplicates: possibleDuplicates,
       possible_groups: nearGroups,
       ...knownKept(a.known_incident, [...register, ...since]),
-      article: articleDetails(c, read, foundVia),
+      article: articleDetails(c, readFor, foundVia),
     }
-    await handleReading(c, { assessment: stored, model: res.model, usage: res.usage, note: lookupNote }, read)
+    if (!inFull && !(await keepsLead(c))) {
+      const why = read.fromPage ? 'the text read is not the whole article, Claude found' : (lookup?.why ?? read.why)
+      // Closed from less than the whole article only when Claude is sure from what it does state, and it names no incident already known.
+      const sure = !!autoCloseReason(stored) && stored.confidence === 'high' && !stored.known_incident?.trim()
+      if (!sure) return hold(c, { assessment: stored, model: res.model, usage: res.usage, note: null }, thisTry(why))
+      return handleReading(c, { assessment: stored, model: res.model, usage: res.usage, note: `Not read in full (${why}).`, ...(looked && lookup ? { lookup } : {}) }, readFor)
+    }
+    await handleReading(c, { assessment: stored, model: res.model, usage: res.usage, note: null }, readFor)
   }
 
   const tried: string[] = []
   for (;;) {
     if (result.aiError) {
-      result.stoppedAt = 'ai_error'
+      result.stoppedAt = isDailyLimit(result.aiError) ? 'spend_limit' : 'ai_error'
       break
     }
     if (ctx.now().getTime() + ctx.callMs > ctx.deadline) {
@@ -1157,12 +1402,12 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
   }
 }
 
-/** Articles still waiting to be read in a scope. */
+/** Articles still waiting to be read in a scope: those not read yet, and those not read in full whose next lookup is due. */
 export async function waitingCount(scope: ReadScope): Promise<number> {
   const [left] = await adminDb()
     .select({ n: count() })
     .from(newsCandidates)
-    .where(and(inArray(newsCandidates.status, ['pending', 'working']), lt(newsCandidates.attempts, MAX_ATTEMPTS), inScope(scope)))
+    .where(and(or(inArray(newsCandidates.status, ['pending', 'working']), LOOKUP_DUE), lt(newsCandidates.attempts, MAX_ATTEMPTS), inScope(scope)))
   return left?.n ?? 0
 }
 
@@ -1175,6 +1420,7 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
   const fetchImpl = opts.fetchImpl ?? fetch
   const client = opts.client === undefined ? scanClientFromEnv() : opts.client
   const model = opts.model ?? process.env.NEWS_SCAN_MODEL ?? DEFAULT_SCAN_MODEL
+  const search = opts.search !== undefined ? opts.search : opts.client === undefined && client ? searchFromEnv('news-scan') : null
   const maxLeads = opts.maxLeadsPerDay ?? Number(process.env.NEWS_SCAN_MAX_LEADS_PER_DAY ?? 40)
   const settings = autopublishSettings()
   // Only Claude's readings are ever published; the keyword rule only makes leads.
@@ -1256,11 +1502,20 @@ export async function runNewsScan(opts: ScanOptions = {}): Promise<ScanResult> {
     endBy,
     auto: { enabled: autoEnabled, cap: { max: opts.maxAutoPublishPerDay ?? settings.maxPerDay, counted: (db) => publishedSince(dayAgo, db) } },
     budget: { leads: Math.max(0, maxLeads - (await leadsCreatedSince(dayAgo))), articles: Number.POSITIVE_INFINITY },
-    lookupGapMs: opts.gdelt?.gapMs,
+    search,
+    sitemaps: sitemapCache(),
     result,
   })
 
   result.remaining = await waitingCount(scope)
-  result.ok = !result.allFeedsFailed && !result.aiError
+  // The day's limit on model spending is not a failure: what waits is read tomorrow.
+  result.ok = !result.allFeedsFailed && (!result.aiError || isDailyLimit(result.aiError))
+  if (isDailyLimit(result.aiError)) result.stoppedAt = 'spend_limit'
   return result
+}
+
+/** The web search for Google News items' own articles, from the environment (./websearch.ts): null without a key. */
+export function searchFromEnv(job: string, env: NodeJS.ProcessEnv = process.env): { client: SearchClient; model: string } | null {
+  const client = searchClientFromEnv(env, job)
+  return client ? { client, model: searchModelFromEnv(env) } : null
 }

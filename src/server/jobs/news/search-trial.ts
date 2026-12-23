@@ -74,7 +74,7 @@ export async function trialLookup(client: SearchClient, model: string, fetchImpl
   const headline = publisherHeadline(a.headline, a.outlet)
   const base = { candidate: a.id, lead: a.leadId ? groupKey(a.leadId) : null, outlet: a.outlet, headline, ...(a.domain ? { domain: a.domain } : {}), queries: [] as string[], searches: 0, found: null, top: [] }
   if (!a.outlet?.trim()) return { ...base, cost: 0, why: 'Google News named no outlet' }
-  const s = await searchForArticle(client, model, { headline, outlet: a.outlet, domain: a.domain, publishedDate: a.publishedAt ? todayIso(a.publishedAt) : null }, o.limits)
+  const s = await searchForArticle(client, model, { headline, outlet: a.outlet, domain: a.domain, restrict: !!a.domain, publishedDate: a.publishedAt ? todayIso(a.publishedAt) : null }, o.limits)
   if (!s.ok) return { ...base, cost: null, error: s.error }
   const tokens = listPriceCost(s.model, { input: s.usage.input_tokens, output: s.usage.output_tokens, cacheRead: s.usage.cache_read_input_tokens, cacheWrite: s.usage.cache_creation_input_tokens }, { oneCall: true })
   const row = {

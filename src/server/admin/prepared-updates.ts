@@ -50,6 +50,10 @@ import { judgeSameIncident, loadMatchTargets, summarySentences } from '@/server/
 import { fetchFeeds, GDELT_POLICY, readArticleText, type GdeltPolicy } from '@/server/jobs/news/feeds'
 import { isGoogleNewsLink, isPublicWebAddress } from '@/server/jobs/news/parse'
 import { findPublisherArticle } from '@/server/jobs/news/resolve'
+import { searchFromEnv } from '@/server/jobs/news/scan'
+import { sitemapCache } from '@/server/jobs/news/sitemap'
+import { dailyLimitUsd, isDailyLimit } from '@/server/jobs/news/spend'
+import type { SearchClient } from '@/server/jobs/news/websearch'
 import { classifyUpdateSources, proposeUpdateQueries, writeUpdatedRecord, type UpdateSourceText } from '@/server/jobs/news/update-calls'
 import { audit } from './audit'
 import { sourceKey } from './combine-proposal'
@@ -75,6 +79,13 @@ import {
   updateFingerprint,
   updateRows,
 } from './update-proposal'
+
+/** Why a preparation stops when Claude cannot be used: the day's limit on model spending, or a refused request. */
+function setupMessage(error: string, env: Partial<NodeJS.ProcessEnv>): string {
+  return isDailyLimit(error)
+    ? `Today’s model spending reached the daily limit ($${dailyLimitUsd(env).toFixed(2)}). Prepare it again tomorrow.`
+    : `Claude refused the request (${error}). Check ANTHROPIC_API_KEY and NEWS_SCAN_MODEL, then prepare it again.`
+}
 
 export type UpdateProposal = typeof updateProposals.$inferSelect
 
@@ -228,8 +239,10 @@ export type AdvanceOptions = {
   deadline?: number
   /** Runs a task after the response (the job's after()); without it, the rewrite runs within the call when there is time. */
   background?: (task: () => Promise<void>) => void
-  /** How GDELT is asked (tests shorten it). */
+  /** How GDELT is asked as a source (tests shorten it). */
   gdelt?: Partial<GdeltPolicy>
+  /** The web search for a Google News link's own article; default one from ANTHROPIC_API_KEY when `client` is, none in tests. */
+  search?: { client: SearchClient; model: string } | null
   env?: NodeJS.ProcessEnv
 }
 
@@ -392,18 +405,25 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
       p = { ...p, phase: 'read' }
     }
 
-    // 3. Those articles, read: a Google News link through GDELT to the publisher's own page.
+    // 3. Those articles, read: a Google News link's own page found in its outlet's sitemaps, or with a web search.
     if (p.phase === 'read') {
       const cands = state.candidates ?? []
+      const sitemaps = sitemapCache()
+      const search = opts.search !== undefined ? opts.search : opts.client ? searchFromEnv('prepare-update', opts.env ?? process.env) : null
+      /** Why the lookups' web search could not be used (the day's limit on model spending, a refused key): the preparation stops. */
+      let lookupSetup: string | null = null
       const readOne = async (c: Candidate) => {
         if (isGoogleNewsLink(c.url)) {
+          if (deadline - now() < 40_000) return
+          const until = Math.min(deadline - 25_000, now() + 40_000)
           const r = await findPublisherArticle(
             fetchImpl,
-            { headline: c.headline, outlet: c.outlet, publishedAt: c.publishedAt ? new Date(c.publishedAt) : null, snippet: c.snippet },
-            { now: new Date(now()), startBy: deadline - 25_000, gdeltTimeoutMs: 15_000, pageTimeoutMs: 10_000, gapMs: opts.gdelt?.gapMs ?? GDELT_POLICY.gapMs },
+            { headline: c.headline, outlet: c.outlet, site: c.site ?? null, publishedAt: c.publishedAt ? new Date(c.publishedAt) : null, snippet: c.snippet },
+            { now: new Date(now()), until, pageTimeoutMs: 10_000, sitemaps, search: search ? { ...search, limits: { timeoutMs: 25_000, maxRetries: 0, endBy: until } } : null },
           )
-          if (!r.found && r.why === 'no_time') return
           if (r.found) Object.assign(c, { readUrl: r.url, text: r.read.text.slice(0, SOURCE_TEXT_CHARS), fromPage: r.read.fromPage, author: r.read.meta?.author ?? null, wire: r.read.wire ?? null, read: true })
+          // Not looked up, for a reason that is not the article's: left unread, to be looked up when the preparation is started again.
+          else if (r.setup) lookupSetup = r.setup
           else Object.assign(c, { text: c.snippet ?? '', fromPage: false, read: true, reason: `The publisher’s own page was not found (${r.why}).` })
         } else {
           const r = await readArticleText(fetchImpl, { url: c.url, snippet: c.snippet }, { timeoutMs: 10_000 })
@@ -439,6 +459,10 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
         if (timeLeft() < 30_000) break
         await safely(c)
         if (!c.read) break
+      }
+      if (lookupSetup) {
+        await fail(setupMessage(lookupSetup, opts.env ?? process.env))
+        return outcomeOf((await load(id))!)
       }
       const all = cands.every((c) => c.read)
       if (!(await save(id, { state, phase: all ? 'compare' : 'read' }))) return outcomeOf((await load(id))!)
@@ -506,7 +530,7 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
         compareOne,
       )
       if (setupError) {
-        await fail(`Claude refused the request (${setupError}). Check ANTHROPIC_API_KEY and NEWS_SCAN_MODEL, then prepare it again.`)
+        await fail(setupMessage(setupError, opts.env ?? process.env))
         return outcomeOf((await load(id))!)
       }
       const allCompared = cands.every((c) => !c.read || c.compared)
@@ -527,7 +551,7 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
           if (res.usage) calls().push(usageOf('sorting', res.ok ? res.model : model, res.usage))
           state.classifyAttempts = (state.classifyAttempts ?? 0) + 1
           if (!res.ok && res.setup) {
-            await fail(`Claude refused the request (${res.error}). Check ANTHROPIC_API_KEY and NEWS_SCAN_MODEL, then prepare it again.`)
+            await fail(setupMessage(res.error, opts.env ?? process.env))
             return outcomeOf((await load(id))!)
           }
           if (res.ok) {
@@ -560,7 +584,7 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
         const snapshot = { ...p, state }
         opts.background(async () => {
           try {
-            await write(snapshot, current, state, { client, model, today, endBy: until, status })
+            await write(snapshot, current, state, { client, model, today, endBy: until, status, env: opts.env ?? process.env })
           } catch (err) {
             console.error(`[prepare-update] the rewrite of ${snapshot.incidentId} failed`, err)
             await save(id, { state: { ...state, writingUntil: undefined }, leaseUntil: null })
@@ -569,7 +593,7 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
         return outcomeOf((await load(id))!)
       }
       if (timeLeft() < INLINE_WRITE_MS) return finish()
-      await write(p, current, state, { client, model, today, endBy: deadline - 2_000, status })
+      await write(p, current, state, { client, model, today, endBy: deadline - 2_000, status, env: opts.env ?? process.env })
       return outcomeOf((await load(id))!)
     }
     return finish()
@@ -590,7 +614,7 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
  * first failure, another try in the next call with what failed; on a second,
  * the update with the new sources added and nothing rewritten.
  */
-async function write(p: UpdateProposal, current: IncidentDraftInput, state: PrepareState, ctx: { client: ScanClient; model: string; today: string; endBy: number; status: string }) {
+async function write(p: UpdateProposal, current: IncidentDraftInput, state: PrepareState, ctx: { client: ScanClient; model: string; today: string; endBy: number; status: string; env: Partial<NodeJS.ProcessEnv> }) {
   const cands = state.candidates ?? []
   const added = addedReports(cands)
   const numbered = numberedSources(current, added, ctx.today)
@@ -642,6 +666,10 @@ async function write(p: UpdateProposal, current: IncidentDraftInput, state: Prep
       next = { ...next, lastProblems: proposed.problems.slice(0, 20) }
       if (attempt >= MAX_TRIES) ready = fallback(`the rewritten record failed the checks twice (${proposed.problems.slice(0, 3).join('; ')}).`)
     }
+  } else if (res.setup && isDailyLimit(res.error)) {
+    // The day's limit on model spending is no reason to give up on the rewrite: it is prepared again tomorrow.
+    await save(p.id, { status: 'failed', error: setupMessage(res.error, ctx.env).slice(0, 500), state: next, usage: totalUsage(calls), model: ctx.model, leaseUntil: null })
+    return
   } else if (res.setup || attempt >= MAX_TRIES) ready = fallback(`Claude could not write it (${res.error}).`)
   else next = { ...next, lastProblems: [] }
 

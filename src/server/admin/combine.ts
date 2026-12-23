@@ -253,7 +253,7 @@ const REWRITE_LIMITS: CallLimits = { timeoutMs: 30_000, maxRetries: 1 }
  * anything that does not pass, both records' own sentences are used instead.
  */
 export async function chooseCombinedText(keep: CombineSideView, retire: CombineSideView, m: Merged): Promise<CombinedTextChoice> {
-  const client = scanClientFromEnv()
+  const client = scanClientFromEnv(process.env, 'combine')
   if (!client) return fallbackText(keep, retire, m, 'Claude is not set up on this server, so the summary puts the two records’ own sentences together.')
   const model = process.env.NEWS_SCAN_MODEL ?? DEFAULT_SCAN_MODEL
   const res = await rewriteCombined(client, model, combineInput(keep, retire, m), REWRITE_LIMITS)

@@ -76,10 +76,12 @@ export type Candidate = {
   key: string
   /** The address as found: a Google News link, or the article's own. */
   url: string
-  /** The publisher's own address, once found (a Google News link resolved through GDELT), else the address itself. */
+  /** The publisher's own address, once found (a Google News link's, found in its outlet's sitemaps or with a web search), else the address itself. */
   readUrl: string | null
   headline: string
   outlet: string | null
+  /** The outlet's own website, as Google News names it. */
+  site?: string | null
   /** ISO timestamp, as the feed or page gives it. */
   publishedAt: string | null
   snippet: string | null

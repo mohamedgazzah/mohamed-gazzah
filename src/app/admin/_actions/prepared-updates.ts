@@ -46,7 +46,7 @@ export async function prepareUpdateAction(_prev: ActionState, fd: FormData): Pro
     id = recordId(fd)
     const given = parseGivenUrls(str(fd, 'urls'))
     if (given.problems.length) return { error: given.problems.join(' ') }
-    const client = scanClientFromEnv()
+    const client = scanClientFromEnv(process.env, 'prepare-update')
     const p = await startPreparation(me.id, id, { urls: given.urls, restart: str(fd, 'restart') === '1', client })
     await advancePreparation(p.id, { client, background: (task) => after(task) })
   } catch (err) {
@@ -60,7 +60,7 @@ export async function prepareUpdateAction(_prev: ActionState, fd: FormData): Pro
 export async function continueUpdate(incidentId: string, proposalId: string): Promise<{ ok: true; outcome: PrepareOutcome } | { ok: false; error: string }> {
   await requireUser('editor')
   try {
-    const outcome = await advancePreparation(proposalId, { client: scanClientFromEnv(), background: (task) => after(task) })
+    const outcome = await advancePreparation(proposalId, { client: scanClientFromEnv(process.env, 'prepare-update'), background: (task) => after(task) })
     if (outcome.incidentId !== incidentId) return { ok: false, error: 'Prepared update not found.' }
     return { ok: true, outcome }
   } catch (err) {

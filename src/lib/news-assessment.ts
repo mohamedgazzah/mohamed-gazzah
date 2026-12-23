@@ -84,6 +84,9 @@ export const NewsAssessmentSchema = z.object({
   roundup: z
     .boolean()
     .describe('True when the article is a roundup, digest, newsletter or list of headlines covering several separate stories, rather than a report of one incident or case.'),
+  complete: z
+    .boolean()
+    .describe('True only when the text given is the whole article for this headline. False for only the headline, a teaser or summary, a page cut short by a paywall or a sign-in, a page listing other stories, a video’s caption, or a different article.'),
   incident_date: z.string().nullable().describe('When the incident happened (not when the article was published), as YYYY-MM-DD; null if the article does not say.'),
   incident_end_date: z.string().nullable().describe('For an incident over several days, the last day, as YYYY-MM-DD; null for one day or if not stated.'),
   date_precision: z.enum(DATE_PRECISIONS).nullable().describe('day, month (use the 1st) or year (use January 1); null with no date.'),
@@ -150,6 +153,7 @@ type LaterFields =
   | 'public_summary'
   | 'outside_us'
   | 'roundup'
+  | 'complete'
   | 'incident_end_date'
   | 'county'
   | 'target_attributes'
@@ -248,6 +252,30 @@ export type StoredAssessment = Omit<NewsAssessment, LaterFields> &
  * has, or GDELT did not answer, or the reading failed (looked up again later).
  */
 export type RereadMark = { at: string; outcome: 'read' | 'not_found' | 'same_article' | 'no_answer' | 'failed'; tries: number; why?: string }
+
+/**
+ * The lookups of an article's own page, for an article not read in full
+ * (src/server/jobs/news/scan.ts): its outlet's sitemaps each time, and a web
+ * search on the first and third.
+ */
+export type NewsLookup = {
+  /** Lookups so far. */
+  tries: number
+  /** When the last was made (ISO). */
+  at: string
+  /** When the next is due (ISO); null when no more will be made. */
+  next: string | null
+  /** How the last found the article, or null when it did not. */
+  how: 'page' | 'sitemap' | 'search' | null
+  /** Why the article is still not read in full, after the last. */
+  why?: string
+  /** Web searches run for it, in all. */
+  searches: number
+  /** The Google News link it was found through, once its own article was found. */
+  via?: string
+  /** The words of its page when last read, so a page that has not changed is not read by the model again. */
+  words?: number
+}
 
 export type NewsUsage = {
   input_tokens: number
