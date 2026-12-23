@@ -1506,6 +1506,12 @@ and components stand.
        is the whole of what it says. A page a later lookup finds is read by the model, whatever
        was read before; only the same page, unchanged since the model found it partial, is not
        read again.
+     - **jsdom is held at 26.1.0** (the page parser Readability reads with). Later versions load
+       ES modules with `require()`, which Vercel's runtime refuses: the first deploy of this item
+       took the admin and the jobs down for a few minutes, until it was rolled back. `npm run
+       check:runtime` (scripts/check-runtime.cjs, first in `build:vercel`) loads jsdom and
+       Readability as the runtime does and reads a page with them, so a version that would fail
+       stops the build instead.
      - **Nothing from a headline.** An article that was not read in full makes no lead, joins
        none and closes none: it waits as **Not read in full** (`unread`), to be looked up again
        20 hours later, four lookups in all. The only exception is a reading of it that is out of

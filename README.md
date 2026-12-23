@@ -75,7 +75,8 @@ Reset the local database at any time with `npm run db:setup -- --reset`.
 | `npm run db:generate` | Diff `src/db/schema.ts` into a new SQL migration |
 | `npm run db:setup [-- --reset]` | Local database: roles, extensions, migrations (development only) |
 | `npm run db:migrate` | Apply migrations as the schema owner, then give the runtime roles their passwords from their URLs (every deploy) |
-| `npm run build:vercel` | What Vercel runs: `db:migrate`, `check:no-demo`, `build` |
+| `npm run build:vercel` | What Vercel runs: `check:runtime`, `db:migrate`, `check:no-demo`, `build` |
+| `npm run check:runtime` | Fail if a package the server loads with `require()` (jsdom, Readability) would not load on Vercel's runtime |
 | `npm run db:seed` | Demo data (refuses in production) |
 | `npm run admin:create` | Create a user from the command line |
 | `npm run check:no-demo` | Fail if demo data exists (use before production deploys) |
