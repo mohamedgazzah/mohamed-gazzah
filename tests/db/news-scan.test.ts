@@ -18,7 +18,8 @@ import { NOT_STATED } from '../fixtures/news'
 import { completeDraft, team } from './helpers'
 
 /** A pass, without the real gap between GDELT's queries, and without the daily lead limit unless a test sets one (other test files' leads count toward it). */
-const runNewsScan = (opts: ScanOptions = {}) => runScan({ gdelt: { gapMs: 0 }, maxLeadsPerDay: 1000, ...opts })
+// The sort of the inbox (sortInbox) has tests of its own: tests/db/news-sort.test.ts.
+const runNewsScan = (opts: ScanOptions = {}) => runScan({ gdelt: { gapMs: 0 }, maxLeadsPerDay: 1000, sort: false, ...opts })
 
 let run = ''
 let failing = new Set<string>()

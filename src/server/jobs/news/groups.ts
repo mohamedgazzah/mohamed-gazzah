@@ -65,6 +65,19 @@ export function groupKey(leadId: string): string {
 
 const GROUP_KEY = /^LEAD-([0-9A-F]{8})$/
 
+/**
+ * The reading named this open incident (known_incident), and the comparison
+ * names it too: two looks agree, so the article joins it even when the
+ * comparison is unsure, as it is when only a headline could be read. Only an
+ * open incident (a lead), never a record: a lead with several reports is
+ * never published by itself (an editor builds its record from all of them),
+ * so a wrong one is seen before anything is published.
+ */
+export function namedTheSame(a: Pick<StoredAssessment, 'known_incident'>, said: string): boolean {
+  const named = (a.known_incident ?? '').trim().toUpperCase()
+  return !!named && named === said.trim().toUpperCase() && GROUP_KEY.test(named)
+}
+
 /** The lead a group key names, among leads made in the window (null for a record id, or no such lead). */
 export async function leadIdForKey(db: Db, key: string | null | undefined): Promise<string | null> {
   const m = GROUP_KEY.exec((key ?? '').trim().toUpperCase())
@@ -125,10 +138,10 @@ export function rankMembers<T extends Pick<Member, 'id' | 'url' | 'assessment' |
 }
 
 /** Leads made in the window, by the database's clock (a lead's creation time is the database's). */
-const IN_WINDOW = sql`${leads.createdAt} >= now() - make_interval(days => ${GROUP_WINDOW_DAYS})`
+export const IN_WINDOW = sql`${leads.createdAt} >= now() - make_interval(days => ${GROUP_WINDOW_DAYS})`
 
 /** A lead the scan made and no one has triaged: an open group. */
-const OPEN_LEAD = and(eq(leads.status, 'new'), isNull(leads.incidentId), isNull(leads.submissionId), isNull(leads.triagedBy), inArray(leads.source, ['news_monitor', 'org_feed']))
+export const OPEN_LEAD = and(eq(leads.status, 'new'), isNull(leads.incidentId), isNull(leads.submissionId), isNull(leads.triagedBy), inArray(leads.source, ['news_monitor', 'org_feed']))
 
 export function isOpenLead(l: Pick<Lead, 'status' | 'incidentId' | 'submissionId' | 'triagedBy' | 'source'>): boolean {
   return l.status === 'new' && !l.incidentId && !l.submissionId && !l.triagedBy && (l.source === 'news_monitor' || l.source === 'org_feed')
@@ -671,6 +684,8 @@ export async function regroupLeads(o: RegroupOptions): Promise<RegroupResult> {
       const a = p?.assessment
       if (!p || !a) return []
       if (lead.status !== 'new' && (a.state_code || a.roundup === true)) return []
+      // Set aside by the sort of the inbox (./sort.ts), with the whole inbox in view: left closed.
+      if (lead.status !== 'new' && a.sort_check?.set_aside) return []
       if (ms.every((m) => m.assessment!.relevance === 'not_relevant') && lead.status === 'new') return []
       const at = a.group_check?.at ? Date.parse(a.group_check.at) : Number.NaN
       const due = Number.isNaN(at) || at < newestRecord || (!a.state_code && at < newestLead)
@@ -709,7 +724,8 @@ export async function regroupLeads(o: RegroupOptions): Promise<RegroupResult> {
     const m = res.match
     const said = String(m.same_incident_as ?? '').trim().toUpperCase()
     const record = m.confidence !== 'low' ? records.find((r) => r.id === said) : undefined
-    const group = m.confidence !== 'low' && !record ? groups.find((g) => g.key === said) : undefined
+    // An open incident is joined at low confidence too when the lead's own reading named it (namedTheSame).
+    const group = !record && (m.confidence !== 'low' || namedTheSame(a, said)) ? groups.find((g) => g.key === said) : undefined
     const match: StoredMatch = {
       candidates: records.map((r) => r.id),
       groups: groups.map((g) => g.leadId),

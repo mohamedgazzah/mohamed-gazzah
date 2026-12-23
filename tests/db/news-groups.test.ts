@@ -29,7 +29,7 @@ const SCAN = `${run}scan`
 const REGROUP = `${run}regroup`
 const NOW = new Date('2026-12-22T10:10:00Z')
 const runNewsScan = (opts: ScanOptions = {}) =>
-  runScan({ fetchImpl: fakeFetch, client: model(), autopublish: false, gdelt: { gapMs: 0, waits: [0, 0, 0] }, maxLeadsPerDay: 1000, concurrency: 1, now: () => NOW, ...opts })
+  runScan({ fetchImpl: fakeFetch, client: model(), autopublish: false, gdelt: { gapMs: 0, waits: [0, 0, 0] }, maxLeadsPerDay: 1000, concurrency: 1, now: () => NOW, sort: false, ...opts })
 
 const HEADLINES = {
   wisn: `Two men killed in shooting at Islamic Society of Milwaukee ${SCAN}`,
@@ -152,7 +152,8 @@ function model(): ScanClient & { reads: string[]; compares: string[] } {
             compares.push(headline)
             const block = tag ? [...text.matchAll(/<record id="([^"]+)">([\s\S]*?)<\/record>/g)].find((m) => m[2]!.includes(tag) && m[2]!.includes('Islamic Society of Milwaukee')) : undefined
             const answer: SameIncident = block
-              ? { same_incident_as: block[1]!, confidence: 'high', reason: 'The same attack on the Islamic Society of Milwaukee.', supported_sentences: [1], new_information: false }
+              ? // The vigil's headline names no place: the comparison is unsure, as with any headline alone.
+                { same_incident_as: block[1]!, confidence: headline.includes('Vigil') ? 'low' : 'high', reason: 'The same attack on the Islamic Society of Milwaukee.', supported_sentences: [1], new_information: false }
               : { same_incident_as: 'none', confidence: 'low', reason: 'Different incidents.', supported_sentences: [], new_information: false }
             return { stop_reason: 'end_turn', parsed_output: answer, model: 'claude-opus-5-5', usage }
           }
@@ -232,9 +233,9 @@ describe('the reports of one incident', () => {
       expect(c.assessment?.article?.from_page).toBe(false)
       expect(c.note).toBe(`Read from its Google News headline: GDELT has no article with this headline. Another report of the incident of lead ${groupKey(lead)}, listed there.`)
     }
-    // The courier's names no place: it joined through the known incident its reading named.
+    // The courier's names no place: it joined through the known incident its reading named, though the comparison was unsure (item 102).
     const vigil = at(URLS.google('vigil'))
-    expect(vigil.assessment).toMatchObject({ state_code: null, known_incident: groupKey(lead), match: { lead_id: lead, outcome: 'grouped' } })
+    expect(vigil.assessment).toMatchObject({ state_code: null, known_incident: groupKey(lead), match: { lead_id: lead, outcome: 'grouped', confidence: 'low' } })
     expect(vigil.assessment?.known).toContain(groupKey(lead))
 
     // The inbox lists the lead once, with its four reports.

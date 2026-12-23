@@ -126,7 +126,7 @@ function model(): ScanClient & { calls: number } {
 let statementReading: NewsAssessment
 
 const scan = (over: Parameters<typeof runNewsScan>[0] = {}) =>
-  runNewsScan({ fetchImpl: fakeFetch, client: model(), autopublish: true, maxAutoPublishPerDay: 1000, maxLeadsPerDay: 1000, concurrency: 1, gdelt: { gapMs: 0 }, ...over })
+  runNewsScan({ fetchImpl: fakeFetch, client: model(), autopublish: true, maxAutoPublishPerDay: 1000, maxLeadsPerDay: 1000, concurrency: 1, gdelt: { gapMs: 0 }, sort: false, ...over })
 
 const town = () => `Covertown ${randomUUID().slice(0, 6)}`
 
