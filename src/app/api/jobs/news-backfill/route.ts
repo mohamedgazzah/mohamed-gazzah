@@ -14,7 +14,9 @@ export const maxDuration = 300
  * where the last stopped, and once done a call only reports it. `?days=N` sets
  * how far back a new run reaches (at most 90, the default); `?restart=1` sets
  * the last run aside and starts a new one. Answers 409 while another chunk is
- * running, 503 without a model, and 502 if the model could not be used.
+ * running, 503 without a model, and 502 if the model could not be used (not
+ * when the day's limit on model spending stopped it: 200, and the run goes on
+ * the next day).
  */
 export async function GET(request: Request) {
   if (!authorizedJob(request)) return new Response('Unauthorized', { status: 401 })

@@ -108,6 +108,7 @@ How to judge:
 - confidence is high when the article clearly settles relevance, medium when it mostly does, low when it is unclear (for example, a headline with no detail). An article you judge not_relevant is closed without an editor reading it, whatever the confidence, so use not_relevant only when the article does not report a qualifying incident or development; when it may but leaves that unclear, judge it new_incident or case_update with low confidence, and editors will read it. A high-confidence new incident may be published before an editor reads it, so rate high only when the article's own text, not just its headline, settles every criterion.
 - outside_us is true only when the article says the incident took place outside the United States and its territories; leave it false for a US incident whose state the article does not name.
 - roundup is true for a newsletter, digest, weekly recap or list of headlines covering several separate stories. The incidents it lists are read from their own articles.
+- complete is true only when the text between the article tags is the whole article for this headline. It is false when it is only the headline, a teaser or summary, a page cut short by a paywall or a sign-in, a page listing other stories, a video's caption, or a different article. Nothing is decided from an article that is not complete unless you are sure from what it does state: it is looked up again until its whole text is found.
 - Fill in every other field the article states: the end date of an incident over several days, the county, the attributes of the person targeted, deaths and injuries as numbers, property damage, who did it and how many, the agencies investigating or prosecuting, what authorities say about a bias motive (official_finding), every dated legal step (legal_steps), and up to three statements from officials, the accused or their lawyers, or community members and organizations, each quote 25 words at most. Use null, "", an empty list, "unknown" or "no_statement" for what it does not state.
 - charged_names lists only people the article says were charged or convicted, as written. Never put anyone else there: not victims, witnesses, suspects who have not been charged, or officials.
 - Before the article, the message lists every incident already known: the records on the site, and the incidents in the editors' inbox that other articles have reported (their ids start with LEAD-). Each news report of an incident belongs to that one incident, so known_incident is the id of the one the article reports, exactly as listed: the same event, or anything that followed from it (an arrest, a charge, a trial, a vigil, a funeral, an honor for the victims or for those who protected others, a statement or reaction about it, a rally or protest because of it), even when the article does not name the place or the date. When it could be either of two listed incidents and the article does not say which, give the one it most likely reports. It is "" only when the article reports an incident none of them is, or no specific incident. An article that reports a listed incident is new_incident (or case_update, for a legal step in it), not not_relevant for lack of detail. Still extract only what the article itself states: never fill in a field, or the public text, from the list.
@@ -144,6 +145,8 @@ export type ArticleInput = {
   known?: readonly KnownIncidentLine[]
   /** The incidents this pass found since (new leads), listed after it. */
   knownSince?: readonly KnownIncidentLine[]
+  /** Why the text is not the whole article, when the page's check found it was not (./readable.ts). */
+  partial?: string | null
 }
 
 /** A known incident on one line: its id, title, place, date, status, a sentence, and other headlines of its reports. */
@@ -181,6 +184,7 @@ export function articleMessage(a: ArticleInput): string {
     `Published: ${a.publishedAt ?? 'unknown'}`,
     `Address: ${a.url}`,
     `Headline: ${a.headline}`,
+    ...(a.text && a.partial ? [`Read: only part of the article (${a.partial})`] : []),
     '',
     '<article>',
     a.text || '(Only the headline is available.)',
@@ -195,6 +199,8 @@ type Failure = {
   usage?: NewsUsage
   /** The API refused the key (401), its permissions (403), the model (404) or the request's format (a 400 about the schema): every article would fail alike, so the scan stops. */
   setup?: true
+  /** The day's model calls reached the daily limit on model spending (./spend.ts): nothing more is read today, and what waits is read tomorrow. */
+  limit?: true
 }
 
 export type AssessResult = { ok: true; assessment: NewsAssessment; model: string; usage: NewsUsage } | Failure
@@ -293,6 +299,8 @@ export function callParams(model: string, maxTokens: number) {
 
 /** A failed call as the scan treats it: the setup (every article would fail alike) or this article, and whether to try again. */
 export function callFailure(err: unknown): Failure {
+  // The daily limit on model spending (DailyLimitReached, ./spend.ts): no call is made until tomorrow, so the job stops as it would for a refused key.
+  if ((err as { dailyLimit?: unknown } | null)?.dailyLimit === true) return { ok: false, error: (err as Error).message, retry: true, setup: true, limit: true }
   const status = (err as { status?: number }).status
   // A refused key, missing permission or unknown model is the setup, not the article: no article can be read until it is fixed.
   if (status === 401 || status === 403 || status === 404) return { ok: false, error: apiErrorText(err), retry: false, setup: true }

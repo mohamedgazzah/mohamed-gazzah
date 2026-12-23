@@ -21,7 +21,6 @@ import { SITE } from '@/lib/site'
 import { blueskyAccounts, fetchBlueskyPosts, handleDomain, postToItem } from './bluesky'
 import {
   articleMeta,
-  articleText,
   headlineKey,
   isBingLink,
   isBlueskyPostUrl,
@@ -34,6 +33,7 @@ import {
   type ArticleMeta,
   type RawItem,
 } from './parse'
+import { pageText } from './readable'
 
 export type FeedItem = RawItem & { feed: string; leadSource: LeadSource; matchedTerms: string[] }
 
@@ -409,34 +409,44 @@ export async function getArticle(fetchImpl: typeof fetch, url: string, until = N
 
 export type ArticleRead = {
   text: string
-  /** The page itself was read, not only the feed's snippet: a record is never published from a snippet. */
+  /**
+   * The page was read and nothing says its text is not the whole article
+   * (./readable.ts): a record is never published, nor a lead made, from less.
+   * The careful model's own judgment of it is kept apart (`complete`, ./assess.ts).
+   */
   fromPage: boolean
   /** The page's own details (outlet, headline, date, byline), when it was read. */
   meta?: ArticleMeta
   /** The news agency whose story the page carries, when another outlet publishes it. */
   wire?: WireService | null
+  /** Why it was not read in full, in a few words for the scan log: the page could not be read, or gave only part of the article. */
+  why?: string
 }
 
 /**
- * The article's text for the model, or the feed's snippet when the page cannot
- * be read. `fromPage` says which: a record is never published from a snippet.
- * A Bluesky post is read from its own text, which the feed gave in full.
+ * The article's text for the model, and whether it is the whole article: its
+ * page read with Mozilla Readability (./readable.ts), or the feed's snippet
+ * when the page cannot be read. Text from a page that gives only part of the
+ * article (a paywall, a video's page, too short) is given too, with
+ * `fromPage` false and why. A Bluesky post is read from its own text, which
+ * the feed gave in full.
  */
 export async function readArticleText(fetchImpl: typeof fetch, item: { url: string; snippet: string | null }, opts: { timeoutMs?: number } = {}): Promise<ArticleRead> {
+  // A Bluesky post is the feed's own text, whole: its page is not asked for.
+  if (isBlueskyPostUrl(item.url)) return { text: item.snippet ?? '', fromPage: false }
   // Google News links are redirects the scan cannot follow. Bing's are decoded when collected (parseBing), and Bing is never asked for a page.
-  if (!isGoogleNewsLink(item.url) && !isBingLink(item.url) && !isBlueskyPostUrl(item.url)) {
-    try {
-      const html = await getArticle(fetchImpl, item.url, opts.timeoutMs === undefined ? undefined : Date.now() + opts.timeoutMs)
-      const text = articleText(html)
-      if (text.length > 200) {
-        const meta = articleMeta(html)
-        return { text, fromPage: true, meta, wire: wireServiceOf({ url: item.url, text, author: meta.author }) }
-      }
-    } catch {
-      // Fall through to the snippet: paywalls and blocks are common.
-    }
+  if (isGoogleNewsLink(item.url) || isBingLink(item.url)) return { text: item.snippet ?? '', fromPage: false, why: 'only its headline: its own page is not known' }
+  let html: string
+  try {
+    html = await getArticle(fetchImpl, item.url, opts.timeoutMs === undefined ? undefined : Date.now() + opts.timeoutMs)
+  } catch (err) {
+    // Paywalls and blocks are common: the snippet, if any.
+    return { text: item.snippet ?? '', fromPage: false, why: `its page could not be read (${(err as Error).message.slice(0, 80)})` }
   }
-  return { text: item.snippet ?? '', fromPage: false }
+  const page = pageText(html, item.url)
+  if (page.text.length <= 200) return { text: item.snippet ?? page.text, fromPage: false, why: page.partial ?? 'its page has no article text' }
+  const meta = articleMeta(html)
+  return { text: page.text, fromPage: !page.partial, meta, wire: wireServiceOf({ url: item.url, text: page.text, author: meta.author }), ...(page.partial ? { why: page.partial } : {}) }
 }
 
 export async function readArticle(fetchImpl: typeof fetch, item: { url: string; snippet: string | null }): Promise<string> {

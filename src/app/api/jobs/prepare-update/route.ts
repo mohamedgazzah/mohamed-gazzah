@@ -32,7 +32,7 @@ export async function GET(request: Request) {
   if (!/^(US|DEMO)-\d{4}-\d{4,}$/.test(id)) return Response.json({ ok: false, error: 'Give the record’s id, as in ?id=US-2026-0012.' }, { status: 400 })
   const given = parseGivenUrls(params.get('urls'))
   if (given.problems.length) return Response.json({ ok: false, error: given.problems.join(' ') }, { status: 400 })
-  const client = scanClientFromEnv()
+  const client = scanClientFromEnv(process.env, 'prepare-update')
   try {
     const p = await startPreparation(NEWS_SCAN_ACTOR_ID, id, { urls: given.urls, restart: params.get('restart') === '1', client })
     const out = await advancePreparation(p.id, { client, deadline: started + PREPARE_CHUNK_MS, background: (task) => after(task) })

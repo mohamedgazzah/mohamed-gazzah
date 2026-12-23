@@ -9,11 +9,12 @@ import { eq, inArray, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { adminDb } from '@/db/admin'
 import { NEWS_SCAN_ACTOR_ID, auditLog, incidents, leads, newsCandidates, publishedIncidents } from '@/db/schema'
-import type { NewsAssessment } from '@/lib/news-assessment'
+import { AUTO_CLOSED_REASON_PREFIX, type NewsAssessment } from '@/lib/news-assessment'
 import * as wf from '@/server/admin/incidents'
 import { MATCH_PROMPT, type SameIncident, type ScanClient } from '@/server/jobs/news/assess'
 import { SEARCHES } from '@/server/jobs/news/feeds'
-import { BUDGETED_ARTICLE_MS, runNewsScan as runScan, type ScanOptions } from '@/server/jobs/news/scan'
+import { BUDGETED_ARTICLE_MS, NOT_READ_REASON, runNewsScan as runScan, type ScanOptions } from '@/server/jobs/news/scan'
+import { meteredClient, type ModelClient, type SpendRow } from '@/server/jobs/news/spend'
 import { NOT_STATED, messageText, type MessageContent } from '../fixtures/news'
 import { completeDraft, team } from './helpers'
 
@@ -31,7 +32,7 @@ let asked: string[] = []
 
 const rss = (items: { title: string; link: string; source?: string }[]) =>
   `<rss version="2.0"><channel>${items
-    .map((i) => `<item><title>${i.title}</title><link>${i.link}</link><pubDate>Mon, 26 Oct 2026 14:00:00 GMT</pubDate>${i.source ? `<source url="https://x.example">${i.source}</source>` : ''}</item>`)
+    .map((i) => `<item><title>${i.title}</title><link>${i.link}</link><pubDate>Mon, 26 Oct 2026 14:00:00 GMT</pubDate>${i.source ? `<source url="https://testvilledaily.example">${i.source}</source>` : ''}</item>`)
     .join('')}</channel></rss>`
 
 /** Bing News RSS: each link is Bing's click-through page, with the article's address in its `url` parameter. */
@@ -43,6 +44,9 @@ const bingRss = (items: { title: string; target: string; source: string }[]) =>
         `<description>${i.title}.</description><pubDate>Mon, 26 Oct 2026 14:00:00 GMT</pubDate><News:Source>${i.source}</News:Source></item>`,
     )
     .join('')}</channel></rss>`
+
+/** An article's page, read in full. */
+const ARTICLE_PAGE = `<html><body><article><p>Police in Testville said the building was spray-painted overnight with an anti-Muslim slur.</p><p>Members of the congregation found the graffiti before morning prayers and called the police, who said they are reviewing footage from cameras nearby and treating it as a possible hate crime.</p></article></body></html>`
 
 /** Stand-ins for Google News, Bing News, GDELT, CAIR and article pages. */
 const fakeFetch = (async (input: string | URL | Request) => {
@@ -79,8 +83,13 @@ const fakeFetch = (async (input: string | URL | Request) => {
       ]),
     )
   if (host === 'www.cair.com') return new Response(rss([{ title: `CAIR condemns threats to Islamic center ${run}`, link: `https://www.cair.com/press/${run}-threats/` }]))
-  if (url.includes(run))
-    return new Response(`<html><body><article><p>Police in Testville said the building was spray-painted overnight with an anti-Muslim slur.</p></article></body></html>`)
+  // The outlet Google News names: its news sitemap lists its own address for the vandalism story (and not the dinner).
+  if (url === 'https://testvilledaily.example/robots.txt') return new Response('User-agent: *\nSitemap: https://testvilledaily.example/news-sitemap.xml\n')
+  if (url === 'https://testvilledaily.example/news-sitemap.xml')
+    return new Response(
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"><url><loc>https://www.testvilledaily.example/${run}/vandal/</loc><news:news><news:title>Mosque in Testville vandalized ${run}</news:title></news:news></url></urlset>`,
+    )
+  if (url.includes(run)) return new Response(ARTICLE_PAGE)
   return new Response('not found', { status: 404 })
 }) as typeof fetch
 
@@ -270,13 +279,130 @@ describe('morning news scan', () => {
     // The articles with their own address went first, oldest first, though the Google News ones were found before GDELT's.
     expect(client.calls.slice(0, 2).map((h) => h.replace(` ${run}`, ''))).toEqual(['CAIR condemns threats to Islamic center', 'Unclear report near a mosque'])
     const found = await rows()
-    // The Google News headline was looked up in GDELT, which has the publisher's own address: read there (its page is too short to count as read in full), and the lead links to it.
+    // The Google News headline was looked up in its outlet's news sitemap, which has the publisher's own address: read there in full, and the lead links to it.
     const vandal = found.find((r) => r.url === `https://testvilledaily.example/${run}/vandal`)!
     expect(vandal.status).toBe('lead')
-    expect(vandal.assessment?.article).toMatchObject({ from_page: false, found_via: `https://news.google.com/rss/articles/${run}-vandal` })
+    expect(vandal.assessment?.article).toMatchObject({ from_page: true, found_via: `https://news.google.com/rss/articles/${run}-vandal` })
+    expect(vandal.lookup).toMatchObject({ tries: 1, how: 'sitemap', via: `https://news.google.com/rss/articles/${run}-vandal`, searches: 0 })
+    expect(vandal.outletSite).toBe('testvilledaily.example')
     // The dinner, found with the vandalism story at the same moment, was read before it (skipped) or waits, unread.
     const dinner = found.find((r) => r.url.endsWith('-dinner'))!
     expect(dinner.status === 'skipped' || (dinner.status === 'pending' && dinner.attempts === 0)).toBe(true)
+  })
+
+  it('reads the page a later lookup finds for a Google News headline: the model reads it, and it is a lead once whole', async () => {
+    // Its outlet's news sitemap lists the story only from the second lookup on.
+    let listed = false
+    const story = `https://latetown.example/${run}/late/`
+    const lateFetch = (async (input: string | URL | Request) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (url === 'https://latetown.example/robots.txt') return new Response('User-agent: *\nSitemap: https://latetown.example/news-sitemap.xml\n')
+      if (url === 'https://latetown.example/news-sitemap.xml')
+        return new Response(
+          `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">` +
+            (listed ? `<url><loc>${story}</loc><news:news><news:title>Mosque in Latetown vandalized ${run}</news:title></news:news></url>` : '') +
+            `</urlset>`,
+        )
+      if (url.startsWith(`https://latetown.example/${run}/late`)) return new Response(ARTICLE_PAGE)
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+    // The model finds its headline alone not the whole article, and its page whole.
+    const texts: string[] = []
+    const usage = { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+    const client = {
+      beta: {
+        messages: {
+          parse: (async (params: { system: { text: string }[]; messages: { content: MessageContent }[] }) => {
+            if (params.system[0]!.text === MATCH_PROMPT) return { stop_reason: 'end_turn', parsed_output: sameIncident, model: 'claude-opus-5-5', usage }
+            const text = messageText(params.messages[0]!.content)
+            texts.push(text)
+            return { stop_reason: 'end_turn', parsed_output: reading({ complete: text.includes('spray-painted overnight') }), model: 'claude-opus-5-5', usage }
+          }) as unknown as ScanClient['beta']['messages']['parse'],
+        },
+      },
+    } as ScanClient
+    const [c] = await adminDb()
+      .insert(newsCandidates)
+      .values({
+        url: `https://news.google.com/rss/articles/${run}-late`,
+        headline: `Mosque in Latetown vandalized ${run} - Latetown Daily`,
+        outlet: 'Latetown Daily',
+        outletSite: 'latetown.example',
+        feed: 'google-1',
+        leadSource: 'news_monitor',
+        status: 'pending',
+        publishedAt: new Date(Date.now() - 3_600_000),
+      })
+      .returning()
+    const row = async () => (await adminDb().select().from(newsCandidates).where(eq(newsCandidates.id, c!.id)))[0]!
+    const pass = () => runNewsScan({ fetchImpl: lateFetch, client, collect: false, concurrency: 1, regroup: false, search: null })
+    // The first lookup finds nothing: read from its headline, and held.
+    await pass()
+    const first = await row()
+    expect(first).toMatchObject({ status: 'unread', leadId: null, lookup: expect.objectContaining({ tries: 1, how: null }) })
+    expect(texts).toHaveLength(1)
+    // The second, once due, finds its page: the model reads it (it is not the page found partial before), whole.
+    listed = true
+    await adminDb().update(newsCandidates).set({ lookup: { ...first.lookup!, next: new Date(Date.now() - 60_000).toISOString() } }).where(eq(newsCandidates.id, c!.id))
+    await pass()
+    expect(texts).toHaveLength(2)
+    expect(texts[1]).toContain('spray-painted overnight')
+    const second = await row()
+    expect(second).toMatchObject({ status: 'lead', lookup: expect.objectContaining({ tries: 2, how: 'sitemap' }) })
+    expect(second.url.startsWith(`https://latetown.example/${run}/late`)).toBe(true)
+    expect(second.assessment).toMatchObject({ complete: true, article: expect.objectContaining({ from_page: true }) })
+  })
+
+  it('stops at the day’s limit on model spending: nothing is closed or sent on for it, and the articles wait for tomorrow', async () => {
+    const inner = model()
+    const kept: SpendRow[] = []
+    // $3.15 already spent today: a reading (estimated at 6 cents) would pass $3.20.
+    const client = meteredClient(inner as unknown as ModelClient, { job: 'news-scan', limit: 3.2, store: { spentSince: async () => 3.15, record: async (r) => void kept.push(r) } }) as unknown as ScanClient
+    const res = await runNewsScan({ fetchImpl: fakeFetch, client, concurrency: 1, now: () => new Date('2026-10-27T10:10:00Z') })
+    // Not a failure: the scheduled job stops, and nothing is wrong with the key.
+    expect(res).toMatchObject({ ok: true, stoppedAt: 'spend_limit', read: 0, leads: 0, closed: 0, held: 0, aiError: expect.stringMatching(/^daily_limit: /) })
+    expect(inner.calls).toEqual([])
+    expect(kept).toEqual([])
+    const left = await rows()
+    expect(left.length).toBeGreaterThan(0)
+    for (const r of left) expect(r, r.headline).toMatchObject({ status: 'pending', attempts: 0, leadId: null })
+    // Untouched, or (when the limit is reached at the first reading, not at the regrouping before it) put back with why.
+    for (const r of left) expect([null, 'Waiting: today’s model spending reached the daily limit ($3.20); read tomorrow.']).toContain(r.note)
+    // With room again, they are read.
+    const next = await runNewsScan({ fetchImpl: fakeFetch, client: model(), collect: false, now: () => new Date('2026-10-28T10:10:00Z') })
+    expect(next).toMatchObject({ ok: true, aiError: null })
+    expect(next.read).toBeGreaterThanOrEqual(3)
+  })
+
+  it('opens again a lead it had closed by itself once the article, read in full, is relevant; one read again as not relevant stays closed', async () => {
+    const closedLead = async (key: string, headline: string) => {
+      const url = `https://testvilledaily.example/${run}/${key}`
+      const [lead] = await adminDb()
+        .insert(leads)
+        .values({ source: 'news_monitor', headline, url, status: 'out_of_scope', triagedBy: NEWS_SCAN_ACTOR_ID, triagedAt: new Date(), triageReason: `${AUTO_CLOSED_REASON_PREFIX}Too little detail to tell.` })
+        .returning()
+      const [c] = await adminDb().insert(newsCandidates).values({ url, headline, feed: 'google-1', leadSource: 'news_monitor', status: 'pending', leadId: lead!.id }).returning()
+      return { lead: lead!, c: c! }
+    }
+    // Closed once from its headline; its page, read in full now, reports an incident.
+    const relevant = await closedLead('reopen', `Mosque in Testville vandalized ${run}`)
+    // Closed once, and read again as too unclear: it stays closed.
+    const unclear = await closedLead('stays', `Unclear report near a mosque ${run}`)
+    const res = await runNewsScan({ fetchImpl: fakeFetch, client: model(), collect: false, concurrency: 1, now: () => new Date('2026-10-27T10:10:00Z') })
+    // Both had a lead already: read again, not new leads.
+    expect(res).toMatchObject({ read: 2, reread: 2, leads: 0, closed: 1 })
+
+    const leadNow = async (id: string) => (await adminDb().select().from(leads).where(eq(leads.id, id)))[0]!
+    const candidateNow = async (id: string) => (await adminDb().select().from(newsCandidates).where(eq(newsCandidates.id, id)))[0]!
+    expect(await leadNow(relevant.lead.id)).toMatchObject({ status: 'new', triagedBy: null, triagedAt: null, triageReason: null })
+    expect(await candidateNow(relevant.c.id)).toMatchObject({ status: 'lead', leadId: relevant.lead.id })
+    const reopened = await adminDb().select().from(auditLog).where(eq(auditLog.entityId, relevant.lead.id))
+    expect(reopened.map((a) => [a.action, a.actorId, (a.details as { reread?: boolean }).reread ?? null])).toEqual([['lead.reopened', NEWS_SCAN_ACTOR_ID, true]])
+
+    expect(await leadNow(unclear.lead.id)).toMatchObject({ status: 'out_of_scope', triagedBy: NEWS_SCAN_ACTOR_ID })
+    expect(await candidateNow(unclear.c.id)).toMatchObject({ status: 'closed', leadId: unclear.lead.id })
+    const kept = await adminDb().select().from(auditLog).where(eq(auditLog.entityId, unclear.lead.id))
+    expect(kept.map((a) => a.action)).toEqual(['lead.reading'])
   })
 
   it('never creates or publishes a record', async () => {
@@ -379,7 +505,7 @@ describe('morning news scan', () => {
     expect((await rows()).every((r) => r.attempts === 1 && r.status !== 'pending')).toBe(true)
   })
 
-  it('reads again the articles sent to the inbox unread by a refused key, and gives the leads they have the reading', async () => {
+  it('reads again the articles sent to the inbox unread by a refused key: a lead keeps none it could read only from its headline', async () => {
     // A clock a year ahead, so leads made by the other tests are outside its 24 hours.
     const later = () => new Date(Date.now() + 365 * 86_400_000)
     const relevant = await sentUnread('a', `Mosque in Testville vandalized ${run}`)
@@ -400,31 +526,39 @@ describe('morning news scan', () => {
     })
     expect(await runNewsScan({ fetchImpl: fakeFetch, client: refusingModel(), collect: false, concurrency: 1, now: later })).toMatchObject({ requeued: 0, read: 0 })
 
-    // With a working key and room for one new lead, all four are read: only the one without a lead counts against the limit.
+    // With a working key, all four are read, each from its Google News headline only (its outlet named no website to look it up in).
+    // Nothing is decided from a headline (DECISIONS.md, item 106): the one judged not relevant with confidence is closed with its lead;
+    // the others wait, not read in full, and the leads that had them, left with no report read in full, are closed until one is.
     const client = model()
     const res = await runNewsScan({ fetchImpl: fakeFetch, client, collect: false, maxLeadsPerDay: 1, concurrency: 1, now: later })
-    expect(res).toMatchObject({ ok: true, requeued: 0, read: 4, reread: 3, leads: 1, remaining: 0 })
+    expect(res).toMatchObject({ ok: true, requeued: 0, read: 4, reread: 1, leads: 0, held: 3, remaining: 0 })
     expect(client.calls.map((h) => h.replace(` ${run}`, '')).sort()).toEqual(['Hijab pulled from a student', 'Islamic center threatened', 'Mosque hosts interfaith dinner', 'Mosque in Testville vandalized'])
 
     const now = async (c: { id: string }) => (await adminDb().select().from(newsCandidates).where(eq(newsCandidates.id, c.id)))[0]!
-    // Each lead kept, with the reading whatever it says, and no second lead.
-    for (const c of [relevant, permission]) expect(await now(c), c.headline).toMatchObject({ status: 'lead', leadId: c.leadId, note: null, model: 'claude-opus-5-5', attempts: 1 })
+    // Each waits, its reading kept, to be looked up again; its place in a lead was decided from its headline, so it has none now.
+    for (const c of [relevant, permission]) {
+      expect(await now(c), c.headline).toMatchObject({ status: 'unread', leadId: null, model: 'claude-opus-5-5', attempts: 0, note: expect.stringMatching(/^Not read in full \(.*no longer one of LEAD-[0-9A-F]{8}’s reports\.$/) })
+      expect((await now(c)).lookup).toMatchObject({ tries: 1, next: expect.any(String) })
+    }
     expect((await now(relevant)).assessment).toMatchObject({ relevance: 'new_incident', state_code: 'MI', city: 'Testville' })
     // The one judged not relevant: its lead closed by the scan.
     expect(await now(irrelevant)).toMatchObject({ status: 'closed', leadId: irrelevant.leadId, model: 'claude-opus-5-5', attempts: 1 })
     expect((await now(irrelevant)).assessment).toMatchObject({ relevance: 'not_relevant', reason: 'A community event, not an incident.' })
     const all = [relevant, irrelevant, permission, gaveUp, triaged, declined]
     const leadRows = await adminDb().select().from(leads).where(inArray(leads.url, all.map((c) => c.url)))
-    for (const c of all) expect(leadRows.filter((l) => l.url === c.url), c.headline).toHaveLength(1)
-    expect(leadRows.filter((l) => [relevant, permission].some((c) => c.leadId === l.id)).every((l) => l.status === 'new')).toBe(true)
+    for (const c of all) expect(leadRows.filter((l) => l.url === c.url), c.headline).toHaveLength(c === gaveUp ? 0 : 1)
+    // Their leads: closed by the scan until an article is read in full (the scan opens them again then).
+    for (const l of leadRows.filter((r) => [relevant, permission].some((c) => c.leadId === r.id)))
+      expect(l).toMatchObject({ status: 'out_of_scope', triagedBy: NEWS_SCAN_ACTOR_ID, triageReason: NOT_READ_REASON })
     expect(leadRows.find((l) => l.id === irrelevant.leadId)).toMatchObject({ status: 'out_of_scope', triagedBy: NEWS_SCAN_ACTOR_ID, triageReason: 'Closed automatically by the news scan: A community event, not an incident.' })
-    // The article given up on had no lead: it has one now.
-    expect(await now(gaveUp)).toMatchObject({ status: 'lead', note: null })
-    expect((await now(gaveUp)).leadId).toEqual(leadRows.find((l) => l.url === gaveUp.url)!.id)
+    // The article given up on had no lead, and has none now: it waits, its reading kept, to be looked up again.
+    expect(await now(gaveUp)).toMatchObject({ status: 'unread', leadId: null, attempts: 0, model: 'claude-opus-5-5', note: expect.stringMatching(/^Not read in full \(/) })
+    expect((await now(gaveUp)).lookup).toMatchObject({ tries: 1, how: null })
     expect(await now(triaged)).toMatchObject({ status: 'lead', assessment: null, note: REFUSED })
     expect(await now(declined)).toMatchObject({ status: 'lead', assessment: null, note: 'The model declined to assess it (general_harms).' })
     const logged = await adminDb().select().from(auditLog).where(inArray(auditLog.entityId, [relevant, irrelevant, permission].map((c) => c.leadId!)))
-    expect(logged.map((a) => a.action).sort()).toEqual(['lead.out_of_scope', 'lead.reading', 'lead.reading', 'lead.reading'])
+    expect(logged.map((a) => a.action).sort()).toEqual(['lead.out_of_scope', 'lead.out_of_scope', 'lead.out_of_scope', 'lead.reading'])
+    expect(logged.filter((a) => (a.details as { reason?: string }).reason === 'not_read_in_full').map((a) => a.entityId).sort()).toEqual([relevant.leadId, permission.leadId].sort())
 
     // Done once: another pass reads none of them again.
     expect(await runNewsScan({ fetchImpl: fakeFetch, client, collect: false, now: later })).toMatchObject({ requeued: 0, read: 0 })

@@ -1,11 +1,15 @@
 /**
  * What the news scan's model calls cost, at list prices, for the pages that
- * show it (the morning scan's log, a prepared update) and for the web search
- * trial (./search-trial.ts). Only the models below have their prices here;
- * for another, no cost is given.
+ * show it (the morning scan's log, a prepared update), for the web search
+ * trial (./search-trial.ts) and for the daily limit on model spending
+ * (./spend.ts). Only the models below have their prices here; for another,
+ * no cost is given (the limit prices it as the scan's own model).
  */
 import 'server-only'
 import { DEFAULT_SCAN_MODEL } from './assess'
+
+/** Dollars one web search costs (Claude's web search, $10 per 1,000 searches), besides the tokens of its results. */
+export const SEARCH_PRICE = 0.01
 
 /** Dollars per million tokens: input, output, cache read, cache write (5 minutes). */
 type Prices = { input: number; output: number; cacheRead: number; cacheWrite: number }

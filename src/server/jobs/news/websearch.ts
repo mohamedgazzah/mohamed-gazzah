@@ -1,33 +1,43 @@
 /**
  * A Google News item's own article, looked up with Claude's web search
- * (DECISIONS.md, item 105). Google News names an item's headline and outlet
- * but links it through Google, which the scan does not follow; GDELT, asked
- * instead (./resolve.ts), drops most requests from cloud servers and has
- * found few of the inbox's articles. Here the model searches the web for the
- * exact headline with the outlet's name, twice at most. The articles found
- * are taken from the search results themselves, not from the model's answer,
- * and each is checked as GDELT's are (publisherFromSearch): by its title and
- * its outlet.
+ * (DECISIONS.md, items 105 and 106), when its outlet's sitemaps do not list
+ * it (./sitemap.ts). Google News names an item's headline and outlet but
+ * links it through Google, which the scan does not follow. Here Claude Haiku
+ * 5.5 searches the web for the exact headline with the outlet's name, twice
+ * at most (about 1.5 cents a lookup). The articles found are taken from the
+ * search results themselves, not from the model's answer, and each is
+ * checked by its title and its outlet (publisherFromSearch, ./resolve.ts).
+ * The search is of the whole web: one limited to the outlet's site
+ * (`restrict`) found nothing more in a trial, and a site that blocks the
+ * search's crawler makes it fail.
  */
 import 'server-only'
 import Anthropic from '@anthropic-ai/sdk'
 import type { NewsUsage } from '@/lib/news-assessment'
 import { callFailure, callParams, callTimeout, type CallLimits } from './assess'
+import { meteredClient } from './spend'
 
 /** Searches one lookup may run: the exact headline, then its most distinctive words. */
 export const MAX_SEARCHES = 2
 /** Dollars one search costs (Claude's web search, $10 per 1,000 searches), besides the tokens of its results. */
-export const SEARCH_PRICE = 0.01
+export { SEARCH_PRICE } from './cost'
+/** The model that searches, unless NEWS_SEARCH_MODEL names another: finding an address needs no careful reading. */
+export const DEFAULT_SEARCH_MODEL = 'claude-haiku-5-5'
 /** Tokens the model may write in a lookup, its thinking included: a page's address, or NONE. */
 const MAX_TOKENS = 4_096
 
 export type SearchClient = { beta: { messages: { create: Anthropic['beta']['messages']['create'] } } }
 
-/** The client for web searches, configured as the scan's is (scanClientFromEnv). */
-export function searchClientFromEnv(env: NodeJS.ProcessEnv = process.env): SearchClient | null {
+/** The client for web searches, configured as the scan's is (scanClientFromEnv), metered against the daily limit on model spending (./spend.ts). */
+export function searchClientFromEnv(env: NodeJS.ProcessEnv = process.env, job = 'news-lookup'): SearchClient | null {
   if (env.NEWS_SCAN_AI === 'off') return null
   if (!env.ANTHROPIC_API_KEY && !env.ANTHROPIC_AUTH_TOKEN) return null
-  return new Anthropic()
+  return meteredClient(new Anthropic(), { job })
+}
+
+/** The model that searches: NEWS_SEARCH_MODEL, or DEFAULT_SEARCH_MODEL. */
+export function searchModelFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+  return env.NEWS_SEARCH_MODEL?.trim() || DEFAULT_SEARCH_MODEL
 }
 
 /** Fixed, the same for every lookup. */
@@ -52,14 +62,17 @@ export type SearchAnswer =
       usage: NewsUsage
       model: string
     }
-  | { ok: false; error: string; retry: boolean; setup?: true }
+  /** `setup`: the search could not be used at all (a refused key, or the daily limit: `limit`). */
+  | { ok: false; error: string; retry: boolean; setup?: true; limit?: true }
 
 export type ArticleToFind = {
   /** The publisher's headline, without the outlet Google News adds to it (publisherHeadline). */
   headline: string
   outlet: string
-  /** The outlet's own domain, when Google News gave it: the search is then of that site only. */
+  /** The outlet's own domain, when Google News gave it. */
   domain?: string | null
+  /** Search that site only (a trial's choice: ./search-trial.ts). */
+  restrict?: boolean
   /** The day it was published, YYYY-MM-DD. */
   publishedDate?: string | null
 }
@@ -69,7 +82,7 @@ export function searchMessage(item: ArticleToFind): string {
   return [
     `Headline: ${item.headline}`,
     `Outlet: ${item.outlet}`,
-    ...(item.domain ? [`Its website: ${item.domain}`] : []),
+    ...(item.domain && item.restrict ? [`Its website: ${item.domain}`] : []),
     ...(item.publishedDate ? [`Published: ${item.publishedDate}`] : []),
   ].join('\n')
 }
@@ -92,7 +105,7 @@ export async function searchForArticle(client: SearchClient, model: string, item
             // Plain searches: the model does not run code over the results.
             allowed_callers: ['direct'],
             user_location: { type: 'approximate', country: 'US' },
-            ...(item.domain ? { allowed_domains: [item.domain] } : {}),
+            ...(item.domain && item.restrict ? { allowed_domains: [item.domain] } : {}),
           },
         ],
         messages: [{ role: 'user', content: searchMessage(item) }],
@@ -101,7 +114,7 @@ export async function searchForArticle(client: SearchClient, model: string, item
     )
   } catch (err) {
     const f = callFailure(err)
-    return { ok: false, error: f.error, retry: f.retry, ...(f.setup ? { setup: true as const } : {}) }
+    return { ok: false, error: f.error, retry: f.retry, ...(f.setup ? { setup: true as const } : {}), ...(f.limit ? { limit: true as const } : {}) }
   }
   if (message.stop_reason === 'refusal') return { ok: false, error: 'The model declined to search for it.', retry: false }
   const results: SearchResult[] = []

@@ -276,29 +276,24 @@ describe('adding further reports to a record the scan published', () => {
     expect((await getIncident(id))?.sourceCount).toBe(1)
   })
 
-  it('closes a report it could not read in full as a duplicate of the record, which it names', async () => {
+  it('decides nothing from a report it could not read in full, of a record or not: it waits, to be looked up again', async () => {
     const place = town()
     const id = await publishOne(place)
     world = [{ key: 'paywall', title: `Mosque defaced overnight ${run}`, host: 'paywalled.example', reading: publishable(place, '2026-09-10'), unreadable: true }]
     sameIncident = () => same(id)
-    expect(await scan()).toMatchObject({ attached: 0, closed: 1, leads: 0 })
+    // Not closed as a duplicate of the record from its snippet, nor sent to the editors (DECISIONS.md, item 106).
+    expect(await scan()).toMatchObject({ attached: 0, closed: 0, leads: 0, held: 1 })
     const c = await candidate('paywall')
-    expect(c.status).toBe('closed')
-    const [lead] = await adminDb().select().from(leads).where(eq(leads.id, c.leadId!))
-    expect(lead).toMatchObject({
-      status: 'duplicate',
-      incidentId: id,
-      matchedIncidentId: id,
-      triagedBy: NEWS_SCAN_ACTOR_ID,
-      triageReason: `${AUTO_CLOSED_REASON_PREFIX}Reports ${id}, already on the site; only the feed snippet could be read, not the article.`,
-    })
+    expect(c).toMatchObject({ status: 'unread', leadId: null, attempts: 0, note: expect.stringMatching(/^Not read in full \(its page could not be read/) })
+    expect(c.lookup).toMatchObject({ tries: 1, next: expect.any(String) })
     expect((await getIncident(id))?.sourceCount).toBe(1)
-    // One that reports something new (an arrest, say) goes to the editors instead.
+    // A second pass the same day reads it again only once its lookup is due, tomorrow.
+    expect(await scan()).toMatchObject({ read: 0, held: 0 })
+    // One that reports something new (an arrest, say) waits too: no lead is made from a snippet.
     world = [{ key: 'paywall2', title: `Arrest in mosque defacing ${run}`, host: 'paywalled.example', reading: publishable(place, '2026-09-10'), unreadable: true }]
     sameIncident = () => same(id, { new_information: true })
-    expect(await scan()).toMatchObject({ closed: 0, leads: 1 })
-    const [open] = await adminDb().select().from(leads).where(eq(leads.id, (await candidate('paywall2')).leadId!))
-    expect(open).toMatchObject({ status: 'new', matchedIncidentId: id })
+    expect(await scan()).toMatchObject({ closed: 0, leads: 0, held: 1 })
+    expect(await candidate('paywall2')).toMatchObject({ status: 'unread', leadId: null })
   })
 
   it('adds a report to the record another article published a moment before, in the same pass', async () => {
@@ -804,6 +799,25 @@ describe('the backfill', () => {
     expect(await candidate('carried')).toMatchObject({ backfillId: second.backfillId, status: 'pending' })
     const [old] = await adminDb().select().from(newsBackfills).where(eq(newsBackfills.id, first.backfillId!))
     expect(old!.phase).toBe('done')
+  })
+
+  it('hands an article it could not read in full on to the morning scan when it ends, still counted as read', async () => {
+    // On the real clock: the article is due again on the database's own (item 106: 20 hours on).
+    clock = Date.now()
+    const day = todayIso(new Date(clock))
+    world = [
+      { key: 'whole', title: `Mosque door kicked in ${run}`, host: 'whole.example', reading: publishable(town(), day), seen: day.replace(/-/g, '') },
+      { key: 'locked', title: `Mosque sign defaced ${run}`, host: 'locked.example', reading: publishable(town(), day), seen: day.replace(/-/g, ''), unreadable: true },
+    ]
+    const res = await chunk({ days: 1, restart: true, maxPublish: 5 })
+    expect(res).toMatchObject({ ok: true, phase: 'done', done: true })
+    // Both read by the model (the cost cap counts both); the one whose page could not be read waits to be read in full.
+    expect(res.totals).toMatchObject({ articlesRead: 2, handedOn: 1, waiting: 0 })
+    const locked = await candidate('locked')
+    expect(locked).toMatchObject({ status: 'unread', backfillId: null, leadId: null })
+    expect((await candidate('whole')).backfillId).toBe(res.backfillId)
+    const log = await adminDb().select().from(auditLog).where(and(eq(auditLog.action, 'news_backfill.handed_on'), eq(auditLog.entityId, res.backfillId!)))
+    expect(log.map((e) => e.details)).toEqual([{ via: 'news_backfill', ids: [locked.id] }])
   })
 
   it('answers only with the job secret', async () => {

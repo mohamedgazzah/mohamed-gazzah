@@ -1,31 +1,29 @@
 /**
- * Reading again in full (DECISIONS.md, item 103). Most of the inbox was read
- * from Google News headlines alone: GDELT, through which the scan finds a
- * Google News item's own article (./resolve.ts), did not answer most of the
- * look back's lookups in time. A headline rarely says which incident a
- * follow-up story is about, or whether it reports one at all, and a report
+ * Reading again in full (DECISIONS.md, items 103 and 106). Much of the inbox
+ * was read from Google News headlines alone: the scan could not find most
+ * Google News items' own articles then. A headline rarely says which incident
+ * a follow-up story is about, or whether it reports one at all, and a report
  * read from its headline only does not count toward independent reporting
  * (src/server/admin/lead-group.ts). This job looks up, for the open leads,
- * articles read from their headline only, at a pace GDELT allows, and reads
- * each one found again, in full:
+ * articles read from their headline only, as the morning scan now looks up
+ * new ones, and reads each one found again, in full:
  *
  *  - Which: the reports of open leads (the scan's, untriaged) read from their
  *    headline only. The leads with the fewest reports read in full first, one
  *    article of each in turn, until a lead has FULL_PER_LEAD read in full or
  *    TRIES_PER_LEAD of its articles were looked up. Among a lead's articles,
  *    outlets not yet read in full first, then the earliest published.
- *  - How: a Google News item through GDELT (findPublisherArticle), one
- *    request at a time, at least GAP_MS apart and further apart while GDELT
- *    does not answer; any other address read again from its page.
+ *  - How: a Google News item in its outlet's sitemaps, and then, on its
+ *    first and third lookup, with one web search (findPublisherArticle,
+ *    ./resolve.ts); any other address read again from its page.
  *  - Then: the article's address is its publisher's, and its reading the new
  *    one, made as a new article's is (with the known incidents it may report).
  *    It stays a report of its lead, which then shows its best-informed
  *    article. A lead whose every reading now says to close it (not relevant,
  *    a roundup, outside the United States) is closed as the scan closes one
  *    (closeAutoClosable).
- *  - An article not found keeps its reading and is not looked up again; one
- *    GDELT did not answer for, or whose reading failed, is looked up again
- *    after RETRY_AFTER_MS, MAX_TRIES times in all.
+ *  - An article not found, or not read in full, keeps its reading and is
+ *    looked up again the next day (LOOKUP_AGAIN_MS), MAX_LOOKUPS times in all.
  *
  * It publishes nothing, changes no lead an editor has triaged, and neither
  * joins nor splits leads: the sort of the inbox (./sort.ts) and the
@@ -44,21 +42,21 @@ import { readArticleText, type ArticleRead } from './feeds'
 import { IN_WINDOW, OPEN_LEAD, groupKey, inboxRegister, isOpenLead, knownKept, leadMembers, possibleGroups, readInFull, recordsNear, refreshLeadFace, type Member } from './groups'
 import { isGoogleNewsLink } from './parse'
 import { findPublisherArticle, publisherHeadline } from './resolve'
-import { articleDetails, closeAutoClosable } from './scan'
+import { LOOKUP_AGAIN_MS, MAX_LOOKUPS, articleDetails, closeAutoClosable } from './scan'
+import { sitemapCache } from './sitemap'
+import type { SearchClient } from './websearch'
 
 /** A lead has enough reports read in full with this many. */
 export const FULL_PER_LEAD = 3
 /** Articles of one lead looked up in all, found or not. */
 export const TRIES_PER_LEAD = 8
-/** Looks at one article at most, when GDELT does not answer or the reading fails. */
-export const MAX_TRIES = 3
-/** And not sooner than this after the one before. */
-export const RETRY_AFTER_MS = 30 * 60_000
-/** Between two GDELT requests, at least (GDELT allows one every 5 seconds). */
-export const GAP_MS = 8_000
-/** And at most, after GDELT did not answer several times. */
-const MAX_GAP_MS = 30_000
-const GDELT_TIMEOUT_MS = 25_000
+/** Lookups of one article, at most, a day apart at least (as the scan's: ./scan.ts). */
+export const MAX_TRIES = MAX_LOOKUPS
+export const RETRY_AFTER_MS = LOOKUP_AGAIN_MS
+/** Lookups that also search the web: the first, and the third. */
+const SEARCH_ON: ReadonlySet<number> = new Set([1, 3])
+/** One lookup's work: its outlet's sitemaps, a web search and the page. */
+const LOOKUP_MS = 45_000
 const PAGE_TIMEOUT_MS = 15_000
 /** Time kept for the reading once a page is found: no lookup is begun later than this, with the lookup's own time, before the run ends. */
 const READ_RESERVE_MS = 60_000
@@ -74,14 +72,14 @@ export type RereadLead = { leadId: string; createdAt: Date; members: readonly Me
 
 /**
  * The article may be looked up now: read from its headline only, and never
- * looked up, or looked up when GDELT did not answer or its reading failed,
- * RETRY_AFTER_MS ago or more, fewer than MAX_TRIES times.
+ * looked up, or looked up without being read in full RETRY_AFTER_MS ago or
+ * more, fewer than MAX_TRIES times.
  */
 export function lookupDue(m: Pick<Member, 'url' | 'assessment'>, now: Date): boolean {
   if (readInFull(m)) return false
   const r = m.assessment?.reread
   if (!r) return true
-  return (r.outcome === 'no_answer' || r.outcome === 'failed') && r.tries < MAX_TRIES && now.getTime() - Date.parse(r.at) >= RETRY_AFTER_MS
+  return r.outcome !== 'read' && r.outcome !== 'same_article' && r.tries < MAX_TRIES && now.getTime() - Date.parse(r.at) >= RETRY_AFTER_MS
 }
 
 const outletOf = (m: Pick<Member, 'outlet' | 'assessment'>) => (m.assessment?.article?.outlet ?? m.outlet ?? '').trim().toLowerCase()
@@ -109,7 +107,7 @@ function lookupOrder(ms: readonly Member[], readOutlets: ReadonlySet<string>): M
  * second, and so on, the leads with the fewest reports read in full first
  * (then those with the fewest reports, then the newest). A lead with
  * FULL_PER_LEAD read in full has none; of one, TRIES_PER_LEAD are looked up
- * in all, and those GDELT did not answer for come again when due (lookupDue).
+ * in all, and those not read in full come again when due (lookupDue).
  */
 export function rereadQueue(list: readonly RereadLead[], now: Date): Member[] {
   const perLead = list.flatMap((l) => {
@@ -131,18 +129,15 @@ export function rereadQueue(list: readonly RereadLead[], now: Date): Member[] {
   return out
 }
 
-/** Articles GDELT did not answer for, or whose reading failed, to look up again once due. */
+/** Articles not read in full, to look up again once due. */
 function waitingCount(list: readonly RereadLead[], now: Date): number {
   return list
     .flatMap((l) => l.members)
     .filter((m) => {
       const r = m.assessment?.reread
-      return !!r && (r.outcome === 'no_answer' || r.outcome === 'failed') && r.tries < MAX_TRIES && !lookupDue(m, now)
+      return !!r && !readInFull(m) && r.outcome !== 'read' && r.outcome !== 'same_article' && r.tries < MAX_TRIES && !lookupDue(m, now)
     }).length
 }
-
-/** A look-up that GDELT did not answer, or answered with a refusal (its "limit requests" text, say): tried again later. */
-const NO_ANSWER = /^GDELT (did not answer|refused the query)/
 
 /** Open leads (the scan's, untriaged, made in the last 120 days), newest first, each with its reports, best-informed first. */
 async function listOpen(only?: readonly string[]): Promise<RereadLead[]> {
@@ -236,10 +231,8 @@ export type RereadOptions = {
   /** Readings in this run, at most (MAX_READS). */
   maxReads?: number
   concurrency?: number
-  /** Between two GDELT requests, at least and at most (GAP_MS; tests shorten them). */
-  gapMs?: number
-  maxGapMs?: number
-  gdeltTimeoutMs?: number
+  /** The web search for Google News items' own articles (./websearch.ts); none: their outlets' sitemaps only. */
+  search?: { client: SearchClient; model: string } | null
   pageTimeoutMs?: number
   readReserveMs?: number
   /** Only these leads (tests). */
@@ -270,9 +263,11 @@ export type RereadResult = {
   failed: number
   /** Leads closed once read again (closeAutoClosable). */
   closed: number
+  /** Web searches run. */
+  searches: number
   /** Articles to look up now, when the run ended: for the next run. */
   remaining: number
-  /** Articles GDELT did not answer for, to look up again once due. */
+  /** Articles not read in full, to look up again once due. */
   later: number
   usage: NewsUsage | null
   stoppedAt: 'done' | 'time' | 'read_limit' | 'ai_error'
@@ -299,6 +294,7 @@ export async function rereadLeads(o: RereadOptions): Promise<RereadResult> {
     sameArticle: 0,
     failed: 0,
     closed: 0,
+    searches: 0,
     remaining: queue.length,
     later: 0,
     usage: null,
@@ -320,14 +316,12 @@ export async function rereadLeads(o: RereadOptions): Promise<RereadResult> {
   const full = new Map(listed.map((l) => [l.leadId, l.members.filter(readInFull).length]))
   // Every incident known, given with each reading, as the scan gives it (DECISIONS.md, item 104): built once, so it is cached. Its own lead is listed too.
   const register = await inboxRegister(adminDb(), todayIso(o.now()))
-  const baseGap = o.gapMs ?? GAP_MS
-  const maxGap = o.maxGapMs ?? MAX_GAP_MS
-  const gdeltTimeoutMs = o.gdeltTimeoutMs ?? GDELT_TIMEOUT_MS
   const pageTimeoutMs = o.pageTimeoutMs ?? PAGE_TIMEOUT_MS
+  const readReserve = o.readReserveMs ?? READ_RESERVE_MS
   // No look-up is begun once it, the page and the reading could not end in time.
-  const startBy = o.endBy - gdeltTimeoutMs - pageTimeoutMs - (o.readReserveMs ?? READ_RESERVE_MS)
+  const startBy = o.endBy - LOOKUP_MS - readReserve
   const maxReads = o.maxReads ?? MAX_READS
-  let gap = baseGap
+  const sitemaps = sitemapCache()
   let reads = 0
   // Readings left to promise: each article looked up may need one, so no more are begun than are left.
   let slots = maxReads
@@ -358,39 +352,44 @@ export async function rereadLeads(o: RereadOptions): Promise<RereadResult> {
       note({ ...record, outcome, why })
     }
 
-    // The article's own page: a Google News item's through GDELT, any other read again.
+    // The article's own page: a Google News item's found in its outlet's sitemaps or with a web search, any other read again.
     let url = m.url
     let headline = m.headline
     let foundVia: string | null = null
+    let how: 'sitemap' | 'search' | null = null
     let read: ArticleRead
     if (isGoogleNewsLink(m.url)) {
+      const n = (m.assessment?.reread?.tries ?? 0) + 1
+      const until = Math.min(o.endBy - readReserve, Date.now() + LOOKUP_MS)
       const res = await findPublisherArticle(
         fetchImpl,
-        { headline: m.headline, outlet: m.outlet, publishedAt: m.publishedAt, snippet: m.snippet },
-        // GDELT's turns are on the process's clock, the run's may differ (tests set it).
-        { now, startBy: now.getTime() + (startBy - Date.now()), gdeltTimeoutMs, pageTimeoutMs, gapMs: gap },
+        { headline: m.headline, outlet: m.outlet, site: m.outletSite, publishedAt: m.publishedAt, snippet: m.snippet },
+        {
+          now,
+          until,
+          pageTimeoutMs,
+          sitemaps,
+          search: o.search && SEARCH_ON.has(n) ? { ...o.search, limits: { timeoutMs: 30_000, maxRetries: 0, endBy: until } } : null,
+        },
       )
-      if (!res.found && res.why === 'no_time') return 'stop'
-      out.looked += 1
-      if (!res.found) {
-        if (res.asked && NO_ANSWER.test(res.why)) {
-          // Further apart while GDELT does not answer.
-          gap = Math.min(maxGap, gap * 2)
-          return missed('no_answer', res.why)
-        }
-        gap = Math.max(baseGap, Math.round(gap * 0.75))
-        return missed('not_found', res.why)
+      if (!res.found && res.setup) {
+        // The web search could not be used (a refused key, or the day's limit on model spending): not this article, left unmarked.
+        out.setupError = res.setup
+        return 'stop'
       }
-      gap = Math.max(baseGap, Math.round(gap * 0.75))
-      if (!res.read.fromPage) return missed('not_found', `its publisher’s page could not be read (${res.url})`)
+      out.looked += 1
+      out.searches += res.searches
+      if (!res.found) return missed('not_found', res.why)
+      if (!res.read.fromPage) return missed('not_found', `its publisher’s page gives only part of the article (${res.read.why ?? res.url})`)
       url = res.url
       headline = publisherHeadline(m.headline, m.outlet) || m.headline
       foundVia = m.url
+      how = res.how
       read = res.read
     } else {
       out.looked += 1
       read = await readArticleText(fetchImpl, { url: m.url, snippet: m.snippet }, { timeoutMs: pageTimeoutMs })
-      if (!read.fromPage) return missed('not_found', 'its page could not be read again')
+      if (!read.fromPage) return missed('not_found', `its page could not be read in full again (${read.why ?? 'no text'})`)
     }
 
     // Read again, as a new article is, unless the scan has the publisher's article already.
@@ -418,6 +417,8 @@ export async function rereadLeads(o: RereadOptions): Promise<RereadResult> {
     }
     out.read += 1
     const a = res.assessment
+    // Claude found the page is not the whole article: the reading it had is kept, and it is looked up again.
+    if (a.complete === false) return missed('not_found', 'its page is not the whole article, Claude found', res.usage)
     const [possibleDuplicates, nearGroups] = await Promise.all([recordsNear(a, day, db), possibleGroups(db, a, day, leadId)])
     const assessment: StoredAssessment = {
       ...a,
@@ -427,7 +428,7 @@ export async function rereadLeads(o: RereadOptions): Promise<RereadResult> {
       article: articleDetails(m, read, foundVia),
       reread: mark('read'),
     }
-    const where = foundVia ? 'its publisher’s own page, found through GDELT' : 'its page'
+    const where = how === 'sitemap' ? 'its publisher’s own page, found in its sitemaps' : how === 'search' ? 'its publisher’s own page, found with a web search' : 'its page'
     const saved = await saveReading(m, { url, headline, assessment, model: res.model, usage: res.usage, note: `Read again in full, from ${where}.` })
     if (saved.saved === 'same_article') return missed('same_article', `the same article as ${url}, which the scan has already`)
     if (saved.saved === 'gone') {
@@ -459,7 +460,7 @@ export async function rereadLeads(o: RereadOptions): Promise<RereadResult> {
       const slot = { used: false }
       try {
         if ((await one(m, leadId, slot)) === 'stop') {
-          // Its turn at GDELT would come too late, or the model cannot be used: left unmarked, for the next run.
+          // The model or the web search cannot be used: left unmarked, for the next run.
           out.stoppedAt = out.setupError ? 'ai_error' : 'time'
           return
         }

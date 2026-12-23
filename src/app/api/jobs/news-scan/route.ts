@@ -32,6 +32,7 @@ export async function GET(request: Request) {
   // A pass that made a lead starts the sort of the inbox, so a lead of an incident that has one is joined to it the same morning
   // (DECISIONS.md, item 104): the morning's first pass, and a later one once nothing is left to read now (the passes before it would each sort).
   if (result.leads > 0 && (!budgetMs || result.remaining === 0 || result.stoppedAt === 'daily_limit')) after(() => startSort())
-  // A run that could reach no source, or could not use the model at all (aiError), reports failure, so the scheduler shows it.
+  // A run that could reach no source, or could not use the model at all (aiError), reports failure, so the scheduler shows it;
+  // one stopped by the day's limit on model spending does not (stoppedAt spend_limit): what waits is read tomorrow.
   return Response.json({ job: 'news-scan', ...result }, { status: result.ok ? 200 : 502 })
 }

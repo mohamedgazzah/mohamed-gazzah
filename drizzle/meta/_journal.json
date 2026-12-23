@@ -120,6 +120,13 @@
       "when": 1797996596329,
       "tag": "0016_separate_records_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798049663476,
+      "tag": "0017_news_reading",
+      "breakpoints": true
     }
   ]
 }

@@ -68,18 +68,21 @@ function publisher(pages: Record<string, string>) {
 const limits = { timeoutMs: 5_000, maxRetries: 0 }
 
 describe('the web search for an article', () => {
-  it('asks for the exact headline with the outlet’s name, twice at most, plain searches from the United States, of the outlet’s site when its domain is known', async () => {
+  it('asks for the exact headline with the outlet’s name, twice at most, plain searches from the United States, of the outlet’s site only when asked to keep to it', async () => {
     const { client, sent } = model([{ type: 'text', text: 'NONE' }])
     await searchForArticle(client, DEFAULT_SCAN_MODEL, { headline: HEADLINE, outlet: 'WTST', publishedDate: '2026-12-10' }, limits)
+    await searchForArticle(client, DEFAULT_SCAN_MODEL, { headline: HEADLINE, outlet: 'WTST', domain: 'wtsttv.com', restrict: true }, limits)
     await searchForArticle(client, DEFAULT_SCAN_MODEL, { headline: HEADLINE, outlet: 'WTST', domain: 'wtsttv.com' }, limits)
-    const [first, second] = sent
+    const [first, second, third] = sent
+    const plain = { type: 'web_search_20260318', name: 'web_search', max_uses: MAX_SEARCHES, allowed_callers: ['direct'], user_location: { type: 'approximate', country: 'US' } }
     expect(first).toMatchObject({ model: DEFAULT_SCAN_MODEL, system: SEARCH_PROMPT, output_config: { effort: 'low' } })
     expect(first!.messages).toEqual([{ role: 'user', content: `Headline: ${HEADLINE}\nOutlet: WTST\nPublished: 2026-12-10` }])
-    expect(first!.tools).toEqual([
-      { type: 'web_search_20260318', name: 'web_search', max_uses: MAX_SEARCHES, allowed_callers: ['direct'], user_location: { type: 'approximate', country: 'US' } },
-    ])
+    expect(first!.tools).toEqual([plain])
     expect((second!.tools as Record<string, unknown>[])[0]).toMatchObject({ allowed_domains: ['wtsttv.com'] })
-    expect(searchMessage({ headline: HEADLINE, outlet: 'WTST', domain: 'wtsttv.com' })).toBe(`Headline: ${HEADLINE}\nOutlet: WTST\nIts website: wtsttv.com`)
+    expect(searchMessage({ headline: HEADLINE, outlet: 'WTST', domain: 'wtsttv.com', restrict: true })).toBe(`Headline: ${HEADLINE}\nOutlet: WTST\nIts website: wtsttv.com`)
+    // The scan's search: of the whole web, its outlet named, its website not (the site is checked once the page is found).
+    expect(third!.tools).toEqual([plain])
+    expect(third!.messages).toEqual([{ role: 'user', content: `Headline: ${HEADLINE}\nOutlet: WTST` }])
     expect(SEARCH_PROMPT).toMatch(/exact headline/)
   })
 

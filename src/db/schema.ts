@@ -31,6 +31,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgSchema,
   primaryKey,
   serial,
@@ -42,7 +43,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core'
 import * as E from './enums'
-import type { NewsUsage, StoredAssessment } from '@/lib/news-assessment'
+import type { NewsLookup, NewsUsage, StoredAssessment } from '@/lib/news-assessment'
 import type { BackfillStats } from '@/lib/news-backfill'
 import type { ChangeLine, PrepareState, SourceText, UpdatePhase, UpdateProposalStatus } from '@/lib/prepared-update'
 import type { IncidentDraftInput } from '@/lib/validation'
@@ -376,6 +377,8 @@ export const newsCandidates = recordSchema.table(
     url: text('url').notNull(),
     headline: text('headline').notNull(),
     outlet: text('outlet'),
+    /** The outlet's own website (its host), as Google News names it: where the article is looked up (src/server/jobs/news/resolve.ts). */
+    outletSite: text('outlet_site'),
     publishedAt: timestamp('published_at', { withTimezone: true }),
     feed: text('feed').notNull(),
     leadSource: leadSourceEnum('lead_source').notNull(),
@@ -388,6 +391,8 @@ export const newsCandidates = recordSchema.table(
     attempts: integer('attempts').notNull().default(0),
     /** Why it was skipped without a model, or why reading it failed. */
     note: text('note'),
+    /** The lookups of its own article, for an article not read in full: how many, when the next is due, and what the last found. */
+    lookup: jsonb('lookup').$type<NewsLookup>(),
     leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
     /** Found by a backfill run rather than the morning scan: read, and counted, by that run only. */
     backfillId: uuid('backfill_id').references(() => newsBackfills.id, { onDelete: 'set null' }),
@@ -400,6 +405,26 @@ export const newsCandidates = recordSchema.table(
     index('news_candidates_status_idx').on(t.status, t.createdAt),
     index('news_candidates_backfill_idx').on(t.backfillId, t.status),
   ],
+)
+
+/**
+ * What each model call cost, at list prices (src/server/jobs/news/spend.ts):
+ * the day's total is checked against the daily limit before every call.
+ */
+export const modelSpend = recordSchema.table(
+  'model_spend',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+    /** What the call was for: news-scan, news-sort, prepare-update... */
+    job: text('job').notNull(),
+    model: text('model').notNull(),
+    usage: jsonb('usage').$type<NewsUsage>().notNull(),
+    searches: integer('searches').notNull().default(0),
+    /** Dollars. */
+    cost: numeric('cost', { precision: 12, scale: 6 }).notNull(),
+  },
+  (t) => [index('model_spend_at_idx').on(t.at)],
 )
 
 // ---------------------------------------------------------------------------

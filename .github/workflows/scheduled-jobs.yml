@@ -91,7 +91,8 @@ jobs:
               if [ "$code" != "200" ]; then echo "Stopped: HTTP $code"; exit 1; fi
               remaining=$(jq -r '.remaining // 0' out.json)
               stopped=$(jq -r '.stoppedAt // "done"' out.json)
-              if [ "$remaining" = "0" ] || [ "$stopped" = "daily_limit" ]; then break; fi
+              # Done, the daily limit on new leads, or the daily limit on model spending (what waits is read tomorrow).
+              if [ "$remaining" = "0" ] || [ "$stopped" = "daily_limit" ] || [ "$stopped" = "spend_limit" ]; then break; fi
               if [ "$pass" = "30" ]; then echo "Articles still waiting after 30 passes: the next run reads them."; fi
             done
             # The leads these passes made, sorted into their incidents (it sorts only if a lead was made since the last sort; 202, it sorts after answering).

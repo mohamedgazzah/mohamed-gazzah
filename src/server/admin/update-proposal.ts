@@ -183,7 +183,7 @@ export function candidatesFrom(input: {
   for (const g of input.given) consider({ url: g.url, headline: '', outlet: null, publishedAt: null, snippet: null, via: g.via })
   for (const f of input.found) {
     const via: CandidateVia = f.feed.includes('gdelt') ? 'gdelt' : 'google'
-    consider({ url: f.url, headline: squash(f.headline), outlet: f.outlet, publishedAt: f.publishedAt, snippet: f.snippet, via, query: f.matchedTerms[0] })
+    consider({ url: f.url, headline: squash(f.headline), outlet: f.outlet, ...(f.site ? { site: f.site } : {}), publishedAt: f.publishedAt, snippet: f.snippet, via, query: f.matchedTerms[0] })
   }
   return { candidates, dropped }
 }

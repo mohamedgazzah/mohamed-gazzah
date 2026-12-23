@@ -4,6 +4,7 @@ import type { NewsAssessment } from '@/lib/news-assessment'
 export const NOT_STATED = {
   outside_us: false,
   roundup: false,
+  complete: true,
   incident_end_date: null,
   county: null,
   target_attributes: [],

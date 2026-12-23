@@ -23,7 +23,7 @@ export const maxDuration = 300
  */
 export async function GET(request: Request) {
   if (!authorizedJob(request)) return new Response('Unauthorized', { status: 401 })
-  const client = scanClientFromEnv()
+  const client = scanClientFromEnv(process.env, 'news-sort')
   if (!client) return Response.json({ job: 'news-sort', ok: false, error: 'No model is configured (ANTHROPIC_API_KEY).' }, { status: 503 })
   const params = new URL(request.url).searchParams
   const dryRun = params.get('dry') === '1'

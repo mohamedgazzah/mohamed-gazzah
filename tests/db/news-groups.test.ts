@@ -1,13 +1,16 @@
 /**
- * One incident, one lead (DECISIONS.md, item 98), against stand-in feeds,
- * GDELT, pages and model, modelled on the attack on a Milwaukee mosque: a
- * local station's report makes the lead; the city paper's Google News
- * headline, AFRO News's report of the Congressional Black Caucus honoring the
- * two men killed (its own address found through GDELT, and read in full), and
- * a vigil's headline that names no place all join it as reports of that
- * incident, because each reading names it among the known incidents it was
- * given. The record put to the editor cites all four. Leads made before this,
- * open or closed for want of a place, join it at the start of a pass, once.
+ * One incident, one lead (DECISIONS.md, items 98 and 106), against stand-in
+ * feeds, sitemaps, pages and model, modelled on the attack on a Milwaukee
+ * mosque: a local station's report makes the lead; AFRO News's report of the
+ * Congressional Black Caucus honoring the two men killed (its own address
+ * found in AFRO's news sitemap, and read in full) joins it as a report of
+ * that incident, because its reading names it among the known incidents it
+ * was given. The city paper's Google News headline and a vigil's headline
+ * that names no place, whose own articles are not found, join nothing: no
+ * lead is made or joined from a headline, and they wait to be looked up
+ * again. The record put to the editor cites the two read in full. Leads made
+ * before this, open or closed for want of a place, join it at the start of a
+ * pass, once.
  */
 import { randomUUID } from 'node:crypto'
 import { and, eq, inArray, like, or } from 'drizzle-orm'
@@ -44,38 +47,37 @@ const URLS = {
   google: (name: string) => `https://news.google.com/rss/articles/${SCAN}-${name}`,
 }
 
-const rss = (items: { title: string; link: string; source: string }[]) =>
+const rss = (items: { title: string; link: string; source: string; site: string }[]) =>
   `<rss version="2.0"><channel>${items
-    .map((i) => `<item><title>${i.title}</title><link>${i.link}</link><pubDate>Mon, 21 Dec 2026 14:00:00 GMT</pubDate><source url="https://x.example">${i.source}</source></item>`)
+    .map((i) => `<item><title>${i.title}</title><link>${i.link}</link><pubDate>Mon, 21 Dec 2026 14:00:00 GMT</pubDate><source url="https://${i.site}">${i.source}</source></item>`)
     .join('')}</channel></rss>`
 
 const page = (paragraphs: string[], siteName: string) =>
   `<html><head><meta property="og:site_name" content="${siteName}"></head><body><article>${paragraphs.map((p) => `<p>${p}</p>`).join('')}</article></body></html>`
 
-/** Every GDELT query asked for a headline (the lookups), as GDELT received it. */
+/** Every sitemap address asked for (the lookups). */
 let lookups: string[] = []
 
-/** Stand-ins for Google News, GDELT (its feed queries and its lookups of a headline), CAIR and the publishers' pages. */
+/** Stand-ins for Google News, GDELT's feed queries, the outlets' sitemaps, CAIR and the publishers' pages. */
 const fakeFetch = (async (input: string | URL | Request) => {
   const url = new URL(String(input instanceof Request ? input.url : input))
   if (url.hostname === 'news.google.com' && url.pathname.startsWith('/rss/search'))
     return new Response(
       rss([
-        { title: `${HEADLINES.journal} - Milwaukee Journal Sentinel`, link: URLS.google('journal'), source: 'Milwaukee Journal Sentinel' },
-        { title: `${HEADLINES.afro} - AFRO News`, link: URLS.google('afro'), source: 'AFRO News' },
-        { title: `${HEADLINES.vigil} - Fictional Courier`, link: URLS.google('vigil'), source: 'Fictional Courier' },
+        { title: `${HEADLINES.journal} - Milwaukee Journal Sentinel`, link: URLS.google('journal'), source: 'Milwaukee Journal Sentinel', site: 'www.jsonline.example' },
+        { title: `${HEADLINES.afro} - AFRO News`, link: URLS.google('afro'), source: 'AFRO News', site: 'afro.com' },
+        { title: `${HEADLINES.vigil} - Fictional Courier`, link: URLS.google('vigil'), source: 'Fictional Courier', site: 'courier.example' },
       ]),
     )
-  if (url.hostname === 'api.gdeltproject.org') {
-    const query = url.searchParams.get('query') ?? ''
-    if (query.startsWith('"')) {
-      lookups.push(query)
-      // GDELT has AFRO's own article; not the paper's, nor the courier's.
-      const articles = query.includes('Congressional Black Caucus honors') ? [{ url: `${URLS.afro}?utm_source=gdelt`, title: `${HEADLINES.afro} | AFRO American Newspapers`, domain: 'afro.com', seendate: '20261221T140000Z' }] : []
-      return Response.json({ articles })
-    }
+  if (url.hostname === 'api.gdeltproject.org')
     return Response.json({ articles: [{ url: URLS.wisn.replace('://', '://www.'), title: HEADLINES.wisn, domain: 'wisn.com', seendate: '20261221T130000Z' }] })
-  }
+  if (url.pathname === '/robots.txt' || url.pathname.endsWith('.xml')) lookups.push(url.href)
+  // AFRO's news sitemap has its own article; the paper and the courier publish none.
+  if (url.href === 'https://afro.com/robots.txt') return new Response('User-agent: *\nSitemap: https://afro.com/news-sitemap.xml\n')
+  if (url.href === 'https://afro.com/news-sitemap.xml')
+    return new Response(
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"><url><loc>${URLS.afro.replace('://', '://www.')}/?utm_source=sitemap</loc><news:news><news:title>${HEADLINES.afro}</news:title></news:news></url></urlset>`,
+    )
   if (url.hostname === 'www.cair.com') return new Response('<rss version="2.0"><channel></channel></rss>')
   if (url.href === URLS.wisn || url.href === URLS.wisn.replace('://', '://www.'))
     return new Response(
@@ -209,7 +211,7 @@ afterAll(async () => {
 })
 
 describe('the reports of one incident', () => {
-  it('join one lead: the headline-only and place-less ones through the known incident their reading names', async () => {
+  it('join one lead when read in full: through the known incident their reading names; the headlines alone join nothing, and wait', async () => {
     lookups = []
     const client = model()
     const res = await runNewsScan({ client })
@@ -217,57 +219,58 @@ describe('the reports of one incident', () => {
     expect(found).toHaveLength(4)
     const at = (url: string) => found.find((c) => c.url === url)!
     const lead = at(URLS.wisn).leadId!
-    // One lead, made by the report read first; the three others joined it, none made its own.
-    expect(found.every((c) => c.status === 'lead' && c.leadId === lead)).toBe(true)
-    expect(res).toMatchObject({ grouped: 3, resolved: 1 })
+    // One lead, made by the report read first; AFRO's, read in full at its own address, joined it.
+    expect([at(URLS.wisn), at(URLS.afro)].every((c) => c.status === 'lead' && c.leadId === lead)).toBe(true)
+    expect(res).toMatchObject({ grouped: 1, resolved: 1, held: 2, leads: 1 })
     const [row] = await adminDb().select().from(leads).where(eq(leads.id, lead))
     expect(row).toMatchObject({ status: 'new', url: URLS.wisn, triagedBy: null })
 
-    // AFRO's Google News item was read at AFRO's own address, found by its headline in GDELT.
+    // AFRO's Google News item was read at AFRO's own address, found by its headline in AFRO's news sitemap.
     const afro = at(URLS.afro)
     expect(afro.assessment?.article).toMatchObject({ from_page: true, found_via: URLS.google('afro') })
+    expect(afro.lookup).toMatchObject({ tries: 1, how: 'sitemap', searches: 0 })
+    expect(afro.outletSite).toBe('afro.com')
     // Its headline is the publisher's, without the outlet Google News adds.
     expect(afro.headline).toBe(HEADLINES.afro)
-    expect(afro.assessment?.match).toMatchObject({ lead_id: lead, outcome: 'grouped' })
-    // Each was compared with the incident's best-informed report then: the station's, whose summary its supported sentences number.
-    for (const c of found.filter((c) => c.url !== URLS.wisn)) expect(c.assessment?.match).toMatchObject({ lead_id: lead, against: at(URLS.wisn).id })
-    expect(lookups).toContain('"Congressional Black Caucus honors two Black men killed while protecting"')
-    // The paper and the courier: GDELT has neither, so each was read from its headline, and says so.
+    expect(afro.assessment?.match).toMatchObject({ lead_id: lead, outcome: 'grouped', against: at(URLS.wisn).id })
+    expect(lookups).toEqual(expect.arrayContaining(['https://afro.com/robots.txt', 'https://afro.com/news-sitemap.xml', 'https://www.jsonline.example/robots.txt', 'https://courier.example/robots.txt']))
+    // The paper and the courier: neither's own article was found, so each was read from its headline only, and joined nothing (DECISIONS.md, item 106).
     for (const name of ['journal', 'vigil']) {
       const c = at(URLS.google(name))
+      expect(c).toMatchObject({ status: 'unread', leadId: null, attempts: 0 })
       expect(c.assessment?.article?.from_page).toBe(false)
-      expect(c.note).toBe(`Read from its Google News headline: GDELT has no article with this headline. Another report of the incident of lead ${groupKey(lead)}, listed there.`)
+      expect(c.note).toMatch(/^Not read in full \(.*has no sitemap.*\); looked up again tomorrow\. Nothing is decided from its headline\.$/)
+      expect(c.lookup).toMatchObject({ tries: 1, how: null, next: expect.any(String) })
     }
-    // The courier's names no place: it joined through the known incident its reading named, though the comparison was unsure (item 102).
+    // The courier's reading still named the incident it may report, given it among those found since (item 104): kept for when its article is found.
     const vigil = at(URLS.google('vigil'))
-    expect(vigil.assessment).toMatchObject({ state_code: null, known_incident: groupKey(lead), match: { lead_id: lead, outcome: 'grouped', confidence: 'low' } })
-    expect(vigil.assessment?.known).toContain(groupKey(lead))
-    // The lead was made in this pass, after the list of known incidents was: the reading was given it among those found since (item 104).
+    expect(vigil.assessment).toMatchObject({ state_code: null, known_incident: groupKey(lead) })
     const asked = client.requests.find((r) => r.headline.includes(HEADLINES.vigil))!.text
     expect(asked).toMatch(new RegExp(`<known_incidents_since>[^<]*- ${groupKey(lead)}: [^\\n]*Islamic Society of Milwaukee[\\s\\S]*</known_incidents_since>`))
     expect(asked.indexOf('</known_incidents_since>')).toBeLessThan(asked.indexOf('<article'))
-    expect(asked.split(`- ${groupKey(lead)}: `)).toHaveLength(2)
+    // The model was told it had only the headline.
+    expect(asked).toContain('(Only the headline is available.)')
 
-    // The inbox lists the lead once, with its four reports.
+    // A second pass the same day looks up and reads none of them again.
+    const second = model()
+    expect(await runNewsScan({ client: second, collect: false })).toMatchObject({ read: 0, lookups: 0 })
+    expect(second.reads.filter((h) => h.includes(SCAN))).toEqual([])
+
+    // The inbox lists the lead once, with its two reports.
     const listed = (await listLeads('new')).filter((l) => l.id === lead)
     expect(listed).toHaveLength(1)
-    expect(listed[0]).toMatchObject({ reports: 4, headline: HEADLINES.wisn, scan: expect.objectContaining({ state_code: 'WI' }) })
+    expect(listed[0]).toMatchObject({ reports: 2, headline: HEADLINES.wisn, scan: expect.objectContaining({ state_code: 'WI' }) })
 
-    // The record put to the vote cites all four, the two headlines marked as not read in full, V2 from the two read in full.
+    // The record put to the vote cites both, V2 from the two outlets read in full.
     const view = await leadProposal(editor, row!)
     expect(view?.proposal.kind).toBe('record')
     const built = view!.proposal.kind === 'record' ? view!.proposal.built : null
     const draft = built!.draft!
-    expect(draft.sources.map((s) => s.url).sort()).toEqual([URLS.wisn, URLS.afro, URLS.google('journal'), URLS.google('vigil')].sort())
+    expect(draft.sources.map((s) => s.url).sort()).toEqual([URLS.wisn, URLS.afro].sort())
     expect(draft.sources[0]!.url).toBe(URLS.wisn)
     expect(draft.verificationLevel).toBe('V2')
-    expect(draft.editorNotes.match(/was not read in full: the scan had only its headline/g)).toHaveLength(2)
-    expect(view!.reports.map((r) => [r.article.url, r.readInFull, r.foundVia])).toEqual(
-      expect.arrayContaining([
-        [URLS.afro, true, URLS.google('afro')],
-        [URLS.google('journal'), false, null],
-      ]),
-    )
+    expect(draft.editorNotes).not.toMatch(/was not read in full/)
+    expect(view!.reports.map((r) => [r.article.url, r.readInFull, r.foundVia])).toEqual(expect.arrayContaining([[URLS.afro, true, URLS.google('afro')]]))
     // AFRO's report adds the caucus's statement, citing it.
     const afroSource = draft.sources.find((s) => s.url === URLS.afro)!
     expect(draft.statements).toEqual([expect.objectContaining({ speaker: 'Congressional Black Caucus', sourceId: afroSource.id })])
@@ -280,7 +283,7 @@ describe('the reports of one incident', () => {
       ]),
     )
     // The summary's first sentence cites every report that also reports it.
-    expect(draft.summary).toMatch(/^Two men were shot and killed at the Islamic Society of Milwaukee while protecting worshippers, police said\.(\[[1-4]\]){4} Police said they are investigating the attack\.\[1\]$/)
+    expect(draft.summary).toMatch(/^Two men were shot and killed at the Islamic Society of Milwaukee while protecting worshippers, police said\.(\[[1-2]\]){2} Police said they are investigating the attack\.\[1\]$/)
   })
 })
 

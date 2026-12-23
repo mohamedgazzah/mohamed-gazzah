@@ -113,6 +113,8 @@ const fold = (s: string | null | undefined) => (s ?? '').normalize('NFKD').repla
 
 /** The article was read in full (its page, or a Bluesky post's own text), not only its headline or the feed's snippet. */
 export function readInFull(m: Pick<Member, 'url' | 'assessment'>): boolean {
+  // Claude found the text it read was not the whole article (DECISIONS.md, item 106).
+  if (m.assessment?.complete === false) return false
   // A Bluesky post is read whole from the feed.
   if (isBlueskyPostUrl(m.url)) return true
   const details = m.assessment?.article
