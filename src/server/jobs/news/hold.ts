@@ -104,6 +104,8 @@ export async function holdForFullReading(o: HoldOptions): Promise<HoldResult> {
         .select()
         .from(newsCandidates)
         .where(and(inArray(newsCandidates.leadId, open.map((l) => l.id)), eq(newsCandidates.status, 'lead')))
+        // In the order they were found, so the audit log lists a lead's articles the same way every time.
+        .orderBy(newsCandidates.createdAt, newsCandidates.id)
     : []
   const byLead = new Map<string, (typeof reports)[number][]>()
   for (const r of reports) byLead.set(r.leadId!, [...(byLead.get(r.leadId!) ?? []), r])

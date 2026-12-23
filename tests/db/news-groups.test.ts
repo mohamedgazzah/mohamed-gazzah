@@ -205,6 +205,8 @@ beforeAll(async () => {
 // This file's leads, closed by an editor once it is done, so no other file's pass regroups them.
 afterAll(async () => {
   const db = adminDb()
+  // Its articles left unread too: their lookups, dated from this file's clock, would be due for every later pass.
+  await db.update(newsCandidates).set({ status: 'skipped' }).where(and(or(mine(SCAN), mine(REGROUP)), inArray(newsCandidates.status, ['unread', 'pending', 'working'])))
   const rows = await db.select({ leadId: newsCandidates.leadId }).from(newsCandidates).where(or(mine(SCAN), mine(REGROUP)))
   const ids = [...new Set(rows.map((r) => r.leadId).filter((id): id is string => !!id))]
   if (ids.length) await db.update(leads).set({ status: 'out_of_scope', triagedBy: editor.id, triagedAt: new Date(), triageReason: 'A test lead, closed.' }).where(inArray(leads.id, ids))

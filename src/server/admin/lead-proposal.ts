@@ -618,6 +618,9 @@ export type BuiltRecord = {
   empty: string[]
 }
 
+/** What the record leaves empty when its reading names only the state (a further report can fill the city: attachToRecord). */
+export const NO_CITY = 'City and map position: none, as the article names only the state.'
+
 /**
  * The complete record for a lead, built by buildAutoRecord() from the reading
  * completed above, with the rest of the reading, placed from the project's
@@ -667,7 +670,7 @@ export function buildLeadRecord(input: {
           ? `County: none; the article names ${squash(input.reading.county)}, but no other record of ${built.city} gives its code (it is in the editor notes).`
           : `County: none; no other record of ${built.city} gives it.`,
       )
-  } else empty.push('City and map position: none, as the article names only the state.')
+  } else empty.push(NO_CITY)
   const research = input.article.leadSource === 'research'
   const notes = [
     research
@@ -731,6 +734,11 @@ const SOURCE_WORDS: Record<SourceInput['sourceType'], string> = {
  * counts them (src/lib/news-sources.ts), as the owner decided for the scan's
  * own additions.
  */
+/** How exact a date is: a day is finer than a month, a month than a year. */
+const FINER: Record<DatePrecision, number> = { year: 0, month: 1, day: 2 }
+/** The date falls in the month, or the year, the record gives. */
+const within = (date: string, start: string, precision: DatePrecision) => (precision === 'year' ? date.slice(0, 4) === start.slice(0, 4) : precision === 'month' ? date.slice(0, 7) === start.slice(0, 7) : date === start)
+
 export function attachToRecord(
   current: IncidentDraftInput,
   input: {
@@ -881,6 +889,21 @@ export function attachToRecord(
 
   // What the record leaves unstated, as the article states it; nothing the record states is changed.
   const facts: string[] = []
+  // The city, when the record names only the state and the article places the incident in a city of that state.
+  const city = a.city?.trim()
+  if (!current.city && city && city.length <= 100 && stateByCode(a.state_code ?? '')?.fips === current.stateFips) {
+    draft.city = city
+    if (draft.locationPrecision === 'state') draft.locationPrecision = 'city'
+    facts.push(`city: ${city}`)
+  }
+  // The day (or the month), when the record gives only the month or the year and the article dates the incident within it.
+  const on = validIso(a.incident_date)
+  const precision = a.date_precision ?? 'day'
+  if (on && FINER[precision] > FINER[current.datePrecision] && within(on, current.dateStart, current.datePrecision) && on <= input.today && (!current.dateEnd || on <= current.dateEnd)) {
+    draft.dateStart = on
+    draft.datePrecision = precision
+    facts.push(`date: ${formatDate(on, precision)}`)
+  }
   const deaths = count(a.deaths)
   const injuries = count(a.injuries)
   if (current.deaths === null && deaths !== null && !(draft.severity === 5 && deaths === 0)) {
