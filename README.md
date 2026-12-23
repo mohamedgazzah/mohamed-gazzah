@@ -88,6 +88,30 @@ Reset the local database at any time with `npm run db:setup -- --reset`.
 | `npm run test:lighthouse` | After `test:e2e`: mobile Lighthouse scores for Home, Explore, Incident |
 | `scripts/backup.sh` | Encrypted database backup to R2 (run daily by `.github/workflows/backup.yml`) |
 
+### Preparing an update of a record
+
+An editor starts one from the record's page ("Prepare an update"). The job does the same as the
+news scan's account, for a record published at least once (DECISIONS.md, item 100). Call it until
+it answers `"next": "done"`, then read and vote on it at the `page` it gives (the loop also stops
+on an answer without `next`, an error, and prints it):
+
+```
+url="https://your-domain.org/api/jobs/prepare-update?id=US-2026-0006&urls=https://example.org/a,https://example.org/b"
+while true; do
+  out=$(curl -s --max-time 100 -H "Authorization: Bearer $CRON_SECRET" "$url")
+  echo "$out"
+  case "$out" in
+    *'"next":"wait"'*) sleep 15 ;;
+    *'"next":"continue"'*) sleep 2 ;;
+    *) break ;;
+  esac
+done
+```
+
+`urls` is optional (up to five addresses, separated by commas); `&restart=1` sets an open one
+aside and starts again. It needs the Anthropic key; nothing in the record changes until an editor
+approves the update.
+
 ## How it fits together
 
 ```
@@ -96,7 +120,8 @@ src/
                        /data, /report, /about. Read only through the public role.
   app/admin/           Admin area: sign-in + TOTP, records, review queue, leads,
                        corrections, cases, audit log, users. Server actions in _actions/.
-  app/api/jobs/        Scheduled jobs (nightly, export, archive, retention), behind CRON_SECRET.
+  app/api/jobs/        Scheduled jobs (nightly, export, archive, retention), and jobs run by
+                       hand (news backfill, prepare-update), behind CRON_SECRET.
   db/enums.ts          Every enumerated value with its label and definition.
   db/schema.ts         Tables, the published snapshot, the public views, field docs.
   db/admin.ts          record_app connection + withActor() for attributed writes.
@@ -160,7 +185,10 @@ changed. The audit log, reviews, change log and publications are append-only.
   live preview of the public page, summary checks and a side-by-side
   duplicate finder; review queue with the checklist; publish, unpublish,
   exclude; combining two published records of one incident in one vote, the
-  other's address redirecting to the one kept (DECISIONS.md, item 99); leads inbox where each article the morning scan read is put to the
+  other's address redirecting to the one kept (DECISIONS.md, item 99); prepared updates: a
+  published record (live or unpublished) read again from its sources and the coverage found since,
+  written again whole by Claude and put to the editor field by field, to approve or discard
+  (DECISIONS.md, item 100; `/api/jobs/prepare-update`, below); leads inbox where each article the morning scan read is put to the
   editor as the complete record built from it (or the record it adds to), to
   approve or reject, with leads the scan closed by itself listed apart;
   the scan log (every article read, including skipped ones, with tokens and

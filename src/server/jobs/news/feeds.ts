@@ -116,6 +116,41 @@ export function windowSources(): Source[] {
   return sources({} as NodeJS.ProcessEnv).filter((s) => s.kind === 'google' || s.kind === 'gdelt')
 }
 
+/**
+ * A query as GDELT takes it: its quoted phrases and its words of three
+ * letters or more, in letters and digits only (GDELT's index splits words at
+ * other characters), without operators (OR, site:); null when none is left.
+ */
+export function gdeltQueryOf(query: string): string | null {
+  const words = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  const parts = [...query.matchAll(/"([^"]+)"|(\S+)/g)].flatMap((m) => {
+    if (m[1] !== undefined) {
+      const phrase = words(m[1])
+      return phrase.length >= 2 ? [`"${phrase.join(' ')}"`] : phrase.filter((w) => w.length >= 3)
+    }
+    const raw = m[2]!
+    if (/^(OR|AND|NOT)$/.test(raw) || /^-|^[a-z]+:/i.test(raw)) return []
+    return words(raw).filter((w) => w.length >= 3)
+  })
+  return parts.length ? `${[...new Set(parts)].join(' ')} sourcelang:english` : null
+}
+
+/**
+ * Searches of one's own over a past window (a prepared update,
+ * src/server/admin/prepared-updates.ts; fetchFeeds with `queries` and
+ * `window`): each query on Google News, and on GDELT in the words it takes
+ * (gdeltQueryOf), from outlets in any country.
+ */
+export function querySources(queries: readonly string[]): Source[] {
+  return queries.flatMap((query, i) => {
+    const gdelt = gdeltQueryOf(query)
+    return [{ id: `query-google-${i + 1}`, kind: 'google' as const, query }, ...(gdelt ? [{ id: `query-gdelt-${i + 1}`, kind: 'gdelt' as const, query: gdelt }] : [])]
+  })
+}
+
+/** How far back GDELT's DOC API searches: about the last three months (as src/lib/news-backfill.ts says). */
+const GDELT_REACH_DAYS = 90
+
 export const USER_AGENT = `TheRecordNewsScan/1.0 (+${SITE.url}/about)`
 
 /** Time a source may take to answer, GDELT excepted (GDELT_POLICY). */
@@ -264,6 +299,8 @@ export type FeedOptions = {
   window?: SearchWindow
   /** Ask GDELT alone (a backfill splitting a window GDELT filled; Google News works in whole days). */
   gdeltOnly?: boolean
+  /** Ask these searches only (querySources), over `window`; GDELT over the part of it within its reach. */
+  queries?: readonly string[]
 }
 
 /**
@@ -275,14 +312,24 @@ export async function fetchFeeds(fetchImpl: typeof fetch = fetch, env: NodeJS.Pr
   const gdelt = { ...GDELT_POLICY, ...opts.gdelt }
   const oldest = (opts.now ?? new Date()).getTime() - WINDOW_HOURS * 3_600_000
   const errors: { feed: string; error: string }[] = []
-  const list = (opts.window ? windowSources() : sources(env)).filter((s) => !opts.gdeltOnly || s.kind === 'gdelt')
+  let list = (opts.queries ? querySources(opts.queries) : opts.window ? windowSources() : sources(env)).filter((s) => !opts.gdeltOnly || s.kind === 'gdelt')
+  // Searches of one's own reach back further than GDELT keeps: it is asked about the part of the window it can search, if any.
+  let gdeltWindow = opts.window
+  if (opts.queries && opts.window) {
+    const reach = (opts.now ?? new Date()).getTime() - GDELT_REACH_DAYS * 86_400_000
+    gdeltWindow = { start: new Date(Math.max(opts.window.start.getTime(), reach)), end: opts.window.end }
+    if (gdeltWindow.start >= gdeltWindow.end) {
+      for (const s of list.filter((x) => x.kind === 'gdelt')) errors.push({ feed: s.id, error: 'Not asked: GDELT searches only the last three months' })
+      list = list.filter((s) => s.kind !== 'gdelt')
+    }
+  }
   const accountDomains = list.flatMap((s) => (s.kind === 'bluesky' ? [handleDomain(s.actor)].filter((d): d is string => !!d) : []))
   // GDELT's queries one after another; every other source at once.
   const fromGdelt = askGdelt(
     fetchImpl,
     list.filter((s) => s.kind === 'gdelt'),
     gdelt,
-    opts.window,
+    gdeltWindow,
   )
   /** Per GDELT query, whether it returned as many articles as it may (the window may hold more). */
   const saturated: string[] = []
@@ -302,7 +349,7 @@ export async function fetchFeeds(fetchImpl: typeof fetch = fetch, env: NodeJS.Pr
         return items.map(
           (r): FeedItem => ({
             ...r,
-            feed: opts.window ? `backfill-${s.id}` : s.id,
+            feed: opts.window && !opts.queries ? `backfill-${s.id}` : s.id,
             leadSource: s.kind === 'rss' ? s.leadSource : 'news_monitor',
             matchedTerms: s.kind === 'rss' ? [] : [s.query],
           }),

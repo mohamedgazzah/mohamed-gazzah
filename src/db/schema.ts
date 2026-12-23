@@ -44,6 +44,8 @@ import {
 import * as E from './enums'
 import type { NewsUsage, StoredAssessment } from '@/lib/news-assessment'
 import type { BackfillStats } from '@/lib/news-backfill'
+import type { ChangeLine, PrepareState, SourceText, UpdatePhase, UpdateProposalStatus } from '@/lib/prepared-update'
+import type { IncidentDraftInput } from '@/lib/validation'
 
 export const recordSchema = pgSchema('record')
 export const recordPublicSchema = pgSchema('record_public')
@@ -517,6 +519,70 @@ export const duplicateDismissals = recordSchema.table(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.incidentA, t.incidentB] }), check('duplicate_dismissals_order', sql`${t.incidentA} < ${t.incidentB}`)],
+)
+
+/**
+ * A prepared update of a published record (DECISIONS.md, item 100): its
+ * sources read again, more coverage found and read, and the whole record
+ * written again from all of them, for an editor to read and vote on
+ * (src/server/admin/prepared-updates.ts). Prepared in short calls that carry
+ * on where the last stopped (phase, state); nothing in the record changes
+ * until the vote. At most one is being prepared or ready per record; it is
+ * stale once the record's revision moves past base_revision. Rules in
+ * drizzle/0015_prepared_updates_rules.sql.
+ */
+export const updateProposals = recordSchema.table(
+  'update_proposals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    incidentId: text('incident_id')
+      .notNull()
+      .references(() => incidents.id),
+    /** The record's revision it was prepared from. */
+    baseRevision: integer('base_revision').notNull(),
+    status: text('status').$type<UpdateProposalStatus>().notNull().default('preparing'),
+    phase: text('phase').$type<UpdatePhase>().notNull().default('reread'),
+    state: jsonb('state').$type<PrepareState>().notNull().default({}),
+    /** Article addresses the editor or the job gave it to read. */
+    urls: text('urls').array().notNull().default(emptyArray),
+    /** The record's sources as read again. */
+    texts: jsonb('texts').$type<SourceText[]>().notNull().default([]),
+    /** The whole record as proposed: the draft Approve saves. */
+    proposed: jsonb('proposed').$type<IncidentDraftInput>(),
+    /** claude: written again by Claude and checked; sources_only: the new sources added and cited, nothing rewritten (fallback_reason says why). */
+    writtenBy: text('written_by').$type<'claude' | 'sources_only'>(),
+    fallbackReason: text('fallback_reason'),
+    changes: jsonb('changes').$type<ChangeLine[]>().notNull().default([]),
+    editorNotes: jsonb('editor_notes').$type<string[]>().notNull().default([]),
+    /** The one-line public change note the update is published with. */
+    publicNote: text('public_note'),
+    model: text('model'),
+    usage: jsonb('usage').$type<NewsUsage>(),
+    /** Why the preparation stopped (status failed). */
+    error: text('error'),
+    /** A call holds the preparation until then, so two calls never do the same step. */
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
+    preparedBy: uuid('prepared_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    readyAt: timestamp('ready_at', { withTimezone: true }),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decisionNote: text('decision_note'),
+    /** The record's revision that Approve saved. */
+    savedRevision: integer('saved_revision'),
+  },
+  (t) => [
+    check('update_proposals_status', sql`${t.status} IN ('preparing', 'ready', 'approved', 'discarded', 'stale', 'failed')`),
+    check('update_proposals_phase', sql`${t.phase} IN ('reread', 'search', 'read', 'compare', 'write', 'done')`),
+    check('update_proposals_written_by', sql`${t.writtenBy} IS NULL OR ${t.writtenBy} IN ('claude', 'sources_only')`),
+    check('update_proposals_public_note', sql`${t.publicNote} IS NULL OR char_length(${t.publicNote}) <= 300`),
+    uniqueIndex('update_proposals_open_key').on(t.incidentId).where(sql`${t.status} IN ('preparing', 'ready')`),
+    index('update_proposals_incident_idx').on(t.incidentId, t.createdAt),
+    index('update_proposals_status_idx').on(t.status, t.createdAt),
+  ],
 )
 
 export const sources = recordSchema.table(

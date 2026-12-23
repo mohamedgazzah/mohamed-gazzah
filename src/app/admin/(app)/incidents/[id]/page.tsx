@@ -5,6 +5,7 @@ import { RecordEditor } from '@/components/admin/RecordEditor'
 import { StatusPill } from '@/components/admin/StatusPill'
 import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { formatDate, formatPlace, formatTimestamp } from '@/lib/format'
+import { MAX_GIVEN_URLS } from '@/lib/prepared-update'
 import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { incidentPath } from '@/lib/slug'
 import { stateByFips } from '@/lib/states'
@@ -13,7 +14,9 @@ import { STAGE_LABEL, combinedAt, combinedFrom, orientPairs, pairWhy } from '@/s
 import { BLOCKER_MESSAGES, codeMessage } from '@/server/admin/errors'
 import { findDuplicates, loadDraft, loadWorkflowContext, type DuplicateCandidate } from '@/server/admin/incidents'
 import { can } from '@/server/admin/permissions'
+import { latestProposal, outcomeOf, updatePage, type UpdateProposal } from '@/server/admin/prepared-updates'
 import { requireUser } from '@/server/admin/session'
+import { prepareUpdateAction } from '../../../_actions/prepared-updates'
 import {
   excludeAction,
   publishAction,
@@ -25,6 +28,8 @@ import {
 } from '../../../_actions/records'
 
 export const metadata = { title: 'Record' }
+// Its actions carry a prepared update on in parts of about 80 seconds (src/app/admin/_actions/prepared-updates.ts), and the rewrite after the response.
+export const maxDuration = 300
 
 const DONE: Record<string, string> = {
   submitted: 'Submitted for review. A second editor will check it.',
@@ -35,6 +40,11 @@ const DONE: Record<string, string> = {
   restored: 'Restored to draft.',
   lead_drafted: 'Drafted from the lead. Read it, fix what needs fixing, then submit it for review.',
   lead_attached: 'The lead’s article was added to this record’s working copy. Read it, then submit it for review.',
+  update_published: 'Approved the prepared update and published it. The public page is updating now.',
+  update_republished: 'Approved the prepared update and published the record again. The public page is back and updating now.',
+  update_submitted:
+    'Saved the prepared update and sent it to the review queue: a second editor must approve it before it is published. Its public change-log note is filled in below for publishing.',
+  update_discarded: 'Discarded the prepared update. The record did not change; you can prepare another.',
 }
 
 /** After a vote on the combine page (src/app/admin/_actions/combine.ts), naming the other record. */
@@ -87,7 +97,13 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
         ? (DONE[sp.done] ?? (other ? COMBINE_DONE[sp.done]?.(other) : undefined))
         : undefined
   const stopped =
-    sp.done === 'lead_stopped' ? stoppedMessage(sp.step, sp.why) : sp.done === 'combine_stopped' ? stoppedMessage(sp.step, sp.why, 'on the combine page') : undefined
+    sp.done === 'lead_stopped'
+      ? stoppedMessage(sp.step, sp.why)
+      : sp.done === 'combine_stopped'
+        ? stoppedMessage(sp.step, sp.why, 'on the combine page')
+        : sp.done === 'update_stopped'
+          ? stoppedMessage(sp.step, sp.why, 'on the prepared update')
+          : undefined
   // Combining: a record combined into another is frozen; a live one may have duplicates to combine (senior editors only).
   const retiredInto = inc.combinedInto
   const [retiredAt, keptFrom] = await Promise.all([retiredInto ? combinedAt(inc.id) : null, combinedFrom(inc.id)])
@@ -101,6 +117,10 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
     inc.id,
     dupes.map((d) => d.id),
   )
+  // A prepared update (DECISIONS.md, item 100): for a record published at least once, live or not, and not combined into another.
+  const mayPrepare = can.review(me.role) && !!inc.firstPublishedAt && !retiredInto && status !== 'excluded'
+  const prepared = inc.firstPublishedAt ? await latestProposal(inc.id) : null
+  const preparedNote = prepared?.status === 'approved' && prepared.savedRevision === inc.revision ? prepared.publicNote : null
 
   return (
     <>
@@ -202,6 +222,8 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
         </section>
       ) : null}
 
+      {mayPrepare ? <PreparedUpdatePanel incidentId={inc.id} proposal={prepared} live={!!ctx.live} /> : null}
+
       <section aria-labelledby="wf-h" className="card mt-6 space-y-4 p-4 sm:p-5">
         <h2 id="wf-h" className="text-xl">
           Workflow
@@ -283,7 +305,20 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
                   <label htmlFor="note" className="label">
                     Public change-log note (one line)
                   </label>
-                  <input id="note" name="note" required className="control" placeholder="Updated legal status after arraignment." />
+                  <input
+                    id="note"
+                    name="note"
+                    required
+                    className="control"
+                    placeholder="Updated legal status after arraignment."
+                    defaultValue={preparedNote ?? undefined}
+                    aria-describedby={preparedNote ? 'note-hint' : undefined}
+                  />
+                  {preparedNote ? (
+                    <p id="note-hint" className="hint mt-1">
+                      From the prepared update approved for this revision.
+                    </p>
+                  ) : null}
                 </div>
               ) : (
                 <p className="hint">The first public change-log entry will read “Published.”</p>
@@ -433,5 +468,56 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
         </div>
       </section>
     </>
+  )
+}
+
+/**
+ * A prepared update of this record (DECISIONS.md, item 100): where the latest
+ * one stands, with a link to it, and the form to prepare one. Editors.
+ */
+function PreparedUpdatePanel({ incidentId, proposal: p, live }: { incidentId: string; proposal: UpdateProposal | null; live: boolean }) {
+  const open = p?.status === 'preparing' || p?.status === 'ready'
+  let line: string
+  if (!p) line = 'None prepared yet.'
+  else if (p.status === 'preparing') line = `Being prepared: ${outcomeOf(p).message}`
+  else if (p.status === 'ready')
+    line = `Ready to read and vote on${p.writtenBy === 'sources_only' ? ' (the new sources added, not rewritten)' : ''}, since ${formatTimestamp(p.readyAt)}.`
+  else if (p.status === 'approved') line = `The last one was approved ${formatTimestamp(p.decidedAt)}.`
+  else if (p.status === 'discarded') line = `The last one was discarded ${formatTimestamp(p.decidedAt)}${p.decisionNote ? `: ${p.decisionNote}` : '.'}`
+  else if (p.status === 'stale') line = 'The last one is out of date: the record changed after it was prepared.'
+  else line = `The last one stopped: ${p.error ?? 'on an error'}.`
+  return (
+    <section aria-labelledby="prepared-h" className="card mt-6 space-y-3 p-4 sm:p-5">
+      <h2 id="prepared-h" className="text-xl">
+        Prepared update
+      </h2>
+      <p className="hint">
+        The record read again from its sources, with the coverage found since, and written again whole: for you to read, field by field, and vote on. Nothing
+        changes until you approve it{live ? '' : '; once it is approved and published, the record is public again'}.
+      </p>
+      <p className="text-base">{line}</p>
+      {p ? (
+        <p>
+          <Link href={updatePage(incidentId)} className={open ? 'btn min-h-9' : ''}>
+            {p.status === 'ready' ? 'Read the prepared update' : p.status === 'preparing' ? 'Open the preparation' : 'Open the last prepared update'}
+          </Link>
+        </p>
+      ) : null}
+      {open ? null : (
+        <ActionForm action={prepareUpdateAction} submitLabel="Prepare an update" pendingLabel="Starting…" className="max-w-xl space-y-2">
+          <input type="hidden" name="id" value={incidentId} />
+          <div>
+            <label htmlFor="prepare-urls" className="label">
+              Article addresses to read as well (optional, up to {MAX_GIVEN_URLS}, one per line)
+            </label>
+            <textarea id="prepare-urls" name="urls" rows={3} className="control" aria-describedby="prepare-hint" />
+            <p id="prepare-hint" className="hint mt-1">
+              Its sources are read again, Google News and GDELT are searched from three days before the incident to now, and Claude writes the record again
+              from every source. It takes a few minutes; its page carries it on while open.
+            </p>
+          </div>
+        </ActionForm>
+      )}
+    </section>
   )
 }

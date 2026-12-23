@@ -454,6 +454,42 @@ after each save.
          an article, up to about $0.03; regrouping adds at most 8 comparisons a morning (about
          $0.08) plus 2 for each further pass, and none once every lead has been compared.
 
+   11. **Prepared updates** (DECISIONS.md, item 100; needs the Anthropic key; **paid**, about
+       $0.30–1 an update: a reading and a comparison for each article found, at most 12, and one
+       long rewrite). Nothing to set up. A published record, live or unpublished, can be read
+       again from its sources and the coverage found since, and written again whole, for an
+       editor to read field by field and approve or discard. An editor starts it from the record's
+       page ("Prepare an update", with up to five article addresses to read as well); the
+       update's page carries it on while it is open, and its cost is shown there. The job does
+       the same as the news scan's account, called again and again until it answers
+       `"next": "done"` (the loop also stops on an answer without `next`, an error):
+
+       ```
+       url="https://your-domain.org/api/jobs/prepare-update?id=US-2026-0006&urls=https://example.org/a,https://example.org/b"
+       while true; do
+         out=$(curl -s --max-time 100 -H "Authorization: Bearer $CRON_SECRET" "$url")
+         echo "$out"
+         case "$out" in
+           *'"next":"wait"'*) sleep 15 ;;
+           *'"next":"continue"'*) sleep 2 ;;
+           *) break ;;
+         esac
+       done
+       ```
+
+       Each call answers within about 80 seconds, under Cloudflare's limit, and carries on from
+       where the last stopped: the record's sources read again, Google News and GDELT searched
+       from three days before the incident to now, the articles found read and compared with the
+       record, then the record written again. The rewrite runs after the call's answer, within
+       the function's 300 seconds: meanwhile the job answers `"next": "wait"` (call again in about
+       15 seconds). `urls` is optional; `&restart=1` sets an open one aside and starts again. It
+       answers 400 for a bad id or address, 404 for an unknown record, 409 for one that cannot
+       have an update (never published, combined into another, excluded), 503 without the
+       Anthropic key, and 502 if it stopped: a preparation that failed says why in its `message`,
+       and calling again prepares it anew; after an error (`error`), calling again carries on. The
+       leads inbox lists the updates ready for a vote. Nothing in the record changes until an
+       editor approves one.
+
 ## 9. Launch
 
 Until launch every response carries `X-Robots-Tag: noindex` and robots.txt does not list the

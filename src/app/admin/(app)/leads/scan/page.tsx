@@ -6,11 +6,9 @@ import { RELEVANCE_LABELS } from '@/lib/news-assessment'
 import { listScanCandidates, scanSummary } from '@/server/admin/news'
 import { requireUser } from '@/server/admin/session'
 import { DEFAULT_SCAN_MODEL } from '@/server/jobs/news/assess'
+import { LIST_PRICES_NAME, listPriceCost } from '@/server/jobs/news/cost'
 
 export const metadata = { title: 'Morning news scan' }
-
-// Claude Opus 5.5 list prices per million tokens: input, output, cache read, cache write (5 minutes).
-const OPUS_5_5 = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }
 
 export default async function ScanLogPage(props: PageProps<'/admin/leads/scan'>) {
   await requireUser('editor')
@@ -22,7 +20,7 @@ export default async function ScanLogPage(props: PageProps<'/admin/leads/scan'>)
   const ai = process.env.NEWS_SCAN_AI !== 'off' && !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN)
   const auto = autopublishSettings()
   const t = summary.tokens
-  const cost = (t.input * OPUS_5_5.input + t.output * OPUS_5_5.output + t.cacheRead * OPUS_5_5.cacheRead + t.cacheWrite * OPUS_5_5.cacheWrite) / 1_000_000
+  const cost = listPriceCost(model, t)
 
   return (
     <>
@@ -74,7 +72,7 @@ export default async function ScanLogPage(props: PageProps<'/admin/leads/scan'>)
         <p className="mt-2 text-sm text-muted tabular">
           Tokens: {formatNumber(t.input)} input, {formatNumber(t.cacheRead)} cached input read, {formatNumber(t.cacheWrite)} written to cache,{' '}
           {formatNumber(t.output)} output
-          {model === 'claude-opus-5-5' && t.input + t.output > 0 ? ` · about $${cost.toFixed(2)} at Claude Opus 5.5 list prices` : ''}.
+          {cost !== null && t.input + t.output > 0 ? ` · about $${cost.toFixed(2)} at ${LIST_PRICES_NAME}` : ''}.
         </p>
       </section>
 

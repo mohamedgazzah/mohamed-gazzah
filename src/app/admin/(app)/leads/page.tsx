@@ -8,11 +8,14 @@ import { stateByFips } from '@/lib/states'
 import { STAGE_LABEL, openDuplicatePairs, pairWhy } from '@/server/admin/combine'
 import { autoClosedCount, listLeads, type LeadFilter } from '@/server/admin/leads'
 import { can } from '@/server/admin/permissions'
+import { readyCount, readyProposals } from '@/server/admin/prepared-updates'
 import { requireUser } from '@/server/admin/session'
 import { addLeadAction } from '../../_actions/manage'
 
 /** Possible duplicate pairs listed at the top of the inbox, the most recent first. */
 const PAIRS_SHOWN = 20
+/** Prepared updates ready for a vote, listed beside them, the most recent first. */
+const UPDATES_SHOWN = 10
 
 export const metadata = { title: 'Leads' }
 
@@ -44,10 +47,12 @@ export default async function LeadsPage(props: PageProps<'/admin/leads'>) {
     typeof sp.status === 'string' && (LEAD_STATUSES as readonly string[]).includes(sp.status) ? (sp.status as LeadStatus) : sp.status === 'all' ? 'all' : sp.status === 'auto_closed' ? 'auto_closed' : 'new'
   // Published records that may be one incident, for those who may combine them (senior editors; in one-editor mode, the only editor).
   // One more pair than is shown, to say when there are more (each one combined or set aside makes room for the next).
-  const [rows, autoClosed, pairs] = await Promise.all([
+  const [rows, autoClosed, pairs, updates, updatesReady] = await Promise.all([
     listLeads(filter),
     autoClosedCount(),
     can.publish(me.role) ? openDuplicatePairs({ limit: PAIRS_SHOWN + 1 }) : [],
+    readyProposals(UPDATES_SHOWN),
+    readyCount(),
   ])
   const record = typeof sp.record === 'string' && isRecordId(sp.record) ? sp.record : null
   const done = outcome(sp.done, record)
@@ -77,6 +82,31 @@ export default async function LeadsPage(props: PageProps<'/admin/leads'>) {
       <p className="mt-2 text-base">
         <Link href="/admin/leads/scan">Morning news scan: every article read, including the ones it skipped</Link>
       </p>
+      {updates.length ? (
+        <section aria-labelledby="updates-h" className="card mt-4 p-4">
+          <h2 id="updates-h" className="text-lg">
+            Prepared updates: {updatesReady} ready
+          </h2>
+          <p className="hint mt-1">
+            Published records read again from their sources and the coverage found since, and written again whole. Open one to read it field by field, then
+            approve it or discard it.
+          </p>
+          <ul className="mt-2 space-y-3 text-base">
+            {updates.map((u) => (
+              <li key={u.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule pt-3">
+                <span className="min-w-0">
+                  <Link href={`/admin/incidents/${u.incidentId}`}>{u.incidentId}</Link> — {u.title}
+                  {u.readyAt ? <span className="block text-sm text-muted">Ready since {formatTimestamp(u.readyAt)}</span> : null}
+                </span>
+                <Link href={`/admin/incidents/${u.incidentId}/update`} className="btn min-h-9">
+                  Read the update
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {updatesReady > updates.length ? <p className="hint mt-2">The {UPDATES_SHOWN} most recent are listed; each one decided makes room for the next.</p> : null}
+        </section>
+      ) : null}
       {pairs.length ? (
         <section aria-labelledby="pairs-h" className="card mt-4 p-4">
           <h2 id="pairs-h" className="text-lg">

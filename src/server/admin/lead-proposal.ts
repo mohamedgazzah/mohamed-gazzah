@@ -722,6 +722,8 @@ export function attachToRecord(
     keepLevel?: boolean
     /** Legal steps are added from this date on (default: the record's latest legal event, else the incident): reports of one incident added together share one window (./lead-group.ts). */
     stepsFrom?: { date: string; what: string }
+    /** How the editor notes name where the article came from (default: "Lead" and the lead's id). */
+    noteLabel?: string
   },
 ): Attachment {
   const newId = input.newId ?? randomUUID
@@ -906,9 +908,10 @@ export function attachToRecord(
     return { ...bare, skipped: [...bare.skipped, 'The rest of what the article reports (legal steps, statements, agencies) could not be added; the editor can add it.'] }
   }
 
+  const label = input.noteLabel ?? `Lead ${input.leadId}`
   const notes = [
-    changes.length ? `Lead ${input.leadId} (${input.article.url}): ${changes.join(' ')}` : null,
-    ...readingNotes(a, true).map((l) => `Lead ${input.leadId}: ${l}`),
+    changes.length ? `${label} (${input.article.url}): ${changes.join(' ')}` : null,
+    ...readingNotes(a, true).map((l) => `${label}: ${l}`),
   ].filter((l): l is string => !!l)
   for (const line of notes) if (draft.editorNotes.length + line.length < 19_000) draft.editorNotes = draft.editorNotes ? `${draft.editorNotes}\n${line}` : line
   const publicNote = said.length ? asSentence(ucfirst(listOf(said))).slice(0, 300) : ''

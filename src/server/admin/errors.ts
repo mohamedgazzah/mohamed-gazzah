@@ -43,6 +43,19 @@ const MESSAGES: Record<string, string> = {
   combine_requires_live_records: 'Both records must be published to be combined.',
   combine_sources_missing: 'The kept record’s published version must cite every source of the other record first, so that nothing is lost.',
   combine_via_combine_incidents_only: 'Records are combined only through the combine step.',
+  update_starts_preparing: 'A prepared update starts empty and is filled in as it is prepared.',
+  update_actor_mismatch: 'A prepared update is recorded by the signed-in editor.',
+  update_requires_editor: 'Only editors, senior editors and admins can prepare, approve or discard an update.',
+  update_record_combined: 'This record was combined into another; prepare the update of that record instead.',
+  update_requires_published_record: 'Only a record that has been published can have a prepared update.',
+  update_demo_record: 'Demonstration records cannot have a prepared update here.',
+  update_revision_mismatch: 'The record changed after this update was prepared. Prepare it again.',
+  update_proposal_fields_are_permanent: 'A prepared update’s record, revision and preparer never change.',
+  update_proposal_is_final: 'This prepared update was already decided.',
+  update_ready_is_frozen: 'A prepared update cannot change once it is ready to vote on.',
+  update_status_change_not_allowed: 'A prepared update cannot move to that status from where it is.',
+  update_not_stale: 'This prepared update is not out of date.',
+  update_ready_requires_proposal: 'A prepared update is ready only once the updated record is written.',
 }
 
 /** Codes whose message from the database carries details worth showing after the plain words. */
@@ -51,6 +64,7 @@ const WITH_DETAILS = new Set(['combine_requires_live_records', 'combine_sources_
 /** CHECK constraints an editor can run into, in plain words. */
 const CONSTRAINTS: Record<string, string> = {
   incidents_combined_unpublished: 'This record was combined into another and can no longer be changed.',
+  update_proposals_open_key: 'An update of this record is already being prepared or is ready.',
   incidents_combined_not_self: 'A record cannot be combined into itself.',
 }
 

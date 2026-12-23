@@ -424,10 +424,12 @@ async function settleLead(user: SessionUser, lead: Lead, decision: TriageDecisio
 
 /**
  * Submit, approve and publish, as far as the rules allow: with one editor, all
- * three, the vote standing for the review; otherwise it waits in the review
- * queue. Stops at the first step the database or the workflow refuses.
+ * three, the vote standing for the review (recorded with `comment`, which says
+ * where the vote was cast); otherwise it waits in the review queue. Stops at
+ * the first step the database or the workflow refuses. Also used by the vote
+ * on a prepared update (./prepared-updates.ts).
  */
-async function carryThrough(user: SessionUser, id: string, note: string): Promise<Omit<VoteResult, 'newSourceIds'>> {
+export async function carryThrough(user: SessionUser, id: string, note: string, comment: string = VOTE_COMMENT): Promise<Omit<VoteResult, 'newSourceIds'>> {
   const stop = (step: 'submit' | 'approve' | 'publish', err: unknown) => {
     const why = dbErrorCode(err) ?? (err instanceof WorkflowError ? 'workflow' : 'error')
     if (why === 'error') console.error(`[leads] approving ${id} stopped at ${step}`, err)
@@ -440,7 +442,7 @@ async function carryThrough(user: SessionUser, id: string, note: string): Promis
   }
   if (!can.publish(user.role) || (await soleEditorId()) !== user.id) return { result: 'submitted', id }
   try {
-    await reviewIncident(user, id, 'approved', CONFIRMED_BY_VOTE, VOTE_COMMENT)
+    await reviewIncident(user, id, 'approved', CONFIRMED_BY_VOTE, comment)
   } catch (err) {
     return stop('approve', err)
   }

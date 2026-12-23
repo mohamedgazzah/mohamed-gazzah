@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ActionForm } from '@/components/admin/ActionForm'
+import { FieldTable } from '@/components/admin/FieldTable'
 import { IncidentView } from '@/components/IncidentView'
 import { REVIEW_CHECKLIST, WORKFLOW_STATUS_META } from '@/db/enums'
 import { draftToView } from '@/lib/draft-view'
@@ -88,7 +89,17 @@ export default async function CombinePage(props: PageProps<'/admin/incidents/[id
                   <IncidentView data={{ ...draftToView(view.combined, cases), combined: [{ id: retire.id, date: todayIso() }] }} preview />
                 </div>
               </section>
-              <FieldTable view={view} />
+              <FieldTable
+                rows={view.rows}
+                before={[
+                  { heading: keep.id, field: 'keep' },
+                  { heading: retire.id, field: 'retire' },
+                ]}
+                after="Combined"
+                label="The two records and the combined record, field by field"
+                caption="Each field in the two records and in the combined record"
+                hint={`Fields the combination changes in ${keep.id} are marked.`}
+              />
             </>
           ) : null}
 
@@ -155,55 +166,6 @@ function RecordBox({ side, role }: { side: CombineSideView; role: string }) {
       </dl>
       <p className="mt-2 text-base">{d.summary}</p>
     </div>
-  )
-}
-
-function FieldTable({ view }: { view: CombineView }) {
-  return (
-    <section aria-labelledby="fields-h" className="card p-4 sm:p-6">
-      <h2 id="fields-h" className="text-xl">
-        Field by field
-      </h2>
-      <p className="hint mt-1">Fields the combination changes in {view.keep.id} are marked.</p>
-      <div className="table-scroll mt-3" role="region" aria-label="The two records and the combined record, field by field" tabIndex={0}>
-        {/* Fixed columns: the three versions share the width (the combined one is never pushed out of view); a phone scrolls the table. */}
-        <table className="data-table min-w-[44rem] table-fixed">
-          <caption className="sr-only">Each field in the two records and in the combined record</caption>
-          <colgroup>
-            <col className="w-36" />
-            <col />
-            <col />
-            <col />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col">Field</th>
-              <th scope="col">{view.keep.id}</th>
-              <th scope="col">{view.retire.id}</th>
-              <th scope="col">Combined</th>
-            </tr>
-          </thead>
-          <tbody>
-            {view.rows.map((r) => (
-              <tr key={r.label}>
-                <th scope="row">{r.label}</th>
-                <td className="break-words">{r.keep}</td>
-                <td className="break-words">{r.retire}</td>
-                <td className="break-words">
-                  {r.changed ? (
-                    <>
-                      <span className="font-semibold">{r.combined}</span> <span className="text-sm text-accent">Changed</span>
-                    </>
-                  ) : (
-                    r.combined
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
   )
 }
 
