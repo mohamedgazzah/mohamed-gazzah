@@ -64,7 +64,7 @@ import { DEFAULT_CALL_LIMITS, DEFAULT_SCAN_MODEL, MIN_CALL_MS, addUsage, assessA
 import { attachGate, autopublishGate, buildAutoRecord, findingUpdate, newSource } from './autopublish'
 import { attachToRecord, judgeSameIncident, loadMatchTargets } from './coverage'
 import { GDELT_POLICY, fetchFeeds, readArticleText, type ArticleRead, type FeedItem, type GdeltPolicy } from './feeds'
-import { groupKey, groupTarget, joinGroup, knownIncidents, leadIdForKey, namedTheSame, openGroups, possibleGroups, rankMembers, recordsNear, regroupLeads } from './groups'
+import { groupKey, groupTarget, inboxRegister, joinGroup, knownKept, leadIdForKey, namedTheSame, openGroups, possibleGroups, rankMembers, recordsNear, regroupLeads } from './groups'
 import { sortInbox } from './sort'
 import { GOOGLE_NEWS_PREFIX, headlineKey, isBlueskyPostUrl, isGoogleNewsLink, keywordMatch, normalizeUrl } from './parse'
 import { findPublisherArticle, publisherHeadline } from './resolve'
@@ -769,6 +769,12 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
   const { result, client, model, fetchImpl, budget } = ctx
   const today = todayIso(ctx.now())
   let publishedRecently = ctx.auto.enabled ? await ctx.auto.cap.counted(adminDb()) : 0
+  // Every incident known as the pass begins, given with each article it reads, so each is placed in the incident
+  // it reports (DECISIONS.md, item 104); one list for the whole pass, cached with the instructions. The leads the
+  // pass makes are listed after it (on the process's clock, as the database's, with a margin: those already listed are left out).
+  const registerAt = new Date(Date.now() - 60_000)
+  const register = client ? await inboxRegister(adminDb(), today) : []
+  const listed = new Set(register.map((k) => k.id))
 
   /** Back to wait, unread, its try not counted: the model could not be used (result.aiError). */
   const putBack = (c: Candidate) => finish(c, 'pending', { attempts: c.attempts - 1, note: `Not read yet: the model could not be used (${result.aiError}).` })
@@ -1075,12 +1081,12 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
     }
     // Another article's call was refused while this page loaded.
     if (result.aiError) return putBack(c)
-    // The incidents already known that it may report, listed with it (a follow-up story often names neither the place nor the date).
-    const known = await knownIncidents(adminDb(), { headline: publisherHeadline(c.headline, c.outlet), text: read.text, day: fallbackDay, excludeLeadIds: c.leadId ? [c.leadId] : [] })
+    // Every incident known that it may report, listed with it (a follow-up story often names neither the place nor the date), and those this pass found since.
+    const since = await inboxRegister(adminDb(), today, { createdSince: registerAt, exclude: listed })
     const res = await assessArticle(
       client,
       model,
-      { headline: c.headline, outlet: read.meta?.siteName ?? c.outlet, url: c.url, publishedAt: c.publishedAt?.toISOString() ?? null, text: read.text, today, known: known.lines },
+      { headline: c.headline, outlet: read.meta?.siteName ?? c.outlet, url: c.url, publishedAt: c.publishedAt?.toISOString() ?? null, text: read.text, today, known: register, knownSince: since },
       // With a time to answer by, the reading leaves time for a comparison after it.
       ctx.endBy === undefined ? ctx.limits : { ...ctx.limits, endBy: ctx.endBy - COMPARE_RESERVE_MS },
     )
@@ -1110,7 +1116,7 @@ export async function readArticles(ctx: ReadContext): Promise<void> {
       ...a,
       possible_duplicates: possibleDuplicates,
       possible_groups: nearGroups,
-      known: known.lines.map((k) => k.id),
+      ...knownKept(a.known_incident, [...register, ...since]),
       article: articleDetails(c, read, foundVia),
     }
     await handleReading(c, { assessment: stored, model: res.model, usage: res.usage, note: lookupNote }, read)

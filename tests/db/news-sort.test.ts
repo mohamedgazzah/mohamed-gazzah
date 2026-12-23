@@ -1,22 +1,27 @@
 /**
- * The inbox sorted into incidents (DECISIONS.md, item 102), against a
- * stand-in model: three leads the scan made for one attack on a mosque (the
- * station's full report, a mayor's reaction and a vigil, both from their
- * headlines) become one lead with all three articles; a British item is set
- * aside as outside the United States; a lead an editor triaged, and one in
- * another state, are left as they are. A dry run changes nothing.
+ * The inbox sorted into incidents (DECISIONS.md, items 102 and 104), against a
+ * stand-in model that says which incident each lead reports: three leads the
+ * scan made for one attack on a mosque (the station's full report, a mayor's
+ * reaction and a vigil, both from their headlines; the vigil tied to the
+ * mayor's, the mayor's to the station's) become one lead with all three
+ * articles; a British item is set aside as outside the United States; a lead
+ * an editor triaged, and one in another state, are left as they are. A dry
+ * run changes nothing. A tie the model is unsure of is left to the editors,
+ * who file the lead under that incident ("Same incident as").
  */
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, inArray, like, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { adminDb } from '@/db/admin'
 import { NEWS_SCAN_ACTOR_ID, auditLog, leads, newsCandidates } from '@/db/schema'
 import { AUTO_CLOSED_REASON_PREFIX, type StoredAssessment } from '@/lib/news-assessment'
+import { WorkflowError } from '@/server/admin/incidents'
+import { sameIncidentAs, sameIncidentOptions } from '@/server/admin/leads'
 import type { SessionUser } from '@/server/admin/session'
 import { SORT_PROMPT, type IncidentSort, type ScanClient } from '@/server/jobs/news/assess'
 import { groupKey } from '@/server/jobs/news/groups'
 import { dryRunAnswer, sortDue, sortInbox } from '@/server/jobs/news/sort'
-import { NOT_STATED } from '../fixtures/news'
+import { NOT_STATED, messageText, type MessageContent } from '../fixtures/news'
 import { makeUser } from './helpers'
 
 const TAG = `${randomUUID().replace(/-/g, '').slice(0, 8)}sort`
@@ -63,24 +68,44 @@ async function scanLead(name: string, a: StoredAssessment, opts: { triagedBy?: s
   return { lead: lead!, candidate: candidate!, key: groupKey(lead!.id) }
 }
 
-/** The stand-in model: of this file's leads, those about the mosque in Milwaukee are one incident; the British one is abroad. */
-function model(extra: { incidents?: IncidentSort['incidents']; meanwhile?: () => Promise<unknown> } = {}): ScanClient & { calls: string[] } {
+type Answer = IncidentSort['leads'][number]
+
+/**
+ * The stand-in model: of this file's leads, those about the mosque in
+ * Milwaukee report the station's incident (the vigil's tied to the mayor's,
+ * while it is listed); the British one is abroad; every other lead is its own
+ * incident. `ties` replace what it says of a lead.
+ */
+function model(extra: { ties?: Answer[]; meanwhile?: () => Promise<unknown> } = {}): ScanClient & { calls: string[] } {
   const calls: string[] = []
   const usage = { input_tokens: 2000, output_tokens: 300, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
   return {
     calls,
     beta: {
       messages: {
-        parse: (async (params: { system: { text: string }[]; messages: { content: string }[] }) => {
+        parse: (async (params: { system: { text: string }[]; messages: { content: MessageContent }[] }) => {
           expect(params.system[0]!.text).toBe(SORT_PROMPT)
-          const text = params.messages[0]!.content
+          const text = messageText(params.messages[0]!.content)
           calls.push(text)
-          const blocks = [...text.matchAll(/<lead id="([^"]+)">([\s\S]*?)<\/lead>/g)].filter((m) => m[2]!.includes(TAG))
-          const keysWith = (word: string) => blocks.filter((m) => m[2]!.includes(word)).map((m) => m[1]!)
-          const answer: IncidentSort = {
-            incidents: [{ leads: [...keysWith('Milwaukee'), ...keysWith('mosque attack'), ...keysWith('Vigil')], record: 'none', confidence: 'medium', reason: 'The same shooting at a Milwaukee mosque.' }, ...(extra.incidents ?? [])],
-            set_aside: keysWith('Westminster').map((k) => ({ lead: k, why: 'outside_us' as const, confidence: 'high' as const, reason: 'Threats to mosques in London.' })),
+          const blocks = [...text.matchAll(/<lead id="([^"]+)">([\s\S]*?)<\/lead>/g)]
+          const keyWith = (word: string) => blocks.find((m) => m[2]!.includes(TAG) && m[2]!.includes(word))?.[1]
+          const root = keyWith('Gunman kills volunteer guard')
+          const answers = new Map<string, Answer>()
+          for (const [, key, body] of blocks) {
+            const mine = body!.includes(TAG)
+            const milwaukee = mine && /Milwaukee|mosque attack|Vigil/.test(body!)
+            const to = body!.includes('Vigil honors') ? (keyWith('mosque attack') ?? root) : root
+            answers.set(
+              key!,
+              mine && body!.includes('Westminster')
+                ? { lead: key!, incident: 'outside_us', confidence: 'high', reason: 'Threats to mosques in London.' }
+                : milwaukee && to && key !== root
+                  ? { lead: key!, incident: to, confidence: 'medium', reason: 'The same shooting at a Milwaukee mosque.' }
+                  : { lead: key!, incident: 'own', confidence: 'high', reason: '' },
+            )
           }
+          for (const t of extra.ties ?? []) answers.set(t.lead, t)
+          const answer: IncidentSort = { leads: [...answers.values()] }
           // What the scan does while the model sorts, such as an article joining a lead.
           await extra.meanwhile?.()
           return { stop_reason: 'end_turn', parsed_output: answer, model: 'claude-opus-5-5', usage }
@@ -101,6 +126,11 @@ let late: Awaited<ReturnType<typeof scanLead>>
 
 beforeAll(async () => {
   editor = await makeUser('editor', `Sort editor ${TAG}`)
+  // Leads other files left open, closed by an editor first: the sort lists every open lead, and this file's checks are of its own.
+  await adminDb()
+    .update(leads)
+    .set({ status: 'out_of_scope', triagedBy: editor.id, triagedAt: new Date(), triageReason: 'A test lead another file left open, closed so the sort lists only this file’s.' })
+    .where(and(eq(leads.status, 'new'), isNull(leads.triagedBy)))
   station = await scanLead(
     'Gunman kills volunteer guard at Milwaukee mosque',
     reading({
@@ -167,7 +197,15 @@ describe('sorting the inbox into incidents', () => {
     const entry = await lastSort()
     expect(entry.details).toMatchObject({ ok: true, dry_run: true, merged: 0, plan: { merges: [expect.objectContaining({ into: expect.stringContaining(station.key) })] } })
     // The model's answer is kept, for the plan to be applied as it was checked.
-    expect(entry.details).toMatchObject({ answer: { incidents: [expect.objectContaining({ leads: expect.arrayContaining([station.key, mayor.key, vigil.key]) })], set_aside: [expect.objectContaining({ lead: london.key })] } })
+    expect(entry.details).toMatchObject({
+      answer: {
+        leads: expect.arrayContaining([
+          expect.objectContaining({ lead: mayor.key, incident: station.key }),
+          expect.objectContaining({ lead: vigil.key, incident: mayor.key }),
+          expect.objectContaining({ lead: london.key, incident: 'outside_us' }),
+        ]),
+      },
+    })
   })
 
   it('applies the dry run’s plan with no new call: joins the leads of one incident, sets aside the British one, and leaves the rest', async () => {
@@ -234,14 +272,14 @@ describe('sorting the inbox into incidents', () => {
   it('is safe to repeat, and never joins leads in different states', async () => {
     // The model now also says the station's lead and Oregon's are one incident: they are in different states.
     const res = await sortInbox({
-      client: model({ incidents: [{ leads: [station.key, portland.key], record: 'none', confidence: 'high', reason: 'Two mosques.' }] }),
+      client: model({ ties: [{ lead: station.key, incident: portland.key, confidence: 'high', reason: 'Two mosques.' }] }),
       model: 'claude-opus-5-5',
       now: () => NOW,
       limits: { timeoutMs: 10_000, maxRetries: 0 },
       force: true,
     })
     expect(res).toMatchObject({ ran: true, merged: 0, setAside: 0 })
-    expect(res.skipped).toContain(`${station.key}, ${portland.key}: in different states, so different incidents`)
+    expect(res.skipped).toContain(`${station.key} and ${portland.key}: in different states, so different incidents`)
     expect(await leadOf(portland.lead.id)).toMatchObject({ status: 'new' })
     expect((await articles()).filter((c) => c.leadId === station.lead.id)).toHaveLength(3)
   })
@@ -278,6 +316,62 @@ describe('sorting the inbox into incidents', () => {
     expect(res.setAside).toBe(0)
     expect(await leadOf(statement.lead.id)).toMatchObject({ status: 'new', triagedBy: null })
     expect((await articles()).filter((c) => c.leadId === statement.lead.id).every((c) => c.status === 'lead')).toBe(true)
+  })
+
+  it('leaves a tie it is unsure of to the editors, who can file the lead under that incident', async () => {
+    const rally = await scanLead('Hundreds rally against hate in the city', reading())
+    const res = await sortInbox({
+      client: model({ ties: [{ lead: rally.key, incident: station.key, confidence: 'low', reason: 'Perhaps a rally after the shooting.' }] }),
+      model: 'claude-opus-5-5',
+      now: () => NOW,
+      limits: { timeoutMs: 10_000, maxRetries: 0 },
+    })
+    expect(res).toMatchObject({ ran: true, merged: 0 })
+    expect(res.plan!.suggestions).toEqual([{ lead: rally.lead.id, otherLead: station.lead.id, reason: 'Perhaps a rally after the shooting.' }])
+    expect(await leadOf(rally.lead.id)).toMatchObject({ status: 'new', triagedBy: null })
+    const [kept] = (await articles()).filter((c) => c.id === rally.candidate.id)
+    expect(kept!.assessment?.sort_check).toEqual({ at: NOW.toISOString(), maybe: { id: station.key, reason: 'Perhaps a rally after the shooting.' } })
+    expect((await lastSort()).details).toMatchObject({ plan: { suggestions: [expect.objectContaining({ lead: expect.stringContaining(rally.key), may_be: expect.stringContaining(station.key) })] } })
+
+    // The lead's page offers that incident first; the editor says it is the same.
+    const options = await sameIncidentOptions(await leadOf(rally.lead.id))
+    expect(options.leads[0]).toMatchObject({ id: station.lead.id, key: station.key, why: expect.stringContaining('Perhaps a rally after the shooting.') })
+    expect(options.record).toBeNull()
+    // Only to another open lead the scan made.
+    const refused = async (other: string) => sameIncidentAs(editor, rally.lead.id, other).then(() => null, (e: unknown) => (e instanceof WorkflowError ? e.message : String(e)))
+    expect(await refused(rally.key)).toBe('That is this lead.')
+    expect(await refused(triaged.key)).toMatch(/is not an open lead of the news scan/)
+    expect(await refused('LEAD-00000000')).toMatch(/^No open lead has the id LEAD-00000000/)
+    expect(await sameIncidentAs(editor, rally.lead.id, `https://example.org/admin/leads/${station.lead.id}`)).toEqual({ into: station.lead.id })
+
+    expect(await leadOf(rally.lead.id)).toMatchObject({ status: 'duplicate', triagedBy: editor.id, triageReason: `The same incident as lead ${station.lead.id}: an editor filed its articles there.` })
+    const moved = (await articles()).find((c) => c.id === rally.candidate.id)!
+    expect(moved).toMatchObject({ leadId: station.lead.id, status: 'lead' })
+    expect(await leadOf(station.lead.id)).toMatchObject({ status: 'new', triagedBy: null })
+    // By the editor's account, never the scan's.
+    const logged = await adminDb().select().from(auditLog).where(and(inArray(auditLog.entityId, [rally.lead.id, station.lead.id]), sql`${auditLog.details}->>'via' = 'inbox_same_incident'`))
+    expect(logged.map((a) => [a.action, a.actorId]).sort()).toEqual([
+      ['lead.duplicate', editor.id],
+      ['lead.grouped', editor.id],
+    ])
+    // Once triaged, it cannot be filed again.
+    expect(await refused(station.key)).toMatch(/already been triaged/)
+  })
+
+  it('sorts once at a time: a second sort started meanwhile changes nothing, and calls no model', async () => {
+    const opts = { model: 'claude-opus-5-5', now: () => NOW, limits: { timeoutMs: 10_000, maxRetries: 0 }, force: true }
+    let meanwhile: Awaited<ReturnType<typeof sortInbox>> | undefined
+    const res = await sortInbox({ ...opts, client: model({ meanwhile: async () => (meanwhile = await sortInbox({ ...opts, client: noCalls })) }) })
+    expect(res).toMatchObject({ ran: true, error: null })
+    expect(meanwhile).toMatchObject({ ran: false, busy: true, merged: 0 })
+    // Once it is done, the next sort runs.
+    const next = await sortInbox({ ...opts, client: model() })
+    expect(next).toMatchObject({ ran: true })
+    expect(next.busy).toBeUndefined()
+    // A dry run holds nothing, so it runs while a sort does.
+    let dry: Awaited<ReturnType<typeof sortInbox>> | undefined
+    await sortInbox({ ...opts, client: model({ meanwhile: async () => (dry = await sortInbox({ ...opts, client: model(), dryRun: true })) }) })
+    expect(dry).toMatchObject({ ran: true })
   })
 
   it('reports a call that failed and changes nothing', async () => {

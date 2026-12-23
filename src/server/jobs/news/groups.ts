@@ -8,11 +8,15 @@
  * later reports reach it as they always have (./coverage.ts, and
  * leads.matched_incident_id for the editors).
  *
- *  - knownIncidents(): the short list of known incidents given with each
- *    reading and each comparison: records on the site and open groups, chosen
- *    by a date window and by wording (pg_trgm), with the most serious recent
- *    ones, so a follow-up story that does not name the place (an honor for the
- *    victims, a vigil, a funeral) is tied to its incident.
+ *  - inboxRegister(): every incident known, given with each reading (item
+ *    104): the records on the site of the last fifteen months and every open
+ *    group, so an article is placed in the incident it reports, and a
+ *    follow-up story that does not name the place (an honor for the victims,
+ *    a vigil, a funeral) is tied to its incident whatever its wording.
+ *  - knownIncidents(): the short list of known incidents a lead is compared
+ *    with when the leads are regrouped: records on the site and open groups,
+ *    chosen by a date window and by wording (pg_trgm), with the most serious
+ *    recent ones.
  *  - possibleGroups(): open groups in the same place within a week, compared
  *    as the possible duplicates among records are.
  *  - joinGroup(): an article judged to report an open group's incident joins
@@ -57,6 +61,14 @@ const SERIOUS_DAYS = 60
 const RECORD_WINDOW_DAYS = 365
 /** The least trigram score (pg_trgm word_similarity, 0 to 1) for an incident to be listed by wording. */
 export const KNOWN_MIN_SCORE = 0.25
+/** Open groups given with a reading, at most: every one in the inbox (item 104), the newest first. */
+export const REGISTER_LEADS = 200
+/** Records on the site given with a reading, at most, the newest first. */
+export const REGISTER_RECORDS = 120
+/** Records given with a reading are those dated in the last fifteen months: a year before the oldest article a backfill reads. */
+const REGISTER_RECORD_DAYS = 455
+/** Other headlines of an open group's reports given with it, at most. */
+const REGISTER_HEADLINES = 2
 
 /** An open group's id for the model: LEAD- and the first eight characters of its lead's id. */
 export function groupKey(leadId: string): string {
@@ -231,6 +243,109 @@ function reportsLine(n: number): string {
 /** An open group as listed with a reading. */
 export function groupLine(g: OpenGroup): KnownIncidentLine {
   return { id: g.key, title: g.title, place: placeName(g.city, g.stateFips), date: g.date, status: reportsLine(g.members.length), summary: g.sentences[0] ?? '' }
+}
+
+/** The words of a text, for telling which of a lead's articles report something else. */
+function wordsOf(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2))
+}
+
+/** How much of the shorter text the other has: 1 when it holds all its words. */
+function overlap(a: Set<string>, b: Set<string>): number {
+  let shared = 0
+  for (const w of a) if (b.has(w)) shared += 1
+  return shared / Math.max(1, Math.min(a.size, b.size))
+}
+
+/**
+ * Up to `max` of the texts, each once: the first `byRank` in their order (best-
+ * informed first), then each time the one least like those taken, so that a
+ * large lead shows the range of what its articles report (a rally after an
+ * attack, say, not only the attack).
+ */
+export function varied<T>(items: readonly T[], text: (t: T) => string, max: number, byRank: number): T[] {
+  const seen = new Set<string>()
+  const distinct: { item: T; words: Set<string> }[] = []
+  for (const item of items) {
+    const key = text(item).trim().toLowerCase()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    distinct.push({ item, words: wordsOf(key) })
+  }
+  const taken = distinct.slice(0, Math.min(byRank, max))
+  const rest = distinct.slice(taken.length)
+  while (taken.length < max && rest.length) {
+    let pick = 0
+    let least = Infinity
+    rest.forEach((r, i) => {
+      const like = Math.max(...taken.map((t) => overlap(r.words, t.words)))
+      if (like < least) {
+        least = like
+        pick = i
+      }
+    })
+    taken.push(rest.splice(pick, 1)[0]!)
+  }
+  return taken.map((t) => t.item)
+}
+
+/**
+ * An open group as listed with every reading: its title, place, date and a
+ * sentence, and up to two other headlines of its reports, those least like
+ * its title (a statement, a vigil), so a follow-up is placed whatever it
+ * names. Nothing that changes as reports join it (their number), so the list
+ * stays the same through a pass.
+ */
+export function registerLine(g: OpenGroup): KnownIncidentLine {
+  const headlines = g.members.map((m) => publisherHeadline(m.headline, m.outlet))
+  const also = varied([g.title, ...headlines], (h) => h, REGISTER_HEADLINES + 1, 1).slice(1)
+  return { id: g.key, title: g.title, place: placeName(g.city, g.stateFips), date: g.date, status: 'in the inbox, not yet published', summary: g.sentences[0] ?? '', also }
+}
+
+/**
+ * Every incident a reading may report (DECISIONS.md, item 104): the records on
+ * the site dated in the last fifteen months, and every open group (the leads
+ * the scan made in the last 120 days that no editor has triaged), the newest
+ * first. A pass builds it once, so each article it reads is given the same
+ * list, cached with the instructions; `createdSince` lists only the groups of
+ * leads made since then (and no records): those a pass found after building
+ * its list. `exclude` leaves out groups already listed.
+ */
+export async function inboxRegister(db: Db, today: string, opts: { createdSince?: Date; exclude?: ReadonlySet<string> } = {}): Promise<KnownIncidentLine[]> {
+  const [records, rows] = await Promise.all([
+    opts.createdSince
+      ? Promise.resolve([])
+      : db
+          .select({ id: publishedIncidents.id, title: publishedIncidents.title, summary: publishedIncidents.summary, city: publishedIncidents.city, stateFips: publishedIncidents.stateFips, dateStart: publishedIncidents.dateStart })
+          .from(publishedIncidents)
+          .where(gte(publishedIncidents.dateStart, addDays(today, -REGISTER_RECORD_DAYS)))
+          .orderBy(desc(publishedIncidents.dateStart), asc(publishedIncidents.id))
+          .limit(REGISTER_RECORDS),
+    db
+      .select({ id: leads.id, publishedDate: leads.publishedDate, createdAt: leads.createdAt })
+      .from(leads)
+      .where(and(OPEN_LEAD, IN_WINDOW, opts.createdSince ? gte(leads.createdAt, opts.createdSince) : undefined))
+      .orderBy(desc(leads.createdAt), asc(leads.id))
+      .limit(REGISTER_LEADS),
+  ])
+  const members = await leadMembers(
+    db,
+    rows.map((r) => r.id),
+  )
+  const groups = rows.flatMap((r) => {
+    const g = describeGroup(r, members.get(r.id) ?? [])
+    return g && !opts.exclude?.has(g.key) ? [g] : []
+  })
+  return [
+    ...records.map((r) => ({ id: r.id, title: r.title, place: placeName(r.city, r.stateFips), date: r.dateStart, status: 'on the site', summary: summarySentences(r.summary)[0] ?? '' })),
+    ...groups.map(registerLine),
+  ]
+}
+
+/** What is kept of the known incidents listed with a reading: the one it names, when it was listed, and how many were. */
+export function knownKept(named: string | null | undefined, lines: readonly KnownIncidentLine[]): Pick<StoredAssessment, 'known' | 'known_listed'> {
+  const key = (named ?? '').trim().toUpperCase()
+  return { known: key && lines.some((k) => k.id.toUpperCase() === key) ? [key] : [], known_listed: lines.length }
 }
 
 /** An open group as compared with an article. */

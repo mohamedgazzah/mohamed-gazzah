@@ -1292,6 +1292,72 @@ and components stand.
        run is in the audit log (`inbox.reread`), with every article it looked up, and each
        reading before and after.
 
+## Every article filed under its incident (December 23, 2026)
+
+104. **Every article is filed under the incident it reports: each reading is given every incident
+     known, the sort says for every lead which incident it reports, and the sort runs after every
+     run that made a lead** (the owner, December 23, 2026: "We need to categorize articles based
+     on what incident they address. Ensure we never have this problem again. Leads are not based
+     off articles alone, because if two articles talk about the same thing, they are a single lead
+     with two sources."). After the sort of item 102, the inbox still showed two leads for the
+     attack on the Milwaukee mosque. Four things allowed it:
+     - each reading was given only eight known incidents, chosen by their wording, and a
+       follow-up story rarely shares its incident's wording (an honor for the victims, an arrest
+       at a rally);
+     - articles read in the same pass could not see each other's new leads, so two reports of a
+       new incident each made one;
+     - the sort ran once a day, at the start of the morning's first pass, so the leads made after
+       it waited a day;
+     - the sort listed only the incidents it was sure two leads shared, so a lead it said nothing
+       about stayed as it was.
+     - **Every reading is given every incident known.** `inboxRegister()`
+       (src/server/jobs/news/groups.ts) lists the records on the site dated in the last fifteen
+       months (at most 120) and every open lead the scan made (at most 200), the newest first.
+       Each is one line: its id, title, place and date, whether it is on the site or in the inbox,
+       a sentence, and up to two other headlines of its reports, those least like its title, so a
+       vigil or a statement shows. A pass builds the list once and gives it, before the article,
+       with every article it reads, so it is cached with the instructions. On the day it held
+       about 70 incidents, some 7,000 tokens: about 3½ cents to cache once a pass, and a seventh of
+       a cent for each further article. The leads the pass makes after that are listed in a second,
+       short list, so the second report of a new incident joins the first one's lead. The reading
+       must name the incident the article reports whenever it is listed (`known_incident`); when an
+       article could report either of two, it names the likelier. The article keeps only that id
+       and how many were listed (`known`, `known_listed`), not the list. The re-read (item 103)
+       gives the same list. `knownIncidents()`, the short list chosen by wording, is now used only
+       when the regrouping compares a lead.
+     - **The sort says, for every lead, which incident it reports**: a record on the site, another
+       lead, its own, or none in the United States (item 102's three reasons). Each lead is listed
+       with the incidents its articles' readings named. The answers make chains: when C reports
+       A's incident and A reports B's, all three are one lead, kept by the best-informed. Every
+       tie is checked as before (never two states, never two records, never a record in another
+       state), and the surest ties are made first, so a doubtful one never undoes them. Leads the
+       scan tied to the same record (update leads for the editors) are one incident. A tie at
+       medium or high confidence is made. A low one is kept with the lead's articles
+       (`sort_check.maybe`) and shown to the editors as a suggestion; one that could not be made
+       (another state, another record) is dropped. A lead the answer leaves out is sorted again
+       the next time. The answer for 250 leads fits in its 20,000 tokens.
+     - **The sort runs after every run that made a lead:**
+       - a scan pass that made a lead, when nothing is left to read now (the last pass of the
+         scheduled run) or when it was not cut into passes;
+       - the scheduler, after its passes;
+       - the backfill's last chunk, and the scheduler when the backfill is done.
+       It sorts only when a lead was made since the last sort, and only one sort changes the inbox
+       at a time. A sort started while another runs changes nothing and calls no model. The sort
+       holds the inbox from `inbox.sort_started` until its own `inbox.sorted` entry, six minutes at
+       most. A dry run holds nothing. A sort of 135 leads cost $0.28 (item 102's dry run), and a
+       morning usually needs one or two.
+     - **On the lead page.** Its id is shown at the top (LEAD-3F2A9C1E). "Same incident as" files
+       the lead's articles under another open lead, as reports of its incident, and closes this
+       lead as its duplicate, by the editor's account (`lead.duplicate`, `via: inbox_same_incident`).
+       It offers, first, the lead the sort was unsure of, then those the readings of its articles
+       named, then those in the same place within a week. Any other open lead can be given by its
+       id or its page's address. Two leads tied to different records are refused. When the sort
+       thought the lead may report a record on the site but was unsure, the page says so, with a
+       link to the record.
+     - **What did not change.** A lead's record is still built from all its articles (item 98).
+       The scan never changes a lead an editor has triaged. A lead with several reports is still
+       not published by itself.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.

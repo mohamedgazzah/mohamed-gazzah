@@ -91,9 +91,11 @@ jobs:
               if [ "$code" != "200" ]; then echo "Stopped: HTTP $code"; exit 1; fi
               remaining=$(jq -r '.remaining // 0' out.json)
               stopped=$(jq -r '.stoppedAt // "done"' out.json)
-              if [ "$remaining" = "0" ] || [ "$stopped" = "daily_limit" ]; then exit 0; fi
+              if [ "$remaining" = "0" ] || [ "$stopped" = "daily_limit" ]; then break; fi
+              if [ "$pass" = "30" ]; then echo "Articles still waiting after 30 passes: the next run reads them."; fi
             done
-            echo "Articles still waiting after 30 passes: the next run reads them."
+            # The leads these passes made, sorted into their incidents (it sorts only if a lead was made since the last sort; 202, it sorts after answering).
+            curl --silent --show-error --max-time 60 -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/jobs/news-sort" || echo "::warning::The sort of the inbox could not be started."
           else
             curl --fail-with-body --silent --show-error --max-time 90 \
               -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/jobs/$JOB"
@@ -129,7 +131,12 @@ jobs:
             # Another chunk is still running, or the connection was cut: wait and carry on.
             if [ "$code" = "409" ] || [ "$code" = "000" ] || [ "$code" = "524" ]; then sleep 60; continue; fi
             if [ "$code" != "200" ]; then echo "Stopped: HTTP $code"; exit 1; fi
-            if [ "$(jq -r '.done' out.json)" = "true" ]; then echo "Backfill done."; exit 0; fi
+            if [ "$(jq -r '.done' out.json)" = "true" ]; then
+              echo "Backfill done."
+              # Its leads, sorted into their incidents (the last chunk starts this too; a second call sorts only if something is left).
+              curl --silent --show-error --max-time 60 -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/jobs/news-sort" || true
+              exit 0
+            fi
           done
           echo "Not done yet: run the workflow again to carry on."
 

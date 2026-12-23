@@ -2,6 +2,7 @@ import { after } from 'next/server'
 import { authorizedJob } from '@/server/jobs/auth'
 import { archivePending } from '@/server/jobs/archive'
 import { runNewsScan } from '@/server/jobs/news/scan'
+import { startSort } from '@/server/jobs/news/sort-soon'
 
 export const dynamic = 'force-dynamic'
 // Five minutes: the most Vercel's free plan allows (with its default fluid compute).
@@ -28,6 +29,9 @@ export async function GET(request: Request) {
   // Sources of records the scan published or added to are archived after the response, as an editor's save does; the scheduled job retries.
   const sourceIds = [...result.publishedRecords, ...result.updatedRecords].flatMap((r) => r.sourceIds)
   if (sourceIds.length) after(() => archivePending({ ids: sourceIds }).catch((e) => console.error('[archive]', (e as Error).message)))
+  // A pass that made a lead starts the sort of the inbox, so a lead of an incident that has one is joined to it the same morning
+  // (DECISIONS.md, item 104): the morning's first pass, and a later one once nothing is left to read now (the passes before it would each sort).
+  if (result.leads > 0 && (!budgetMs || result.remaining === 0 || result.stoppedAt === 'daily_limit')) after(() => startSort())
   // A run that could reach no source, or could not use the model at all (aiError), reports failure, so the scheduler shows it.
   return Response.json({ job: 'news-scan', ...result }, { status: result.ok ? 200 : 502 })
 }

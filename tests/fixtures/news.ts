@@ -19,3 +19,11 @@ export const NOT_STATED = {
   statements: [],
   known_incident: '',
 } satisfies Partial<NewsAssessment>
+
+/** A message's content as the model is sent it: the text, or blocks (the known incidents come before the article, in blocks of their own). */
+export type MessageContent = string | readonly { type?: string; text?: string }[]
+
+/** A message's text, its blocks joined, for a stand-in model to read. */
+export function messageText(content: MessageContent): string {
+  return typeof content === 'string' ? content : content.map((b) => b.text ?? '').join('\n')
+}

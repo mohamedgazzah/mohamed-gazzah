@@ -25,7 +25,7 @@ import { runBackfillChunk } from '@/server/jobs/news/backfill'
 import { closeAutoClosable, runNewsScan } from '@/server/jobs/news/scan'
 import { getIncident } from '@/server/public/incidents'
 import { GET as backfillRoute } from '@/app/api/jobs/news-backfill/route'
-import { NOT_STATED } from '../fixtures/news'
+import { NOT_STATED, messageText, type MessageContent } from '../fixtures/news'
 import { CHECKLIST_ALL, asApp, asOwner, completeDraft, rejectionCode, team } from './helpers'
 
 type Article = { key: string; title: string; host: string; reading: NewsAssessment; page?: string; seen?: string; unreadable?: boolean }
@@ -109,10 +109,10 @@ function model(): ScanClient & { calls: number } {
     calls: 0,
     beta: {
       messages: {
-        parse: (async (params: { system: { text: string }[]; messages: { content: string }[] }) => {
+        parse: (async (params: { system: { text: string }[]; messages: { content: MessageContent }[] }) => {
           client.calls += 1
           const usage = { input_tokens: 100, output_tokens: 80, cache_read_input_tokens: 900, cache_creation_input_tokens: 0 }
-          const headline = /Headline: (.*)/.exec(params.messages[0]!.content)![1]!
+          const headline = /Headline: (.*)/.exec(messageText(params.messages[0]!.content))![1]!
           if (params.system[0]!.text === MATCH_PROMPT) return { stop_reason: 'end_turn', parsed_output: await sameIncident(headline), model: 'claude-opus-5-5', usage }
           const fromPost = posts.find((p) => headline.includes(p.text.slice(0, 40)))
           const w = world.find((x) => x.title === headline) ?? (fromPost ? { reading: statementReading } : null)

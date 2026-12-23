@@ -33,11 +33,11 @@ import { caseOptions } from '@/server/admin/cases'
 import { findDuplicates } from '@/server/admin/incidents'
 import type { LeadReport, ReportAdded } from '@/server/admin/lead-group'
 import { defaultRejectReason, type BuiltRecord, type RecordMatch } from '@/server/admin/lead-proposal'
-import { getLead, leadProposal, leadReports, type LeadProposal } from '@/server/admin/leads'
+import { getLead, leadProposal, leadReports, sameIncidentOptions, type LeadProposal, type SameIncidentOffer } from '@/server/admin/leads'
 import { scanReadingForLead } from '@/server/admin/news'
 import { requireUser } from '@/server/admin/session'
-import { groupKey } from '@/server/jobs/news/groups'
-import { approveLeadAction, editLeadAction, rejectLeadAction, triageAction } from '../../../_actions/manage'
+import { groupKey, isOpenLead } from '@/server/jobs/news/groups'
+import { approveLeadAction, editLeadAction, rejectLeadAction, sameIncidentAction, triageAction } from '../../../_actions/manage'
 
 export const metadata = { title: 'Lead' }
 
@@ -59,6 +59,7 @@ const DECISION_HELP: Record<'new_incident' | 'update' | 'duplicate' | 'out_of_sc
 export default async function LeadPage(props: PageProps<'/admin/leads/[id]'>) {
   const me = await requireUser('editor')
   const { id } = await props.params
+  const sp = await props.searchParams
   const data = await getLead(me, id)
   if (!data) notFound()
   const { lead, sub } = data
@@ -67,6 +68,8 @@ export default async function LeadPage(props: PageProps<'/admin/leads/[id]'>) {
   const view = a && lead.status === 'new' ? await leadProposal(me, lead) : null
   const cases = view?.proposal.kind === 'attach' ? await caseOptions() : []
   const reports = view ? view.reports : scan ? await leadReports(lead) : []
+  // Other open leads it may share its incident with, for "Same incident as" (an open lead the news scan made).
+  const same = view && isOpenLead(lead) ? await sameIncidentOptions(lead) : null
 
   return (
     <>
@@ -75,15 +78,20 @@ export default async function LeadPage(props: PageProps<'/admin/leads/[id]'>) {
       </p>
       <h1 className="mt-1 text-2xl">{lead.headline}</h1>
       <p className="mt-1 text-sm text-muted">
-        {LEAD_SOURCE_META[lead.source].label} · {LEAD_STATUS_META[lead.status].label}
+        <span className="tabular">{groupKey(lead.id)}</span> · {LEAD_SOURCE_META[lead.source].label} · {LEAD_STATUS_META[lead.status].label}
         {lead.incidentId ? (
           <>
             {' · '}
             <Link href={`/admin/incidents/${lead.incidentId}`}>{lead.incidentId}</Link>
           </>
         ) : null}
-        {lead.triageReason && !isAutoClosedLead(lead, NEWS_SCAN_ACTOR_ID) ? ` · ${lead.triageReason}` : ''}
+        {lead.triageReason && !isAutoClosedLead(lead, NEWS_SCAN_ACTOR_ID) ? <> · {withLeadLinks(lead.triageReason)}</> : null}
       </p>
+      {sp.done === 'filed' ? (
+        <p role="status" className="mt-3 font-semibold text-confirmed">
+          Filed: the other lead’s articles are listed here now, as reports of this incident.
+        </p>
+      ) : null}
       {isAutoClosedLead(lead, NEWS_SCAN_ACTOR_ID) ? (
         <p role="note" className="card mt-3 p-3 text-base">
           <span className="font-semibold">Closed automatically by the news scan.</span> {withLeadLinks(lead.triageReason!.slice(AUTO_CLOSED_REASON_PREFIX.length))}
@@ -95,7 +103,7 @@ export default async function LeadPage(props: PageProps<'/admin/leads/[id]'>) {
         </p>
       ) : null}
       {view ? (
-        <Vote leadId={lead.id} view={view} cases={cases} />
+        <Vote leadId={lead.id} view={view} cases={cases} same={same} />
       ) : (
         <Manual lead={lead} sub={sub} reading={a} model={scan?.model ?? null} note={scan?.note ?? null} reports={reports} />
       )}
@@ -182,7 +190,7 @@ function matchLine(m: RecordMatch) {
   return `${formatDate(m.dateStart, m.datePrecision)}${m.city || state ? `, ${formatPlace(m.city, state)}` : ''} · ${status}`
 }
 
-function Vote({ leadId, view, cases }: { leadId: string; view: LeadProposal; cases: CaseOption[] }) {
+function Vote({ leadId, view, cases, same }: { leadId: string; view: LeadProposal; cases: CaseOption[]; same: SameIncidentOffer | null }) {
   const { proposal: p, reading: a, oneEditor } = view
   const built: BuiltRecord | null = p.built
   const draft = built?.draft ?? null
@@ -414,8 +422,65 @@ function Vote({ leadId, view, cases }: { leadId: string; view: LeadProposal; cas
             </p>
           ) : null}
         </div>
+        {same ? <SameIncident leadId={leadId} offer={same} /> : null}
       </aside>
     </div>
+  )
+}
+
+/**
+ * "Same incident as" (DECISIONS.md, item 104): another open lead reports this
+ * lead's incident, so this lead's articles are filed under it, as further
+ * reports of that incident, and this lead is closed as its duplicate.
+ */
+function SameIncident({ leadId, offer }: { leadId: string; offer: SameIncidentOffer }) {
+  const options = offer.leads
+  return (
+    <section aria-labelledby="same-h" className="space-y-2 border-t border-rule pt-3">
+      {offer.record ? (
+        <p role="note" className="card p-3 text-base">
+          <span className="font-semibold">It may report a record already on the site:</span> <Link href={`/admin/incidents/${offer.record.id}`}>{offer.record.id}</Link>. The sort of the inbox thought so, but was unsure: {offer.record.reason}
+        </p>
+      ) : null}
+      <h3 id="same-h" className="font-semibold">
+        Another lead reports this incident?
+      </h3>
+      <p className="hint">
+        Files this lead’s articles under that lead, as further reports of its incident, and closes this one as its duplicate. The record is then built from all of them.
+      </p>
+      <ActionForm action={sameIncidentAction} submitLabel="Same incident" pendingLabel="Filing…" buttonClassName="btn btn-secondary" className="space-y-3">
+        <input type="hidden" name="id" value={leadId} />
+        {options.length ? (
+          <fieldset className="space-y-2">
+            <legend className="label">Leads that may report it</legend>
+            {options.map((o) => (
+              <div key={o.id} className="flex items-start gap-2 text-base">
+                <input id={`same-${o.id}`} type="radio" name="other" value={o.id} className="mt-1.5" />
+                <div>
+                  <label htmlFor={`same-${o.id}`}>
+                    {o.key}: {o.title}
+                  </label>{' '}
+                  <Link href={`/admin/leads/${o.id}`} className="text-sm">
+                    Open
+                  </Link>
+                  <p className="text-sm text-muted">{[o.place, o.date ? formatDate(o.date) : null, plural(o.reports, 'report')].filter(Boolean).join(' · ')}</p>
+                  <p className="text-sm text-muted">{o.why}</p>
+                </div>
+              </div>
+            ))}
+          </fieldset>
+        ) : null}
+        <div>
+          <label htmlFor="same-other" className="label">
+            {options.length ? 'Or the id of another lead' : 'The id of the lead that reports it'}
+          </label>
+          <input id="same-other" name="otherKey" maxLength={300} placeholder="LEAD-3F2A9C1E" autoComplete="off" spellCheck={false} className="control" aria-describedby="same-other-hint" />
+          <p id="same-other-hint" className="hint mt-1">
+            As shown at the top of that lead’s page (or paste its address).
+          </p>
+        </div>
+      </ActionForm>
+    </section>
   )
 }
 

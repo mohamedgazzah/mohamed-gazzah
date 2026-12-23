@@ -2,6 +2,7 @@ import { after } from 'next/server'
 import { authorizedJob } from '@/server/jobs/auth'
 import { archivePending } from '@/server/jobs/archive'
 import { CHUNK_MS, runBackfillChunk } from '@/server/jobs/news/backfill'
+import { startSort } from '@/server/jobs/news/sort-soon'
 
 export const dynamic = 'force-dynamic'
 // A chunk answers within about 85 s (Cloudflare cuts a proxied request at 100 s); the limit is only a backstop.
@@ -27,6 +28,8 @@ export async function GET(request: Request) {
   // Sources of records published or added to are archived after the response, as an editor's save does; the scheduled job retries.
   const sourceIds = [...result.publishedRecords, ...result.updatedRecords].flatMap((r) => r.sourceIds)
   if (sourceIds.length) after(() => archivePending({ ids: sourceIds }).catch((e) => console.error('[archive]', (e as Error).message)))
+  // The run's last chunk starts the sort of the inbox, so the leads the backfill made are sorted into their incidents (DECISIONS.md, item 104).
+  if (result.ok && result.done && result.chunk.read > 0) after(() => startSort())
   const status = result.busy ? 409 : result.error ? 503 : result.ok ? 200 : 502
   return Response.json(result, { status })
 }

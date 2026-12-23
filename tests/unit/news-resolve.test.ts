@@ -8,7 +8,7 @@
  * mosque, which the scan once read from its Google News headline alone.
  */
 import { describe, expect, it } from 'vitest'
-import { SYSTEM_PROMPT, articleMessage, knownIncidentsBlock, type KnownIncidentLine } from '@/server/jobs/news/assess'
+import { SYSTEM_PROMPT, articleMessage, assessArticle, knownIncidentsBlocks, knownLine, type KnownIncidentLine, type ScanClient } from '@/server/jobs/news/assess'
 import { TITLE_MATCH, findPublisherArticle, gdeltLookupUrl, gdeltPhrase, outletMatches, publisherHeadline, titleCloseness } from '@/server/jobs/news/resolve'
 
 const GOOGLE_HEADLINE = 'Congressional Black Caucus honors two Black men killed while protecting muslim worshippers - AFRO News'
@@ -140,25 +140,61 @@ describe('the known incidents given with a reading', () => {
       title: 'Two men killed in shooting at the Islamic Society of Milwaukee',
       place: 'Milwaukee, WI',
       date: '2026-12-18',
-      status: 'not yet published; 2 news reports, an editor is checking it',
+      status: 'in the inbox, not yet published',
       summary: 'Two men were shot and killed while protecting worshippers at the Islamic Society of Milwaukee.',
+      also: ['Vigil held for mosque guards', 'Governor orders flags lowered'],
     },
     { id: 'US-2026-0412', title: 'Mosque in Testville spray-painted with a slur', place: 'Testville, MI', date: '2026-10-25', status: 'on the site', summary: 'A mosque was spray-painted.' },
   ]
   const input = { headline: HEADLINE, outlet: 'AFRO News', url: AFRO_URL, publishedAt: PUBLISHED.toISOString(), text: 'The caucus honored two men.', today: '2026-12-22' }
 
-  it('follow the article, each with its id, place, date and status', () => {
-    const msg = articleMessage({ ...input, known })
-    const block = msg.slice(msg.indexOf('</article>'))
-    expect(block).toContain('<known_incidents>')
-    expect(block).toContain('- LEAD-3F2A9C1E: Two men killed in shooting at the Islamic Society of Milwaukee. Milwaukee, WI; 2026-12-18; not yet published; 2 news reports, an editor is checking it.')
-    expect(block).toContain('- US-2026-0412: Mosque in Testville spray-painted with a slur. Testville, MI; 2026-10-25; on the site.')
-    expect(knownIncidentsBlock([])).toEqual([])
+  it('are listed one a line, each with its id, place, date, status and other headlines', () => {
+    expect(knownLine(known[0]!)).toBe(
+      '- LEAD-3F2A9C1E: Two men killed in shooting at the Islamic Society of Milwaukee. Milwaukee, WI; 2026-12-18; in the inbox, not yet published. Two men were shot and killed while protecting worshippers at the Islamic Society of Milwaukee. Also reported as: “Vigil held for mosque guards”; “Governor orders flags lowered”.',
+    )
+    expect(knownLine(known[1]!)).toBe('- US-2026-0412: Mosque in Testville spray-painted with a slur. Testville, MI; 2026-10-25; on the site. A mosque was spray-painted.')
   })
 
-  it('leave the message as it was when there are none, and the cached instructions the same for every article', () => {
-    expect(articleMessage({ ...input, known: [] })).toBe(articleMessage(input))
+  it('come before the article: every one known in a block cached with the instructions, those found since in one after it', () => {
+    const blocks = knownIncidentsBlocks({ known, knownSince: [known[0]!] })
+    expect(blocks).toHaveLength(2)
+    expect(blocks[0]).toMatchObject({ cache: true })
+    expect(blocks[0]!.text).toMatch(/^<known_incidents>\n/)
+    expect(blocks[0]!.text).toContain(knownLine(known[1]!))
+    expect(blocks[1]).toMatchObject({ cache: false })
+    expect(blocks[1]!.text).toMatch(/^<known_incidents_since>[\s\S]*- LEAD-3F2A9C1E: [\s\S]*<\/known_incidents_since>$/)
+    expect(knownIncidentsBlocks({})).toEqual([])
+    expect(knownIncidentsBlocks({ known: [], knownSince: [] })).toEqual([])
+    // The article's own message is the same with or without them.
+    expect(articleMessage({ ...input, known })).toBe(articleMessage(input))
     expect(articleMessage(input)).not.toContain('known_incidents')
+  })
+
+  it('are sent so, and the message alone when there are none', async () => {
+    const calls: { messages: { content: unknown }[] }[] = []
+    const client = {
+      beta: {
+        messages: {
+          parse: async (body: { messages: { content: unknown }[] }) => {
+            calls.push(body)
+            return { stop_reason: 'end_turn', parsed_output: null, usage: {}, model: 'm' }
+          },
+        },
+      },
+    } as unknown as ScanClient
+    await assessArticle(client, 'm', { ...input, known, knownSince: [known[0]!] })
+    await assessArticle(client, 'm', input)
+    const [first, second] = calls.map((c) => c.messages[0]!.content)
+    expect(first).toEqual([
+      { type: 'text', text: knownIncidentsBlocks({ known })[0]!.text, cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: knownIncidentsBlocks({ knownSince: [known[0]!] })[0]!.text },
+      { type: 'text', text: articleMessage(input) },
+    ])
+    expect(second).toBe(articleMessage(input))
+  })
+
+  it('are explained in the instructions, which stay the same for every article', () => {
+    expect(SYSTEM_PROMPT).toContain('Before the article, the message lists every incident already known')
     expect(SYSTEM_PROMPT).toContain('known_incident')
     expect(SYSTEM_PROMPT).not.toMatch(/\d{4}-\d{2}-\d{2}/)
   })

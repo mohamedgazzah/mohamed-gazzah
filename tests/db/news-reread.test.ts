@@ -18,7 +18,7 @@ import type { SessionUser } from '@/server/admin/session'
 import { SYSTEM_PROMPT, type ScanClient } from '@/server/jobs/news/assess'
 import { groupKey } from '@/server/jobs/news/groups'
 import { rereadLeads, type RereadOptions } from '@/server/jobs/news/reread'
-import { NOT_STATED } from '../fixtures/news'
+import { NOT_STATED, messageText, type MessageContent } from '../fixtures/news'
 import { makeUser } from './helpers'
 
 const TAG = `${randomUUID().replace(/-/g, '').slice(0, 8)}reread`
@@ -120,9 +120,9 @@ function model(): ScanClient & { reads: string[] } {
     reads,
     beta: {
       messages: {
-        parse: (async (params: { system: { text: string }[]; messages: { content: string }[] }) => {
+        parse: (async (params: { system: { text: string }[]; messages: { content: MessageContent }[] }) => {
           expect(params.system[0]!.text).toBe(SYSTEM_PROMPT)
-          const text = params.messages[0]!.content
+          const text = messageText(params.messages[0]!.content)
           const headline = /Headline: (.*)/.exec(text)![1]!
           reads.push(headline)
           expect(text).toContain('Police said they are investigating')

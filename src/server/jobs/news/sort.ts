@@ -1,31 +1,37 @@
 /**
- * The inbox sorted into incidents (DECISIONS.md, item 102: one incident, many
- * articles). The scan reads articles one at a time, many from their headline
- * alone, and compares each with the few incidents near it, so one incident
- * could reach the inbox as several leads: its first report, a reaction, a
- * statement, a vigil. Here every open lead the scan made is listed at once,
- * with the records on the site, and the model sorts them in one call
- * (sortIncidents in ./assess.ts). What it says is then checked here
- * (planSort) before anything changes:
+ * The inbox sorted into incidents (DECISIONS.md, items 102 and 104: one
+ * incident, many articles). Each article is filed under the incident it
+ * reports when it is read (every incident known is listed with it), but
+ * articles read at the same moment, or from their headline alone, can still
+ * reach the inbox as several leads of one incident: its first report, a
+ * reaction, a statement, a vigil. Here every open lead the scan made is listed
+ * at once, with the records on the site, and the model says, in one call
+ * (sortIncidents in ./assess.ts), which incident each lead reports: a record,
+ * another lead, its own, or none in the United States. What it says is then
+ * checked here (planSort) before anything changes:
  *
- *  - the leads of one incident (medium or high confidence) become one: the
- *    best-informed keeps the others' articles (mergeLeads), and names the
- *    record when the incident is already one on the site (an update lead);
+ *  - the leads of one incident (tied at medium or high confidence, however
+ *    the ties chain) become one: the best-informed keeps the others' articles
+ *    (mergeLeads), and names the record when the incident is already one on
+ *    the site (an update lead);
  *  - a lead whose incident is a record on the site names it;
  *  - a lead that reports no specific incident in the United States (high
  *    confidence only) is closed as the scan closes such readings: out of
  *    scope, by the news scan's account, its reason beginning "Closed
  *    automatically by the news scan: ". Not one that an article read in full
- *    reports with confidence, nor one that names a record.
+ *    reports with confidence, nor one that names a record;
+ *  - a tie the model was unsure of is kept with the lead's articles, and its
+ *    page offers it to the editors ("Same incident as").
  *
  * Leads in different states are never one incident, and a lead tied to one
  * record never joins another's. Only leads the scan made that no editor has
- * triaged are touched. Every lead listed is marked (sort_check on its
- * articles' readings), so the morning scan sorts again only once a lead was
- * made since; the news-sort job sorts on demand. Safe to repeat.
+ * triaged are touched. Every lead answered for is marked (sort_check on its
+ * articles' readings), so a pass sorts again only once a lead was made since;
+ * the news-sort job sorts on demand. Safe to repeat.
  */
 import 'server-only'
-import { and, desc, eq, exists, gte, inArray, isNotNull, not, sql } from 'drizzle-orm'
+import { and, desc, eq, exists, gte, inArray, isNotNull, not, notExists, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { adminDb, type AdminTx } from '@/db/admin'
 import { INCIDENT_TYPE_META } from '@/db/enums'
@@ -34,9 +40,9 @@ import { addDays, todayIso } from '@/lib/format'
 import { AUTO_CLOSED_REASON_PREFIX, autoClosedTriageReason, type NewsUsage } from '@/lib/news-assessment'
 import { stateByFips } from '@/lib/states'
 import { audit } from '@/server/admin/audit'
-import { IncidentSortSchema, sortIncidents, type CallLimits, type IncidentSort, type ScanClient, type SetAsideWhy, type SortLead, type SortRecord } from './assess'
+import { IncidentSortSchema, SET_ASIDE_WHY, SORT_OWN, sortIncidents, type CallLimits, type IncidentSort, type ScanClient, type SetAsideWhy, type SortLead, type SortRecord } from './assess'
 import { summarySentences } from './coverage'
-import { GROUP_WINDOW_DAYS, IN_WINDOW, OPEN_LEAD, describeGroup, isOpenLead, leadMembers, mergeLeads, rankMembers, readInFull, type Member, type OpenGroup } from './groups'
+import { GROUP_WINDOW_DAYS, IN_WINDOW, OPEN_LEAD, describeGroup, isOpenLead, leadMembers, mergeLeads, rankMembers, readInFull, varied, type Member, type OpenGroup } from './groups'
 import { publisherHeadline } from './resolve'
 
 type Db = NodePgDatabase | AdminTx
@@ -68,6 +74,10 @@ export type SortPlan = {
   matches: { lead: string; record: string; reason: string }[]
   /** Leads closed: they report no specific incident in the United States. */
   setAside: { lead: string; why: SetAsideWhy; reason: string }[]
+  /** Ties the model was unsure of: shown to the editors on the lead's page, for them to decide. */
+  suggestions: { lead: string; otherLead?: string; record?: string; reason: string }[]
+  /** Leads the model said nothing about: not marked as sorted, so the next sort lists them again. */
+  unanswered: string[]
   /** What the model said that is not done, and why. */
   skipped: string[]
 }
@@ -82,93 +92,177 @@ function reportedWithConfidence(m: Pick<Member, 'url' | 'assessment'>): boolean 
   return !!a && readInFull(m) && a.relevance !== 'not_relevant' && a.confidence !== 'low' && a.outside_us !== true && a.roundup !== true
 }
 
+const CONFIDENCE_ORDER = { high: 0, medium: 1, low: 2 } as const
+type Confidence = keyof typeof CONFIDENCE_ORDER
+
 /**
  * What the model's sort comes to, checked: pure, so the rules are tested on
  * their own. `records` are the records listed, with each one's state.
+ *
+ * The model says, for every lead, which incident it reports: a record, another
+ * lead, its own, or none in the United States. Each lead it ties to another
+ * lead or to a record at medium or high confidence is joined to it, the
+ * surest ties first, so the leads of one incident become one however the
+ * model chained them (A is B's, C is A's), and the incident names its record.
+ * A tie that would put two states, or two records, in one incident is not
+ * made. A tie at low confidence is a suggestion for the editors.
  */
 export function planSort(answer: IncidentSort, listed: readonly PlanLead[], records: ReadonlyMap<string, string | null>): SortPlan {
-  const plan: SortPlan = { merges: [], matches: [], setAside: [], skipped: [] }
+  const plan: SortPlan = { merges: [], matches: [], setAside: [], suggestions: [], unanswered: [], skipped: [] }
   const counts = new Map<string, number>()
   for (const l of listed) counts.set(l.key, (counts.get(l.key) ?? 0) + 1)
   // Two leads that share a key (the first eight characters of their ids) cannot be told apart: neither is sorted.
   const byKey = new Map(listed.filter((l) => counts.get(l.key) === 1).map((l) => [l.key, l]))
-  const used = new Set<string>()
   const keyOf = (k: string) => k.trim().toUpperCase()
+  const unlisted = (key: string) => (counts.get(key) ?? 0) > 1 ? `${key}: two leads share this id, so neither is sorted` : `${key || '(no id)'}: not an open lead listed`
 
-  for (const inc of answer.incidents) {
-    const keys = [...new Set(inc.leads.map(keyOf))]
-    const label = keys.join(', ') || '(no leads)'
-    const unknown = keys.filter((k) => !byKey.has(k))
-    if (unknown.length) plan.skipped.push(`${unknown.join(', ')}: not an open lead listed`)
-    const found = keys.flatMap((k) => (byKey.has(k) ? [byKey.get(k)!] : []))
-    if (inc.confidence === 'low') {
-      plan.skipped.push(`${label}: the model was unsure that they report one incident`)
-      continue
-    }
-    const twice = found.filter((l) => used.has(l.leadId))
-    if (twice.length) plan.skipped.push(`${twice.map((l) => l.key).join(', ')}: already in another incident`)
-    const fresh = found.filter((l) => !used.has(l.leadId))
-    const said = keyOf(inc.record)
-    let record = said && said !== 'NONE' && records.has(said) ? said : null
-    if (said && said !== 'NONE' && !record) plan.skipped.push(`${label}: ${said} is not a record listed`)
-    const states = new Set(fresh.flatMap((l) => (l.stateFips ? [l.stateFips] : [])))
-    if (states.size > 1) {
-      plan.skipped.push(`${label}: in different states, so different incidents`)
-      continue
-    }
+  // Each incident as the ties build it: its leads, the state they are in, the record it is.
+  type Incident = { leads: PlanLead[]; states: Set<string>; record: string | null; confidence: Confidence; reasons: string[] }
+  const of = new Map<string, Incident>()
+  for (const l of byKey.values()) of.set(l.leadId, { leads: [l], states: new Set(l.stateFips ? [l.stateFips] : []), record: l.matchedIncidentId, confidence: 'high', reasons: [] })
+  /** Why an incident could not be in these states and be this record, if it could not. */
+  const misfit = (states: ReadonlySet<string>, record: string | null): string | null => {
+    if (states.size > 1) return 'in different states, so different incidents'
     const recordState = record ? records.get(record) : null
-    if (record && recordState && states.size === 1 && !states.has(recordState)) {
-      plan.skipped.push(`${label}: ${record} is in another state`)
+    if (record && recordState && states.size === 1 && !states.has(recordState)) return `${record} is in another state`
+    return null
+  }
+
+  const answered = new Set<string>()
+  const ties: { from: PlanLead; to: PlanLead | null; record: string | null; confidence: Confidence; reason: string }[] = []
+  const asides: { lead: PlanLead; why: SetAsideWhy; confidence: Confidence; reason: string }[] = []
+  for (const a of answer.leads) {
+    const key = keyOf(a.lead)
+    const lead = byKey.get(key)
+    if (!lead) {
+      plan.skipped.push(unlisted(key))
       continue
     }
-    const named = new Set(fresh.flatMap((l) => (l.matchedIncidentId ? [l.matchedIncidentId] : [])))
-    if (named.size > 1 || (named.size === 1 && record && !named.has(record))) {
-      plan.skipped.push(`${label}: tied to ${[...named].join(' and ')} already`)
+    if (answered.has(key)) {
+      plan.skipped.push(`${key}: answered twice; the first answer stands`)
       continue
     }
-    if (named.size === 1) record = [...named][0]!
-    if (fresh.length >= 2) {
-      // The best-informed lead (by its best-informed article) keeps the others' articles.
-      const best = rankMembers(fresh.map((l) => l.members[0]!))[0]!
-      const into = fresh.find((l) => l.members[0] === best)!
-      plan.merges.push({ into: into.leadId, from: fresh.filter((l) => l !== into).map((l) => l.leadId), record, confidence: inc.confidence, reason: inc.reason })
-      fresh.forEach((l) => used.add(l.leadId))
-    } else if (fresh.length === 1 && record && fresh[0]!.matchedIncidentId !== record) {
-      plan.matches.push({ lead: fresh[0]!.leadId, record, reason: inc.reason })
-      used.add(fresh[0]!.leadId)
+    answered.add(key)
+    const said = keyOf(a.incident)
+    if (!said || said === SORT_OWN.toUpperCase() || said === key) continue
+    const why = SET_ASIDE_WHY.find((w) => w.toUpperCase() === said)
+    if (why) {
+      asides.push({ lead, why, confidence: a.confidence, reason: a.reason })
+      continue
+    }
+    const to = byKey.get(said) ?? null
+    const record = !to && records.has(said) ? said : null
+    if (!to && !record) {
+      plan.skipped.push(`${key}: ${said} is not ${said.startsWith('LEAD-') ? (counts.get(said) ?? 0) > 1 ? 'a lead that can be told apart' : 'an open lead listed' : 'a record listed'}`)
+      continue
+    }
+    if (a.confidence === 'low') {
+      plan.suggestions.push({ lead: lead.leadId, ...(to ? { otherLead: to.leadId } : { record: record! }), reason: a.reason })
+      continue
+    }
+    ties.push({ from: lead, to, record, confidence: a.confidence, reason: a.reason })
+  }
+  for (const l of byKey.values()) if (!answered.has(l.key)) plan.unanswered.push(l.leadId)
+  const missing = plan.unanswered.length
+  if (missing) plan.skipped.push(`${missing} ${missing === 1 ? 'lead was' : 'leads were'} not answered for; ${missing === 1 ? 'it is' : 'they are'} sorted again next time`)
+
+  /** Why the two incidents (and the record) cannot be one, if they cannot. */
+  const apart = (a: Incident, b: Incident | null, record: string | null): string | null => {
+    const records = [...new Set([a.record, b?.record ?? null, record].filter((r): r is string => !!r))]
+    if (records.length > 1) return `tied to ${records.join(' and ')}, so different incidents`
+    return misfit(new Set([...a.states, ...(b?.states ?? [])]), records[0] ?? null)
+  }
+  /** The two incidents as one, if they can be: else why not. */
+  const unite = (a: Incident, b: Incident | null, record: string | null, confidence: Confidence, reason: string): Incident | string => {
+    const bad = apart(a, b, record)
+    if (bad) return bad
+    const records = [...new Set([a.record, b?.record ?? null, record].filter((r): r is string => !!r))]
+    const states = new Set([...a.states, ...(b?.states ?? [])])
+    const one: Incident = {
+      leads: [...a.leads, ...(b && b !== a ? b.leads : [])],
+      states,
+      record: records[0] ?? null,
+      confidence: [a.confidence, b?.confidence ?? 'high', confidence].reduce((x, y) => (CONFIDENCE_ORDER[y] > CONFIDENCE_ORDER[x] ? y : x)),
+      reasons: [...new Set([...a.reasons, ...(b && b !== a ? b.reasons : []), reason.trim()].filter(Boolean))],
+    }
+    for (const l of one.leads) of.set(l.leadId, one)
+    if (one.record) byRecord.set(one.record, one)
+    return one
+  }
+  // Leads the scan tied to the same record already report one incident, that record's: joined, of those answered for
+  // (a dry run's plan, applied, joins none it did not show).
+  const byRecord = new Map<string, Incident>()
+  for (const l of byKey.values()) {
+    if (!l.matchedIncidentId || !answered.has(l.key)) continue
+    const there = byRecord.get(l.matchedIncidentId)
+    if (!there) byRecord.set(l.matchedIncidentId, of.get(l.leadId)!)
+    else if (there !== of.get(l.leadId)) {
+      const out = unite(there, of.get(l.leadId)!, null, 'high', `The news scan found that each reports ${l.matchedIncidentId}.`)
+      if (typeof out === 'string') plan.skipped.push(`${l.key} and ${there.leads[0]!.key}: ${out}`)
     }
   }
 
-  for (const s of answer.set_aside) {
-    const key = keyOf(s.lead)
-    const l = byKey.get(key)
-    if (!l) {
-      plan.skipped.push(`${key}: not an open lead listed`)
+  // The surest ties first: one that cannot be made does not block those that can. A tie to a record joins the leads tied to it.
+  ties.sort((x, y) => CONFIDENCE_ORDER[x.confidence] - CONFIDENCE_ORDER[y.confidence])
+  for (const t of ties) {
+    const a = of.get(t.from.leadId)!
+    const b = t.to ? of.get(t.to.leadId)! : (byRecord.get(t.record!) ?? null)
+    if (a === b && (!t.record || a.record === t.record)) continue
+    const out = unite(a, b, t.record, t.confidence, t.reason)
+    if (typeof out === 'string') plan.skipped.push(`${t.from.key} and ${t.to ? t.to.key : t.record}: ${out}`)
+  }
+
+  // In the order listed, so the plan reads the same however the ties were made.
+  const order = new Map(listed.map((l, i) => [l.leadId, i]))
+  const incidents = [...new Set(of.values())].map((inc) => ({ ...inc, leads: [...inc.leads].sort((x, y) => order.get(x.leadId)! - order.get(y.leadId)!) }))
+  incidents.sort((x, y) => order.get(x.leads[0]!.leadId)! - order.get(y.leads[0]!.leadId)!)
+  for (const inc of incidents) {
+    const reason = inc.reasons.join(' ')
+    if (inc.leads.length >= 2) {
+      // The best-informed lead (by its best-informed article) keeps the others' articles.
+      const best = rankMembers(inc.leads.map((l) => l.members[0]!))[0]!
+      const into = inc.leads.find((l) => l.members[0] === best)!
+      plan.merges.push({ into: into.leadId, from: inc.leads.filter((l) => l !== into).map((l) => l.leadId), record: inc.record, confidence: inc.confidence, reason })
+    } else if (inc.record && inc.leads[0]!.matchedIncidentId !== inc.record) {
+      plan.matches.push({ lead: inc.leads[0]!.leadId, record: inc.record, reason })
+    }
+  }
+
+  for (const s of asides) {
+    const l = s.lead
+    const inc = of.get(l.leadId)!
+    if (l.matchedIncidentId) {
+      plan.skipped.push(`${l.key}: it reports ${l.matchedIncidentId}`)
       continue
     }
-    if (used.has(l.leadId)) {
-      plan.skipped.push(`${key}: also in an incident, so not set aside`)
+    if (inc.leads.length > 1 || inc.record) {
+      plan.skipped.push(`${l.key}: another lead or a record reports its incident, so it is not set aside`)
       continue
     }
     if (s.confidence !== 'high') {
-      plan.skipped.push(`${key}: the model was not sure it reports no specific US incident`)
-      continue
-    }
-    if (l.matchedIncidentId) {
-      plan.skipped.push(`${key}: it reports ${l.matchedIncidentId}`)
+      plan.skipped.push(`${l.key}: the model was not sure it reports no specific US incident`)
       continue
     }
     if (l.members.some(reportedWithConfidence)) {
-      plan.skipped.push(`${key}: an article read in full reports an incident`)
+      plan.skipped.push(`${l.key}: an article read in full reports an incident`)
       continue
     }
     if (s.why === 'outside_us' && l.members.some((m) => m.assessment?.state_code)) {
-      plan.skipped.push(`${key}: an article places it in a US state`)
+      plan.skipped.push(`${l.key}: an article places it in a US state`)
       continue
     }
     plan.setAside.push({ lead: l.leadId, why: s.why, reason: s.reason })
-    used.add(l.leadId)
   }
+  // A suggestion for a lead now joined to that incident, or set aside, is moot; one that could not be made (other states, another record) is no suggestion.
+  const joined = (x: string, y: string) => of.get(x) !== undefined && of.get(x) === of.get(y)
+  const asideIds = new Set(plan.setAside.map((s) => s.lead))
+  plan.suggestions = plan.suggestions.filter(
+    (g) =>
+      !asideIds.has(g.lead) &&
+      !(g.otherLead && joined(g.lead, g.otherLead)) &&
+      !(g.record && of.get(g.lead)?.record === g.record) &&
+      !apart(of.get(g.lead)!, g.otherLead ? of.get(g.otherLead)! : (g.record ? (byRecord.get(g.record) ?? null) : null), g.record ?? null),
+  )
   return plan
 }
 
@@ -195,52 +289,10 @@ async function listInbox(db: Db, max: number): Promise<Listed[]> {
   })
 }
 
-/** The words of a text, for telling which of a lead's articles report something else. */
-function wordsOf(text: string): Set<string> {
-  return new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2))
-}
+export { varied }
 
-/** How much of the shorter text the other has: 1 when it holds all its words. */
-function overlap(a: Set<string>, b: Set<string>): number {
-  let shared = 0
-  for (const w of a) if (b.has(w)) shared += 1
-  return shared / Math.max(1, Math.min(a.size, b.size))
-}
-
-/**
- * Up to `max` of the texts, each once: the first `byRank` in their order (best-
- * informed first), then each time the one least like those taken, so that a
- * large lead shows the range of what its articles report (a rally after an
- * attack, say, not only the attack).
- */
-export function varied<T>(items: readonly T[], text: (t: T) => string, max: number, byRank: number): T[] {
-  const seen = new Set<string>()
-  const distinct: { item: T; words: Set<string> }[] = []
-  for (const item of items) {
-    const key = text(item).trim().toLowerCase()
-    if (!key || seen.has(key)) continue
-    seen.add(key)
-    distinct.push({ item, words: wordsOf(key) })
-  }
-  const taken = distinct.slice(0, Math.min(byRank, max))
-  const rest = distinct.slice(taken.length)
-  while (taken.length < max && rest.length) {
-    let pick = 0
-    let least = Infinity
-    rest.forEach((r, i) => {
-      const like = Math.max(...taken.map((t) => overlap(r.words, t.words)))
-      if (like < least) {
-        least = like
-        pick = i
-      }
-    })
-    taken.push(rest.splice(pick, 1)[0]!)
-  }
-  return taken.map((t) => t.item)
-}
-
-/** A lead as the model is given it. */
-function sortLead(l: Listed): SortLead {
+/** A lead as the model is given it; `known` are the ids listed, for the incidents its articles' readings named. */
+function sortLead(l: Listed, known: ReadonlySet<string>): SortLead {
   const headlines = varied(
     l.members.map((m) => ({ headline: publisherHeadline(m.headline, m.outlet), outlet: m.assessment?.article?.outlet ?? m.outlet })),
     (h) => h.headline,
@@ -251,6 +303,11 @@ function sortLead(l: Listed): SortLead {
   const readings = varied([l.members[0]?.assessment?.summary ?? '', ...l.members.filter(readInFull).map((m) => m.assessment?.summary ?? '')], (t) => t, 2, 1)
   const stated = l.members.map((m) => m.assessment?.incident_date).find(isDay)
   const first = l.lead.publishedDate ?? todayIso(l.lead.createdAt)
+  const named = new Map<string, number>()
+  for (const m of l.members) {
+    const k = (m.assessment?.known_incident ?? '').trim().toUpperCase()
+    if (k && k !== l.key && known.has(k)) named.set(k, (named.get(k) ?? 0) + 1)
+  }
   return {
     key: l.key,
     reports: l.members.length,
@@ -261,6 +318,7 @@ function sortLead(l: Listed): SortLead {
     title: l.group.title,
     headlines,
     reading: readings.join(' / '),
+    named: [...named].map(([id, count]) => ({ id, count })),
   }
 }
 
@@ -334,11 +392,22 @@ async function setAsideLead(s: SortPlan['setAside'][number]): Promise<boolean> {
   })
 }
 
-/** Every listed lead's articles are marked as sorted now; those set aside say why, so the regrouping leaves them closed. */
+/**
+ * Every listed lead the model answered for has its articles marked as sorted
+ * now: those set aside say why, so the regrouping leaves them closed, and
+ * those it was unsure of say what they may report, for the editors.
+ */
 async function markSorted(listed: readonly Listed[], plan: SortPlan, at: string): Promise<void> {
   const db = adminDb()
   const aside = new Map(plan.setAside.map((s) => [s.lead, s.why]))
-  const plain = listed.filter((l) => !aside.has(l.leadId)).map((l) => l.leadId)
+  const unanswered = new Set(plan.unanswered)
+  const keyOf = new Map(listed.map((l) => [l.leadId, l.key]))
+  const maybe = new Map<string, { id: string; reason: string }>()
+  for (const g of plan.suggestions) {
+    const id = g.otherLead ? keyOf.get(g.otherLead) : g.record
+    if (id && !maybe.has(g.lead)) maybe.set(g.lead, { id, reason: g.reason.trim().slice(0, 300) })
+  }
+  const plain = listed.filter((l) => !aside.has(l.leadId) && !unanswered.has(l.leadId) && !maybe.has(l.leadId)).map((l) => l.leadId)
   // A merged lead's articles are its target's now: marked with it, whichever lead they are under.
   if (plain.length)
     await db
@@ -349,6 +418,11 @@ async function markSorted(listed: readonly Listed[], plan: SortPlan, at: string)
     await db
       .update(newsCandidates)
       .set({ assessment: sql`jsonb_set(${newsCandidates.assessment}, '{sort_check}', ${JSON.stringify({ at, set_aside: why })}::jsonb)` })
+      .where(and(eq(newsCandidates.leadId, leadId), isNotNull(newsCandidates.assessment)))
+  for (const [leadId, m] of maybe)
+    await db
+      .update(newsCandidates)
+      .set({ assessment: sql`jsonb_set(${newsCandidates.assessment}, '{sort_check}', ${JSON.stringify({ at, maybe: m })}::jsonb)` })
       .where(and(eq(newsCandidates.leadId, leadId), isNotNull(newsCandidates.assessment)))
 }
 
@@ -373,8 +447,10 @@ export type SortOptions = {
 }
 
 export type SortResult = {
-  /** False when no sort was due, or there was nothing to sort. */
+  /** False when no sort was due, there was nothing to sort, or another sort was sorting the inbox (busy). */
   ran: boolean
+  /** Another sort held the inbox: this one changed nothing and called no model. */
+  busy?: boolean
   listed: number
   /** Leads joined to another lead of their incident. */
   merged: number
@@ -396,6 +472,41 @@ export type SortResult = {
  * outcome, and for a dry run the whole plan with each lead's title, is kept in
  * the audit log (action inbox.sorted).
  */
+/**
+ * How long a sort that changes the inbox holds it, at most (its job's five
+ * minutes, and a margin): another trigger of the same run (a pass's own and
+ * the scheduler's call after the passes, say) does not sort it again
+ * meanwhile, nor pay for a second call. A sort that died lets go once it is up.
+ */
+const SORT_CLAIM_SECONDS = 360
+
+/** The inbox held for one sort that changes it: the claim's audit entry, or null when another sort holds it. Its inbox.sorted entry, naming the claim, lets go. */
+async function claimSort(): Promise<number | null> {
+  return adminDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('record.inbox_sort'))`)
+    const done = alias(auditLog, 'done')
+    const [held] = await tx
+      .select({ id: auditLog.id })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.action, 'inbox.sort_started'),
+          sql`${auditLog.at} > now() - make_interval(secs => ${SORT_CLAIM_SECONDS})`,
+          notExists(
+            tx
+              .select({ one: sql`1` })
+              .from(done)
+              .where(and(eq(done.action, 'inbox.sorted'), sql`${done.details}->>'claim' = ${auditLog.id}::text`)),
+          ),
+        ),
+      )
+      .limit(1)
+    if (held) return null
+    const [row] = await tx.insert(auditLog).values({ actorId: null, action: 'inbox.sort_started', entityType: 'inbox', entityId: null, details: { via: 'news_scan' } }).returning({ id: auditLog.id })
+    return row!.id
+  })
+}
+
 export async function sortInbox(o: SortOptions): Promise<SortResult> {
   const db = adminDb()
   const out: SortResult = { ran: false, listed: 0, merged: 0, matched: 0, setAside: 0, skipped: [], usage: null, error: null, setupError: null, plan: null }
@@ -404,20 +515,25 @@ export async function sortInbox(o: SortOptions): Promise<SortResult> {
   const [listed, records] = await Promise.all([listInbox(db, o.maxLeads ?? MAX_SORT_LEADS), listRecords(db, today)])
   out.listed = listed.length
   if (listed.length < 2 && !(listed.length === 1 && records.length)) {
-    if (!o.dryRun) await markSorted(listed, { merges: [], matches: [], setAside: [], skipped: [] }, o.now().toISOString())
+    if (!o.dryRun) await markSorted(listed, { merges: [], matches: [], setAside: [], suggestions: [], unanswered: [], skipped: [] }, o.now().toISOString())
     return out
   }
+  // A sort that changes the inbox holds it while it runs (a dry run changes nothing, and holds nothing).
+  const claim = o.dryRun ? null : await claimSort()
+  if (!o.dryRun && claim === null) return { ...out, busy: true }
+  const claimed = claim === null ? {} : { claim }
   out.ran = true
   let sort: IncidentSort
   let model: string | null = null
   if (o.answer) sort = o.answer.sort
   else {
-    const res = await sortIncidents(o.client, o.model, { leads: listed.map(sortLead), records, today }, o.limits)
+    const ids = new Set([...listed.map((l) => l.key), ...records.map((r) => r.id)])
+    const res = await sortIncidents(o.client, o.model, { leads: listed.map((l) => sortLead(l, ids)), records, today }, o.limits)
     if (!res.ok) {
       out.error = res.error
       if (res.setup) out.setupError = res.error
       out.usage = res.usage ?? null
-      await audit(null, null, 'inbox.sorted', 'inbox', null, { via: 'news_scan', ok: false, dry_run: !!o.dryRun, listed: listed.length, error: res.error })
+      await audit(null, null, 'inbox.sorted', 'inbox', null, { via: 'news_scan', ok: false, dry_run: !!o.dryRun, listed: listed.length, error: res.error, ...claimed })
       return out
     }
     out.usage = res.usage
@@ -456,10 +572,13 @@ export async function sortInbox(o: SortOptions): Promise<SortResult> {
       merges: plan.merges.map((m) => ({ into: named(m.into), from: m.from.map(named), record: m.record, confidence: m.confidence, reason: m.reason })),
       matches: plan.matches.map((x) => ({ lead: named(x.lead), record: x.record, reason: x.reason })),
       set_aside: plan.setAside.map((s) => ({ lead: named(s.lead), why: s.why, reason: s.reason })),
+      suggestions: plan.suggestions.map((g) => ({ lead: named(g.lead), may_be: g.otherLead ? named(g.otherLead) : g.record, reason: g.reason })),
+      unanswered: plan.unanswered.map(named),
       skipped: plan.skipped.slice(0, 100),
     },
     // What the model answered, for the plan to be applied as checked (`answer`).
     ...(o.dryRun ? { answer: sort } : {}),
+    ...claimed,
   })
   return out
 }
