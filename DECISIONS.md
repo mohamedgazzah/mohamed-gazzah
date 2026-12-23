@@ -1403,6 +1403,79 @@ and components stand.
        model whose list prices are known (src/server/jobs/news/cost.ts): Claude Haiku 5.5, at
        $0.10 a million tokens in and $0.50 out, five times that for a call over 100,000
        tokens. It is run on the same 20 articles.
+     - **The low-cost model's run** (December 23, 2026): 15 of the 20 found at their outlet and
+       read in full, for $0.32 in all, 1.6 cents a lookup (1.1 with one search, 2.3 with two). Of
+       the first 10 it found the same 8 pages as the scan's model. Missed: NJ.com (only Yahoo's
+       copy), the New York Times and the BBC (only copies elsewhere, or nothing), Hoodline (only a
+       NewsBreak rewrite), the Hartford Courant (only a scraper's copy).
+     - **Checked by hand** (the owner, December 23, 2026: "i need things to be correct"). Each of
+       the 15 pages carries the item's headline and its date (a day apart at most, as time zones
+       go). 12 of them end on the same sentence as Mozilla Readability's text of the page loaded
+       in a browser. MyNewsLA's page gave 487 of the 496 words it states. CAIR's site refuses this
+       build environment, so its read (528 words, on the site) is unchecked. **Daily Kos's page is
+       a teaser** for the author's Substack ("The complete article is here on my Substack"), most
+       of its 335 words the site's own notices, and the measure took it for the whole article:
+       besides its length, a page must be checked for a pointer to the article elsewhere, and the
+       model that reads it asked whether the text is the whole article.
+     - **Sites closed to Claude's search.** The New York Times, the BBC, Reuters, Hoodline, the
+       Hartford Courant, the Telegraph, the Star (Sheffield), the New York Daily News and the
+       Bolton News refuse Anthropic's crawler. A search of their site only is refused at no cost
+       ("not accessible to our user agent"), and their pages are in no search result: Claude's
+       web search cannot find their articles at all. NJ.com's site searched alone did not have
+       the article either.
+     - **Outlets' sitemaps** (tried without a model, at no cost). Google News gives each item's
+       outlet with its website (`<source url>`), and most outlets list their new articles, with
+       their headlines, in the sitemaps their robots.txt names, closed sites included (the New
+       York Times' news sitemap, NJ.com's daily ones). Of 113 Google News items of the two days
+       before, 59 were found by their headline in their outlet's sitemaps, each the outlet's own
+       page carrying the headline. The rest were in sitemaps laid out otherwise (Reuters, NBC 5
+       Dallas-Fort Worth), in none, or refused.
+     - **Fresh items.** The 109 Google News items of the scans of December 22 and 23, searched for
+       with the low-cost model: 71 found at their outlet (65%), for $1.69, 1.55 cents a lookup.
+       The sitemaps found 38 of the 71 of them the sitemap test covered. Where both found the
+       article, it was the same page, 30 times of 30. Either found 79 of the 109 (72%). A second
+       search of only the outlet's site, for the 31 missed, found 4 more for $0.52, and none of
+       the 4 could be read in full (one site refused the page, three pages are built by
+       scripts): not worth its cost.
+     - **Reading.** Of those 79 pages, 69 answered the scan's own fetch (8 refused it, 2 timed
+       out). The site's reader (`articleText()`, src/server/jobs/news/parse.ts) read 35 of them
+       in full; Mozilla Readability read 59. The site's reader takes the first `<article>` of a
+       page, which on many sites is not the article (all of Muslim Network TV's pages, Yeni
+       Safak, Truthout, the Islamic Human Rights Commission), and its "full" reads sometimes carry
+       other stories' headlines (BNO News, PJ Media). Readability's 59 were then checked by
+       hand: the 41 from other sites by reading their start and their end, Muslim Network TV's
+       18 by the length each page states (93% to 104% of it). 55 are the whole article, some
+       with captions, a byline or the site's notices. 3 are not: a CBS video page (a sentence and a list of programmes),
+       a NewsBreak page (an excerpt, "Read full article", then other stories) and a Bushwick
+       Daily page behind a sign-in ("Create your free account or log in to continue reading").
+       A fourth, a Canberra Times car review, has a subscription notice in its middle. All four
+       carry wording that marks a gate or a video page, which a check can catch; length alone
+       does not. 11 of the 59 are longer than the 8,000 characters the scan's model is given (the
+       longest 19,334).
+     - **Headline-only verdicts.** Of the 438 Google News items the look-back took for an incident
+       from their headline, 420 were rated low confidence. Of the 75 Google News items the morning
+       scan closed as not relevant from their headline, 22 were rated low or medium confidence,
+       and 7 of those said editors should check the full article. A closed item does not reach
+       the inbox, so none was checked. 8 of them were read in full for this trial: 5 hold
+       something the record should have. Three are the aftermath of incidents already in the
+       inbox (FOX 4's North Texas mosque threats; lawmakers in Detroit after the Milwaukee
+       shooting; a vigil at Wayne State University after it); FOX 4's also reports a brick thrown
+       into a Plano mosque, which police said was not a hate crime (a record kept as excluded, by
+       the methodology). Two name incidents to check: CAIR-Chicago's statement (a Quran burned in
+       Wheaton, Illinois; bomb threats to mosques and Islamic schools) and the Minnesota Women's
+       Press (a man in Olmsted County charged with threats to kill Somali people). The other 3
+       are out of scope as read. The high-confidence closures, by their headlines, are out of
+       scope (other countries, car reviews, foreign policy).
+     - **In production.** On December 23, 21 of the 40 Google News items were read from their
+       headline because GDELT did not answer (HTTP 429, a timeout or a failed request), and 16
+       had not been read at all when the morning pass ended.
+     - **Cost**, from the scan's recorded usage (the careful model's headline-only assessment of
+       a Google News item is 1.2 cents; an article read in full adds 1,264 tokens on average,
+       half a cent): the sitemaps first, the low-cost model's search for the rest, the careful
+       model assessing every item from the article read in full, with the inbox sort and update
+       proposals as they run now, come to about $2.00 a day ($61 a month) on the average of the
+       two days measured, $2.40 ($74) on the busiest, and $4.05 ($123) if the volume doubled. A
+       daily limit keeps a month under $100.
 
 ## Open questions (**Ask**)
 
