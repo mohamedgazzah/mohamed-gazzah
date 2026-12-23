@@ -25,7 +25,7 @@ import {
 import { NEWS_SCAN_ACTOR_ID } from '@/db/schema'
 import { draftToView, type CaseOption } from '@/lib/draft-view'
 import { formatDate, formatDateRange, formatPlace, plural, todayIso } from '@/lib/format'
-import { AUTO_CLOSED_REASON_PREFIX, OFFICIAL_FINDING_LABELS, RELEVANCE_LABELS, isAutoClosedLead, type StoredAssessment } from '@/lib/news-assessment'
+import { AUTO_CLOSED_REASON_PREFIX, OFFICIAL_FINDING_LABELS, RELEVANCE_LABELS, isAutoClosedLead, leadTitle, type StoredAssessment } from '@/lib/news-assessment'
 import { US_STATES, stateByCode, stateByFips } from '@/lib/states'
 import { lintSummary } from '@/lib/summary'
 import type { IncidentDraftInput } from '@/lib/validation'
@@ -76,7 +76,8 @@ export default async function LeadPage(props: PageProps<'/admin/leads/[id]'>) {
       <p className="text-sm">
         <Link href="/admin/leads">Leads inbox</Link>
       </p>
-      <h1 className="mt-1 text-2xl">{lead.headline}</h1>
+      {/* The incident, as the scan titles it; its reports, the articles with their own headlines, are listed below. */}
+      <h1 className="mt-1 text-2xl">{leadTitle(lead.headline, a)}</h1>
       <p className="mt-1 text-sm text-muted">
         <span className="tabular">{groupKey(lead.id)}</span> · {LEAD_SOURCE_META[lead.source].label} · {LEAD_STATUS_META[lead.status].label}
         {lead.incidentId ? (

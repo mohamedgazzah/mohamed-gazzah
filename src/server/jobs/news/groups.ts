@@ -34,7 +34,7 @@ import { adminDb, type AdminTx } from '@/db/admin'
 import { NEWS_SCAN_ACTOR_ID, incidents, leads, newsCandidates, publishedIncidents } from '@/db/schema'
 import { INCIDENT_TYPES, type IncidentType, type TargetType } from '@/db/enums'
 import { addDays, todayIso } from '@/lib/format'
-import { AUTO_CLOSED_REASON_PREFIX, type NewsAssessment, type NewsUsage, type StoredAssessment, type StoredMatch } from '@/lib/news-assessment'
+import { AUTO_CLOSED_REASON_PREFIX, leadTitle, type NewsAssessment, type NewsUsage, type StoredAssessment, type StoredMatch } from '@/lib/news-assessment'
 import { stateByCode, stateByFips } from '@/lib/states'
 import { audit } from '@/server/admin/audit'
 import type { ArticleInput, CallLimits, KnownIncidentLine, ScanClient } from './assess'
@@ -206,7 +206,7 @@ export function describeGroup(lead: Pick<Lead, 'id' | 'publishedDate' | 'created
   const primary = members[0]
   const a = primary?.assessment
   if (!primary || !a) return null
-  const title = a.public_title?.trim() || publisherHeadline(primary.headline, primary.outlet)
+  const title = leadTitle(publisherHeadline(primary.headline, primary.outlet), a)
   const date = validIso(a.incident_date)
   // A field the primary leaves out, from the next article that states it.
   const first = <T>(get: (x: StoredAssessment) => T | null | undefined) => {

@@ -328,6 +328,17 @@ export function autoClosedTriageReason(why: AutoCloseReason, modelReason: string
 }
 
 /**
+ * What a lead is called in the inbox and on its page: its incident, as the
+ * scan's reading of its best-informed report titles it (public_title: factual,
+ * naming no one), or else the headline it shows. A lead is an incident with its
+ * reports, not what one article said of it ("Officials react to ..."); the
+ * article's own headline is listed with it as its report.
+ */
+export function leadTitle(headline: string, reading: Pick<StoredAssessment, 'public_title'> | null | undefined): string {
+  return reading?.public_title?.trim() || headline
+}
+
+/**
  * A lead the scan closed by itself (or that was closed by hand the same way):
  * out of scope, or a duplicate of a record already here that it could add nothing to.
  */

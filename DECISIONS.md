@@ -1561,9 +1561,21 @@ and components stand.
        closed by the scan, or none) are looked up too, after the leads' articles. Each run is in
        the audit log (`inbox.held`) with where each article was, and which were the look-back's
        (`from_look_back`). The inbox sort (item 104) then joins the leads that report the same
-       incident.
+       incident. Run in production on December 23: 450 articles held from 57 leads, 53 leads
+       closed (none had an article read in full), 25 closures looked up again.
+     - **A lead is called by its incident** (`leadTitle`, src/lib/news-assessment.ts). The inbox
+       and the lead's page title it as the reading of its best-informed report titles the
+       incident (its public title: factual, naming no one), not by that article's headline,
+       which is listed with it as its report. A lead is an incident with its reports, not what
+       one article said of it: the Milwaukee attack's lead is "Volunteer security guard killed
+       in shooting at Milwaukee Islamic Dawah Center …", not "Officials react to …". A lead whose
+       reading gives no such title (an update of a record, a submission, one added by hand)
+       keeps its headline.
      - **Cost**, measured on December 23 (66 articles): about 1.9 cents an article read by the
-       careful model, about $2.50 a day with the lookups, under the limit.
+       careful model, about $2.50 a day with the lookups, under the limit. The same day's
+       cleanup of the inbox (the passes after the hold above) spent $3.19 before the limit
+       stopped it: 72 readings at about 2.6 cents, 81 lookups at about 1.5 cents (105 searches),
+       and three sorts of the inbox.
      - **Not built:** a copy on Yahoo News, MSN or AOL standing for an outlet's page that cannot
        be read (an open question below).
 

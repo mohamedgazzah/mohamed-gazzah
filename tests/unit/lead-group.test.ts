@@ -8,7 +8,7 @@
  * headline only) and AFRO News (the caucus honoring the two men killed).
  */
 import { describe, expect, it } from 'vitest'
-import { NewsAssessmentSchema, type StoredAssessment } from '@/lib/news-assessment'
+import { NewsAssessmentSchema, leadTitle, type StoredAssessment } from '@/lib/news-assessment'
 import { latestFinding } from '@/lib/official-finding'
 import { lintSummary } from '@/lib/summary'
 import { incidentDraftInput } from '@/lib/validation'
@@ -103,6 +103,22 @@ function ids() {
 }
 
 const group = (reports: LeadReport[]) => buildGroupRecord({ reports, leadId: LEAD, today: TODAY, newId: ids() })
+
+describe('what a lead is called', () => {
+  // The incident, not what one article said of it: the lead of the Milwaukee attack is not "Officials react to ...".
+  it('is its incident, as the reading of its best-informed report titles it', () => {
+    const reading = { public_title: 'Shooting at the Islamic Dawah Center in Milwaukee, Wisconsin, during Friday prayers' }
+    expect(leadTitle('Officials react to shooting at Milwaukee Islamic Dawah Center', reading)).toBe(reading.public_title)
+    expect(leadTitle('Officials react', { public_title: '  Mosque in Plano, Texas, damaged by a thrown brick ' })).toBe('Mosque in Plano, Texas, damaged by a thrown brick')
+  })
+
+  it('is the headline it shows when no reading titles the incident (an update, a submission, a lead added by hand)', () => {
+    expect(leadTitle('Arrest made in threats against Coachella mosque', { public_title: '' })).toBe('Arrest made in threats against Coachella mosque')
+    expect(leadTitle('Arrest made in threats against Coachella mosque', { public_title: '   ' })).toBe('Arrest made in threats against Coachella mosque')
+    expect(leadTitle('Report from the public form', null)).toBe('Report from the public form')
+    expect(leadTitle('Report from the public form', undefined)).toBe('Report from the public form')
+  })
+})
 
 describe('the record built from every report of the incident', () => {
   it('cites each report: the best-informed first, then each other with what it adds', () => {
