@@ -127,6 +127,13 @@
       "when": 1798049663476,
       "tag": "0017_news_reading",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798059275916,
+      "tag": "0018_research_leads",
+      "breakpoints": true
     }
   ]
 }

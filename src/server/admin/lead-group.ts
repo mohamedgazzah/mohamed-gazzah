@@ -26,7 +26,7 @@ import { independentOutlets } from '@/lib/news-sources'
 import type { IncidentDraftInput, SourceInput } from '@/lib/validation'
 import { agencyNamesOf } from '@/server/jobs/news/autopublish'
 import { incidentSentences, summarySentences } from '@/server/jobs/news/coverage'
-import { attachToRecord, buildLeadRecord, type Attachment, type BuiltRecord, type LeadArticle, type Place } from './lead-proposal'
+import { AUTHORITY_SOURCES, attachToRecord, buildLeadRecord, confirmedLine, type Attachment, type BuiltRecord, type LeadArticle, type Place } from './lead-proposal'
 
 /** One report of the lead's incident: an article the scan read and linked to the lead. */
 export type LeadReport = {
@@ -59,16 +59,31 @@ function addNotes(draft: IncidentDraftInput, lines: readonly string[]) {
 }
 
 /**
- * Independently reported (V2) when two independent news outlets read in full
- * report it (`counted`: the sources the record had and those added from
- * reports read in full). Returns the line saying what was decided, or null.
+ * Confirmed by authorities (V3) when one of the lead's own reports read in
+ * full (`fresh`) is a police statement, a prosecutor's release or a court
+ * record (AUTHORITY_SOURCES); else independently reported (V2) when two
+ * independent news outlets read in full report it (`counted`: the sources the
+ * record had and those added from reports read in full). A record's own
+ * sources are not judged again here: its level is the editors'. Returns the
+ * line saying what was decided, and what the public note says, or null.
  */
-function levelFromReports(draft: IncidentDraftInput, was: VerificationLevel, counted: readonly SourceInput[], headlines: number): { line: string; raised: boolean } | null {
+function levelFromReports(
+  draft: IncidentDraftInput,
+  was: VerificationLevel,
+  counted: readonly SourceInput[],
+  headlines: number,
+  fresh: readonly SourceInput[] = counted,
+): { line: string; raised: boolean; said?: string } | null {
+  const authority = was === 'V3' ? undefined : fresh.find((s) => AUTHORITY_SOURCES[s.sourceType])
+  if (authority) {
+    draft.verificationLevel = 'V3'
+    return { line: confirmedLine(was, authority), raised: true, said: 'Marked it confirmed by authorities (V3)' }
+  }
   if (was !== 'V0' && was !== 'V1') return null
   const outlets = independentOutlets(counted)
   if (outlets >= 2) {
     draft.verificationLevel = 'V2'
-    return { line: `Verification: ${was} → V2 (independently reported), as ${inWords(outlets)} independent news outlets read in full report it.`, raised: true }
+    return { line: `Verification: ${was} → V2 (independently reported), as ${inWords(outlets)} independent news outlets read in full report it.`, raised: true, said: 'Marked it independently reported (V2)' }
   }
   if (headlines && independentOutlets(draft.sources) >= 2) {
     return { line: `Verification stays ${was}: a report the scan had only the headline of does not count as independent reporting.`, raised: false }
@@ -127,7 +142,16 @@ export function buildGroupRecord(input: { reports: readonly LeadReport[]; leadId
       built = b
     }
   }
-  if (!built.draft || reports.length === 1) return { ...built, reports: [{ id: base.id, source: built.draft ? 1 : null, readInFull: base.readInFull, changes: [] }] }
+  if (!built.draft) return { ...built, reports: [{ id: base.id, source: null, readInFull: base.readInFull, changes: [] }] }
+  if (reports.length === 1) {
+    // One report: confirmed by authorities when it is an official source read in full (a single news report stays as built).
+    const one = [{ id: base.id, source: 1, readInFull: base.readInFull, changes: [] }]
+    const draft = structuredClone(built.draft)
+    const level = levelFromReports(draft, draft.verificationLevel, base.readInFull ? draft.sources : [], 0)
+    if (!level?.raised) return { ...built, reports: one }
+    addNotes(draft, [level.line])
+    return { ...built, draft, filled: [...built.filled, level.line], reports: one }
+  }
 
   let draft = built.draft
   const was = draft.verificationLevel
@@ -253,10 +277,10 @@ export function attachGroup(
     draft = att.draft
   }
   draft = structuredClone(draft)
-  const level = levelFromReports(draft, current.verificationLevel, counted, added.filter((a) => a.source && !a.readInFull).length)
+  const level = levelFromReports(draft, current.verificationLevel, counted, added.filter((a) => a.source && !a.readInFull).length, counted.slice(current.sources.length))
   if (level?.raised) {
     changes.push(level.line)
-    said.push('Marked it independently reported (V2)')
+    if (level.said) said.push(level.said)
   } else if (level) skipped.push(level.line)
   if (level) notes.push(level.line)
   addNotes(draft, notes)

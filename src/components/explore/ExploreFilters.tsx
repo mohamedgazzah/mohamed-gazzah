@@ -1,5 +1,6 @@
 import { INCIDENT_TYPES, INCIDENT_TYPE_META } from '@/db/enums'
 import { activePreset, datePresets, serializeFilters, type Filters, type ViewState } from '@/lib/filters'
+import { BACKFILL_FROM } from '@/lib/inclusion'
 import { US_STATES, stateByCode } from '@/lib/states'
 import { AutoSubmitForm } from './AutoSubmitForm'
 import { FilterSheetButton } from './FilterDrawer'
@@ -87,11 +88,11 @@ export function ExploreFilters({ filters, view, today, sheetCount }: { filters: 
       <div className="custom-range">
         <label className="f-line">
           From
-          <input name="from" type="date" min="2020-01-01" max={today} defaultValue={filters.from ?? ''} className="line-input" />
+          <input name="from" type="date" min={BACKFILL_FROM} max={today} defaultValue={filters.from ?? ''} className="line-input" />
         </label>
         <label className="f-line">
           To
-          <input name="to" type="date" min="2020-01-01" max={today} defaultValue={filters.to ?? ''} className="line-input" />
+          <input name="to" type="date" min={BACKFILL_FROM} max={today} defaultValue={filters.to ?? ''} className="line-input" />
         </label>
         <button type="submit" className="pill pill-outline">
           Apply dates

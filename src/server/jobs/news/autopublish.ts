@@ -42,6 +42,7 @@ import {
   type LegalEventType,
   type LegalStatus,
   type OfficialFinding,
+  type SourceType,
   type StatedFinding,
   type YesNoUnknown,
 } from '@/db/enums'
@@ -518,6 +519,8 @@ export type NewSourceInput = {
   publishedAt: Date | null
   wire: string | null
   leadSource: LeadSource
+  /** The kind of source, when research found it and says (a prosecutor's release, a court record); otherwise as the lead source implies. */
+  sourceType?: SourceType | null
   today: string
   id?: string
 }
@@ -533,7 +536,7 @@ export function newSource(n: NewSourceInput) {
     author: null,
     publishedDate: n.publishedAt ? todayIso(n.publishedAt) : null,
     accessedDate: n.today,
-    sourceType: sourceTypeFor(n.leadSource, n.url),
+    sourceType: n.sourceType ?? sourceTypeFor(n.leadSource, n.url),
     claimAttribution: n.wire ?? null,
   })
 }

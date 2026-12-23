@@ -1,0 +1,1 @@
+ALTER TYPE "record"."lead_source" ADD VALUE 'research';

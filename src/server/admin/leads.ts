@@ -341,6 +341,7 @@ function leadArticle(scan: typeof newsCandidates.$inferSelect, lead: Lead): Lead
     leadSource: scan.leadSource,
     wire: details?.wire ?? null,
     author: details?.author ?? null,
+    sourceType: details?.source_type ?? null,
   }
 }
 

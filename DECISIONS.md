@@ -1579,6 +1579,60 @@ and components stand.
      - **Not built:** a copy on Yahoo News, MSN or AOL standing for an outlet's page that cannot
        be read (an open question below).
 
+## Research of published sources, back to 2000 (December 23, 2026)
+
+107. **Incidents from 2000 on are found by research of published sources and filed as leads,
+     each source read in full, for an editor to read and vote on; one from before 2020 becomes a
+     labelled backfill record** (the owner, December 23, 2026: "I wanna make sure I have info back
+     to 2000 since that's all available online. I don't need this from news sources necessarily
+     but some published works or FBI/cair sources", and to do it with Claude Code's own work, not
+     the site's paid model calls). Inclusion criterion 1 already allowed an earlier record "only
+     as a separate, labelled backfill"; this is that backfill.
+     - **The research** is done by Claude Code agents, outside the site: federal prosecutions
+       (the Justice Department's hate crime case examples and its press releases), reports and
+       published works (the September 11 backlash reports of Human Rights Watch and others,
+       Georgetown's Bridge Initiative, New America, the ADL), court records and news archives.
+       It costs the site nothing and is not counted in the daily limit. Each agent writes its
+       incidents in the import's format, each source with its own reading (the scan's fields and
+       rules, src/lib/news-assessment.ts), the page read in full with the scan's own reader
+       (Readability; PDFs as text), and up to four passages quoted from it word for word. A
+       checker reads every page again and refuses an incident whose page cannot be read in full
+       or whose quotes are not on it. A site that refuses an automated reader (403, a bot check,
+       a paywall: CAIR's site, the FBI's, AP's, CourtListener among others) is never got around:
+       the incident is found elsewhere or left out.
+     - **The import** (`POST /api/jobs/research-import`, `?dry=1` to see it first;
+       src/server/jobs/research/import.ts). Up to 50 incidents a call. Each becomes a lead with
+       the new source **Research** (`research`), and each of its sources one of the lead's
+       reports (`news_candidates`, feed `research`), with its reading, the kind of source, and
+       the passages and when its page was read. An incident must have a source that reports it
+       (relevance `new_incident`), every source read in full and in one state. A page about
+       several incidents (a list of cases) is cited for each at its own passage (a text
+       fragment, `#:~:text=`), so each is its own report. An incident one of whose sources is
+       held already is not filed again: sending the same file twice adds nothing. Leads it
+       makes are created by no account (`lead.create`, `via: research` in the audit log), as the
+       scan's are; they are never published by themselves, and the morning scan does not sort
+       them (their reports are not news).
+     - **The lead's page** builds the record from the readings, as for the scan's leads, says
+       each source was read in full, and lists each source's kind and the passages quoted.
+     - **The kind of source is kept**: a prosecutor's release, a court record, a police
+       statement, a government or advocacy report, a published study or news, where the scan's
+       articles are all news.
+     - **Confirmed by authorities (V3)**: a record built from a lead that has a prosecutor's
+       release, a court record or a police statement read in full is proposed at V3 (src/server/
+       admin/lead-group.ts), with the line saying which. An advocacy group's report does not
+       confirm it. Independent reporting (V2) still counts news outlets only.
+     - **Before 2020**: the record built from any lead an editor approves is tagged `backfill`
+       when it happened before January 1, 2020, with a line saying so, in place of being refused
+       as outside the window. The news scan's own publishing still refuses it (item 93). On the
+       site, a backfill record says so on its page and in lists ("Backfill, before 2020: those
+       years are not fully covered."), the methodology says what the backfill is, the home
+       page's map counts records since 2020 only, and the explorer's dates reach back to 2000.
+     - **The daily limit is $6 until the reading queue is cleared** (`MODEL_DAILY_LIMIT_USD=6`,
+       set in Vercel on December 23 with the owner's yes; item 106's $3.20 applies again when the
+       variable is deleted). It concerns the site's own model calls only.
+     - **Open**: whether records from the FBI's yearly counts alone (no incident named) belong in
+       the record; they are not imported.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.
@@ -1593,6 +1647,7 @@ and components stand.
 - The reviewer voting system (item 87): who may sign up and how reviewers are vetted; whether
   set-aside records are public; whether votes apply to leads or to drafted records; how editors
   and votes interact.
+- Whether a research lead may be published without an editor's vote (item 107); now it may not.
 - Whether a copy of an article on Yahoo News, MSN or AOL that names its outlet and carries the
   same headline may stand for the outlet's own page when that page cannot be read (item 106). It
   would count as that outlet, never as a second source.

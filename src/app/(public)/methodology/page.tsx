@@ -103,6 +103,10 @@ export default function MethodologyPage() {
               element.
             </p>
             <p className="t-body">General online speech, opinion and policy disputes are left out.</p>
+            <p className="t-body">
+              Incidents before 2020 are added as a labelled backfill, from published sources such as prosecutors’ releases, court records, reports and news
+              archives, and each is labelled Backfill. The record of those years is not complete, so their counts are not comparable with later years.
+            </p>
             <More title="The full criteria">
               <p className="t-body">An incident is included when all three of these are true (inclusion criteria, version {METHODOLOGY_VERSION}):</p>
               <ol className="doc-list">

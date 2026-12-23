@@ -10,6 +10,7 @@ import {
   BIAS_INDICATOR_META,
   CONVICTION_STATUSES,
   INCIDENT_TYPE_META,
+  INCLUSION_START_DATE,
   LEGAL_EVENT_META,
   LEGAL_EVENT_TYPES,
   LOCATION_PRECISION_META,
@@ -40,6 +41,7 @@ import type { PublicCase, PublicChange, PublicLegalEvent, PublicSource, PublicSt
 import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
 import { caseProgress } from '@/lib/case-progress'
 import { formatDate, formatDateRange, formatPlace, formatTimestamp, plural } from '@/lib/format'
+import { BACKFILL_NOTE } from '@/lib/inclusion'
 import { investigatingAgencies, officialFinding } from '@/lib/official-finding'
 import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { stateName } from '@/lib/states'
@@ -206,6 +208,11 @@ export function IncidentView({
         {data.isDemo ? (
           <p className="record-flag" role="note">
             This is a fictional demonstration record used for development. It describes no real event.
+          </p>
+        ) : null}
+        {data.dateStart < INCLUSION_START_DATE ? (
+          <p className="record-flag" role="note">
+            <span className="font-semibold">Backfill.</span> {BACKFILL_NOTE} <Link href="/methodology#inclusion">What is included</Link>
           </p>
         ) : null}
         {data.combined?.map((c) => (
