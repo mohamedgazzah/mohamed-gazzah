@@ -222,7 +222,7 @@ export async function findPublisherArticle(
  */
 async function outletArticle(
   fetchImpl: typeof fetch,
-  item: { outlet: string | null; snippet: string | null },
+  item: { outlet: string | null; snippet: string | null; domain?: string | null },
   headline: string,
   found: readonly { url: string; headline: string }[],
   page: { timeoutMs: number },
@@ -236,7 +236,9 @@ async function outletArticle(
     .filter((r) => r.closeness >= TITLE_MATCH)
     .sort((a, b) => b.closeness - a.closeness)
   if (!close.length) return { found: false, other: null }
-  const byDomain = close.find((r) => outletMatches(item.outlet, { url: r.url }))
+  // The outlet's own domain, when it is known (Google News names it), or a domain its name matches.
+  const own = item.domain ? registeredDomain(`https://${item.domain}/`) : null
+  const byDomain = close.find((r) => (own !== null && registeredDomain(r.url) === own) || outletMatches(item.outlet, { url: r.url }))
   if (byDomain) return { found: true, url: byDomain.url, read: await readArticleText(fetchImpl, { url: byDomain.url, snippet: item.snippet }, page), how: 'domain' }
   const first = close[0]!
   const read = await readArticleText(fetchImpl, { url: first.url, snippet: item.snippet }, page)
@@ -251,7 +253,7 @@ async function outletArticle(
  */
 export async function publisherFromSearch(
   fetchImpl: typeof fetch,
-  item: { headline: string; outlet: string | null; snippet: string | null },
+  item: { headline: string; outlet: string | null; snippet: string | null; domain?: string | null },
   results: readonly { url: string; title: string }[],
   page: { timeoutMs: number } = { timeoutMs: 10_000 },
 ): Promise<Resolution> {

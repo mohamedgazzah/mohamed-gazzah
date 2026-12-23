@@ -27,7 +27,17 @@ export const TRIAL_MAX = 5
 /** Results shown with each lookup. */
 const TOP = 6
 
-export type TrialArticle = { id: string; leadId: string | null; url: string; headline: string; outlet: string | null; publishedAt: Date | null; snippet: string | null }
+export type TrialArticle = {
+  id: string
+  leadId: string | null
+  url: string
+  headline: string
+  outlet: string | null
+  publishedAt: Date | null
+  snippet: string | null
+  /** The outlet's own domain, when the trial is given it: the search is then of that site only. */
+  domain?: string | null
+}
 
 export type TrialRead = (ArticleSignals & { verdict: ReadVerdict }) | { error: string }
 
@@ -37,6 +47,8 @@ export type TrialRow = {
   outlet: string | null
   /** The publisher's headline, as searched for. */
   headline: string
+  /** The site searched, when the search was of the outlet's site only. */
+  domain?: string
   queries: string[]
   searches: number
   /** Dollars, at list prices: the searches and their tokens. Null for a model whose prices are not known here. */
@@ -60,9 +72,9 @@ export type TrialOptions = { limits: CallLimits; pageTimeoutMs: number }
 /** One article's lookup and reading (see the top of this file). */
 export async function trialLookup(client: SearchClient, model: string, fetchImpl: typeof fetch, a: TrialArticle, o: TrialOptions): Promise<TrialRow> {
   const headline = publisherHeadline(a.headline, a.outlet)
-  const base = { candidate: a.id, lead: a.leadId ? groupKey(a.leadId) : null, outlet: a.outlet, headline, queries: [] as string[], searches: 0, found: null, top: [] }
+  const base = { candidate: a.id, lead: a.leadId ? groupKey(a.leadId) : null, outlet: a.outlet, headline, ...(a.domain ? { domain: a.domain } : {}), queries: [] as string[], searches: 0, found: null, top: [] }
   if (!a.outlet?.trim()) return { ...base, cost: 0, why: 'Google News named no outlet' }
-  const s = await searchForArticle(client, model, { headline, outlet: a.outlet, publishedDate: a.publishedAt ? todayIso(a.publishedAt) : null }, o.limits)
+  const s = await searchForArticle(client, model, { headline, outlet: a.outlet, domain: a.domain, publishedDate: a.publishedAt ? todayIso(a.publishedAt) : null }, o.limits)
   if (!s.ok) return { ...base, cost: null, error: s.error }
   const tokens = listPriceCost(s.model, { input: s.usage.input_tokens, output: s.usage.output_tokens, cacheRead: s.usage.cache_read_input_tokens, cacheWrite: s.usage.cache_creation_input_tokens }, { oneCall: true })
   const row = {
@@ -92,8 +104,10 @@ export type TrialResult = {
   totals: { looked: number; found: number; readInFull: number; searches: number; cost: number | null }
 }
 
-/** The trial on these articles (TRIAL_MAX at most), all looked up at once. */
-export async function searchTrial(o: TrialOptions & { client: SearchClient; model: string; ids: readonly string[]; fetchImpl?: typeof fetch }): Promise<TrialResult> {
+/** The trial on these articles (TRIAL_MAX at most), all looked up at once; with `domains`, an article's search is of its outlet's site only. */
+export async function searchTrial(
+  o: TrialOptions & { client: SearchClient; model: string; ids: readonly string[]; domains?: Readonly<Record<string, string>>; fetchImpl?: typeof fetch },
+): Promise<TrialResult> {
   const rows = o.ids.length
     ? await adminDb()
         .select({
@@ -116,7 +130,7 @@ export async function searchTrial(o: TrialOptions & { client: SearchClient; mode
     if (!c) skipped.push({ candidate: id, why: 'no such article' })
     else if (!isGoogleNewsLink(c.url)) skipped.push({ candidate: id, why: 'not a Google News item' })
     else if (readInFull({ url: c.url, assessment: c.assessment as StoredAssessment | null })) skipped.push({ candidate: id, why: 'read in full already' })
-    else articles.push(c)
+    else articles.push({ ...c, domain: o.domains?.[id] ?? null })
   }
   const fetchImpl = o.fetchImpl ?? fetch
   const looked = await Promise.all(

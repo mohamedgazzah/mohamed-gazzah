@@ -313,6 +313,13 @@ describe('the web search trial', () => {
       expect(unpriced.status).toBe(400)
       expect(await unpriced.json()).toMatchObject({ ok: false, error: expect.stringContaining('list prices') })
       expect((await call('trial=1&ids=not-an-id&model=claude-haiku-5-5')).status).toBe(400)
+      // The outlets' domains, one per id in their order, or nothing for one.
+      const other = randomUUID()
+      const withSites = await call(`trial=1&ids=${missing},${other}&domains=nj.com,&model=claude-haiku-5-5`)
+      expect(withSites.status).toBe(200)
+      expect((await withSites.json()).skipped).toHaveLength(2)
+      expect((await call(`trial=1&ids=${missing},${other}&domains=nj.com`)).status).toBe(400)
+      expect((await call(`trial=1&ids=${missing}&domains=not a domain`)).status).toBe(400)
       expect((await call(`trial=1&ids=${missing}`, 'wrong')).status).toBe(401)
     } finally {
       for (const [name, value] of Object.entries(saved)) {
