@@ -206,7 +206,28 @@ export async function findPublisherArticle(
     // GDELT answers a query it refuses in plain words ("The specified phrase is too short", say).
     return { found: false, asked: true, why: `GDELT refused the query (${body.replace(/\s+/g, ' ').trim().slice(0, 120)})` }
   }
-  const close = parseGdelt(json)
+  const res = await outletArticle(fetchImpl, item, headline, parseGdelt(json), { timeoutMs: opts.pageTimeoutMs ?? 10_000 })
+  if (res.found) return res
+  if (!res.other) return { found: false, asked: true, why: 'GDELT has no article with this headline' }
+  return { found: false, asked: true, why: `GDELT’s article with this headline is from another outlet (${res.other})` }
+}
+
+/**
+ * Of the articles found for an item's headline (by GDELT, or by a web
+ * search), its outlet's own: a title that matches closely (TITLE_MATCH), at
+ * the outlet Google News named, by the address's domain first, else by the
+ * page's own site name, for the closest title only; that page read in full.
+ * Not found: `other` is the domain of the closest title's page when it is
+ * another outlet's, null when no title matches.
+ */
+async function outletArticle(
+  fetchImpl: typeof fetch,
+  item: { outlet: string | null; snippet: string | null },
+  headline: string,
+  found: readonly { url: string; headline: string }[],
+  page: { timeoutMs: number },
+): Promise<Extract<Resolution, { found: true }> | { found: false; other: string | null }> {
+  const close = found
     .flatMap((r) => {
       const url = normalizeUrl(r.url)
       return url && !isGoogleNewsLink(url) ? [{ ...r, url }] : []
@@ -214,12 +235,36 @@ export async function findPublisherArticle(
     .map((r) => ({ ...r, closeness: titleCloseness(headline, r.headline) }))
     .filter((r) => r.closeness >= TITLE_MATCH)
     .sort((a, b) => b.closeness - a.closeness)
-  if (!close.length) return { found: false, asked: true, why: 'GDELT has no article with this headline' }
-  const page = { timeoutMs: opts.pageTimeoutMs ?? 10_000 }
+  if (!close.length) return { found: false, other: null }
   const byDomain = close.find((r) => outletMatches(item.outlet, { url: r.url }))
   if (byDomain) return { found: true, url: byDomain.url, read: await readArticleText(fetchImpl, { url: byDomain.url, snippet: item.snippet }, page), how: 'domain' }
   const first = close[0]!
   const read = await readArticleText(fetchImpl, { url: first.url, snippet: item.snippet }, page)
   if (read.fromPage && outletMatches(item.outlet, { siteName: read.meta?.siteName })) return { found: true, url: first.url, read, how: 'site name' }
-  return { found: false, asked: true, why: `GDELT’s article with this headline is from another outlet (${registeredDomain(first.url) ?? first.url})` }
+  return { found: false, other: registeredDomain(first.url) ?? first.url }
+}
+
+/**
+ * The publisher's own article for a Google News item, among the results of a
+ * web search for its headline (./websearch.ts, DECISIONS.md item 105),
+ * checked as GDELT's are (outletArticle), and read in full.
+ */
+export async function publisherFromSearch(
+  fetchImpl: typeof fetch,
+  item: { headline: string; outlet: string | null; snippet: string | null },
+  results: readonly { url: string; title: string }[],
+  page: { timeoutMs: number } = { timeoutMs: 10_000 },
+): Promise<Resolution> {
+  if (!item.outlet?.trim()) return { found: false, asked: false, why: 'Google News named no outlet to check the search’s results against' }
+  const headline = publisherHeadline(item.headline, item.outlet)
+  const res = await outletArticle(
+    fetchImpl,
+    item,
+    headline,
+    results.map((r) => ({ url: r.url, headline: r.title })),
+    page,
+  )
+  if (res.found) return res
+  if (!res.other) return { found: false, asked: true, why: 'the web search found no article with this headline' }
+  return { found: false, asked: true, why: `the web search’s article with this headline is from another outlet (${res.other})` }
 }

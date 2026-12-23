@@ -152,17 +152,68 @@ export function headlineKey(headline: string, outlet?: string | null): string {
  * `max` characters. Falls back to the page's description.
  */
 export function articleText(html: string, max = 8_000): string {
+  const text = articleBody(html).text
+  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+/** An article's text as articleText reads it, uncut, and where it is from: the page's paragraphs, or its description when it has none. */
+function articleBody(html: string): { text: string; from: 'paragraphs' | 'description' | 'none' } {
   const clean = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style|noscript|svg|nav|header|footer|aside|form|template)\b[\s\S]*?<\/\1>/gi, ' ')
   const region = clean.match(/<article\b[\s\S]*?<\/article>/i)?.[0] ?? clean.match(/<main\b[\s\S]*?<\/main>/i)?.[0] ?? clean
   const paragraphs = [...region.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map((m) => stripTags(m[1]!)).filter((p) => p.length > 40)
-  let text = paragraphs.join('\n\n')
-  if (!text) {
-    const meta =
-      html.match(/<meta[^>]+(?:property|name)=["'](?:og:description|description)["'][^>]+content=["']([^"']+)["']/i) ??
-      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:description|description)["']/i)
-    text = meta ? squash(decodeEntities(meta[1]!)) : ''
+  if (paragraphs.length) return { text: paragraphs.join('\n\n'), from: 'paragraphs' }
+  const meta =
+    html.match(/<meta[^>]+(?:property|name)=["'](?:og:description|description)["'][^>]+content=["']([^"']+)["']/i) ??
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:description|description)["']/i)
+  const text = meta ? squash(decodeEntities(meta[1]!)) : ''
+  return { text, from: text ? 'description' : 'none' }
+}
+
+/** How much of an article a page gave (DECISIONS.md, item 105). */
+export type ArticleSignals = {
+  /** Words of its text as articleText reads it, uncut. */
+  words: number
+  /** Where that text is from: the page's paragraphs, or only its description. */
+  from: 'paragraphs' | 'description' | 'none'
+  /** The article's length as the page states it (JSON-LD wordCount), when it does. */
+  statedWords: number | null
+  /** The page says the article is not free to read (JSON-LD isAccessibleForFree false): behind a paywall. */
+  paywalled: boolean
+}
+
+export function articleSignals(html: string): ArticleSignals {
+  const body = articleBody(html)
+  const ld = jsonLdArticles(html.slice(0, 300_000))
+  const stated = ld.map((o) => Number(typeof o.wordCount === 'string' ? o.wordCount.trim() : o.wordCount)).find((n) => Number.isFinite(n) && n > 0)
+  return {
+    words: body.text.split(/\s+/).filter(Boolean).length,
+    from: body.from,
+    statedWords: stated ?? null,
+    paywalled: ld.some((o) => o.isAccessibleForFree === false || (typeof o.isAccessibleForFree === 'string' && o.isAccessibleForFree.trim().toLowerCase() === 'false')),
   }
-  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+/** Fewer words than this is not an article read in full. */
+export const MIN_ARTICLE_WORDS = 150
+/** Of the length a page states, at least this share must be read. */
+export const STATED_SHARE = 0.8
+/** A paywalled page that states no length: fewer words than this is its teaser. */
+export const TEASER_WORDS = 300
+
+export type ReadVerdict = 'full' | 'description' | 'short' | 'teaser' | 'partial'
+
+/**
+ * Whether a page gave the whole article (DECISIONS.md, item 105): its
+ * paragraphs, not only its description; MIN_ARTICLE_WORDS words or more; not
+ * a paywall's teaser; and, when the page states its length, STATED_SHARE of
+ * it or more. The scan does not decide by it yet: a trial measures it.
+ */
+export function readVerdict(s: ArticleSignals): ReadVerdict {
+  if (s.from !== 'paragraphs') return 'description'
+  if (s.words < MIN_ARTICLE_WORDS) return 'short'
+  if (s.paywalled && s.words < (s.statedWords ? STATED_SHARE * s.statedWords : TEASER_WORDS)) return 'teaser'
+  if (s.statedWords && s.words < STATED_SHARE * s.statedWords) return 'partial'
+  return 'full'
 }
 
 export type ArticleMeta = {
