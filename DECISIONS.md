@@ -1838,6 +1838,23 @@ and components stand.
      - **US-2026-0008** gets no prepared update for its date until it is separated: approving one
        would be a change after the combination, and separating would then refuse.
 
+## A source's outlet and byline are names (December 24, 2026)
+
+112. **A link is not an outlet's name or a byline.** Some pages give their address as their name
+     (Gray Media's stations: og:site_name "https://www.wrdw.com"), and a profile page as the byline
+     (article:author is a link by design: a reporter's page, or an outlet's Facebook page). Five of
+     the 187 sources saved by December 24 had one, and so did two sources in the prepared update of
+     US-2026-0016.
+     - **Saving** (`sourceInput`, src/lib/validation.ts): an outlet given as an address is saved as
+       its site's name ("wrdw.com", as the editor's metadata fetch already names a page that gives
+       none), and a byline that is a link is not kept. Every save goes through it: an editor's, a
+       vote on a lead or a prepared update, and the scan's and research's own publishing. The five
+       are cleaned the next time their record is saved through the app.
+     - **The editor's metadata fetch** takes the first value that is a name, such as the JSON-LD
+       publisher or author when the meta tag is a link.
+     - **The news reader** (`articleMeta()`) is unchanged: a profile page that names a news agency
+       (".../people/associated-press") still marks a wire story.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.
