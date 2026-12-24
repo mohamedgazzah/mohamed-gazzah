@@ -432,6 +432,30 @@ describe('morning news scan', () => {
     expect(res.remaining).toBeGreaterThan(0)
   })
 
+  it('counts only its own leads against the daily lead limit, not those the research import filed', async () => {
+    // A clock a year ahead, so leads made by the other tests are outside its 24 hours.
+    const at = Date.now() + 365 * 86_400_000
+    // An hour before the pass, the research import filed two leads, each with its source's row as the import writes it (src/server/jobs/research/import.ts).
+    const filed: string[] = []
+    for (const i of [1, 2]) {
+      const [lead] = await adminDb()
+        .insert(leads)
+        .values({ source: 'research', headline: `Researched incident ${i} ${run}`, url: `https://research.example/${run}/${i}`, createdAt: new Date(at - 3_600_000) })
+        .returning({ id: leads.id })
+      filed.push(lead!.id)
+      await adminDb().insert(newsCandidates).values({ url: `https://research.example/${run}/${i}`, headline: `Researched incident ${i} ${run}`, feed: 'research', leadSource: 'research', status: 'lead', leadId: lead!.id })
+    }
+    try {
+      const res = await runNewsScan({ fetchImpl: fakeFetch, client: model(), maxLeadsPerDay: 1, concurrency: 1, now: () => new Date(at) })
+      // Its own limit is whole: it reads, and makes the one lead it may.
+      expect(res.leads).toBe(1)
+      expect(res.stoppedAt).toBe('daily_limit')
+    } finally {
+      // Not counted by any later test, whatever it counts (leads are never deleted).
+      await adminDb().update(newsCandidates).set({ status: 'skipped' }).where(inArray(newsCandidates.leadId, filed))
+    }
+  })
+
   it('retries an article when the model is unavailable, and keeps going when a feed is down', async () => {
     failing = new Set(['Unclear'])
     gdeltStatus = 503

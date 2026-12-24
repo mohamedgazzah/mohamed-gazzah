@@ -1871,6 +1871,20 @@ and components stand.
      - **Titles are not checked here for someone named by title**: headlines are in title case
        ("Officer Suspended…"), so that check would leave out reports that name no one.
 
+## The scan's daily lead limit counts only its own leads (December 24, 2026)
+
+114. **The research import no longer uses up the scan's daily limit on new leads.** The scan makes
+     at most 40 new leads a day (`NEWS_SCAN_MAX_LEADS_PER_DAY`), counted over the last 24 hours;
+     past it, a pass reads only articles that already have their lead. It counted every lead with
+     an article row except the look-back's, and the research import files each of its leads with
+     rows of its own, so the 335 research leads filed on the evening of December 23 counted as the
+     scan's. On December 24 the morning scan collected 65 articles and read none of them, nor the
+     25 queued to be read again: no model call was made, and every pass would have stopped the same
+     way until those leads were a day old.
+     - **Now** (`leadsCreatedSince`, src/server/jobs/news/scan.ts): only leads the scan made count,
+       those from the news searches and the organizations' feeds (`news_monitor`, `org_feed`), as
+       for the open leads the sort groups (`OPEN_LEAD`, src/server/jobs/news/groups.ts).
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.
