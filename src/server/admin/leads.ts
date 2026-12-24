@@ -374,8 +374,10 @@ export async function leadReports(lead: Lead): Promise<LeadReport[]> {
 }
 
 /** What the inbox puts to the editor for a lead the scan has read; null for a lead with no reading. */
-export async function leadProposal(user: Pick<SessionUser, 'id'>, lead: Lead): Promise<LeadProposal | null> {
-  const reports = await leadReports(lead)
+export async function leadProposal(user: Pick<SessionUser, 'id'>, lead: Lead, opts: { leaveOut?: ReadonlySet<string> } = {}): Promise<LeadProposal | null> {
+  // `leaveOut`: reports (news_candidates ids) the record is built without, as the research publish job
+  // builds one without its sources that name someone (src/server/jobs/research/publish.ts).
+  const reports = (await leadReports(lead)).filter((r) => !opts.leaveOut?.has(r.id))
   const primary = reports[0]
   if (!primary) return null
   const { reading, article } = primary

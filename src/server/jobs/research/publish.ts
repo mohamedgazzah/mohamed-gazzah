@@ -16,7 +16,10 @@
  * read again first, as a wire story carried by two outlets is one outlet's
  * reporting (outletsOnPages()). It is published without the people charged,
  * the statements and the court cases, which an editor adds when confirming it
- * (the editor notes list them), so that it names no one. Research's own
+ * (the editor notes list them), so that it names no one. A record held back
+ * only because a source's title or address names someone is built again
+ * without those sources, and published if it passes every check without them
+ * (withoutNamingSources(), DECISIONS.md item 117). Research's own
  * account writes it, and the database decides whether it may be published
  * (record.autopublish_research_incident(), drizzle/0019). A lead held back
  * stays in the inbox for the owner's vote, with the reasons it was held.
@@ -58,6 +61,28 @@ function decoded(url: string): string {
   }
 }
 
+/** The people the reports' readings name, accused or not. */
+const namedBy = (reports: readonly LeadReport[]) => unique(reports.flatMap((r) => [...(r.reading.person_names ?? []), ...(r.reading.charged_names ?? [])]))
+
+/** What researchGate() says of a source cited that names someone: leaving the source out of the record can settle it. */
+export const NAMING_SOURCE = ['a source’s title or address names a person', 'a source’s title names someone by title'] as const
+
+/**
+ * The lead's reports whose source in the record names someone in its title,
+ * address or attribution, as researchGate() reads them (news_candidates ids).
+ */
+export function namingReports(proposal: Proposal, reports: readonly LeadReport[]): string[] {
+  const built = proposal.built
+  const d = built?.draft
+  if (!built || !d) return []
+  const names = namedBy(reports)
+  const naming = new Set<number>()
+  d.sources.forEach((s, i) => {
+    if (namesIn([s.title, decoded(s.url), s.claimAttribution ?? ''], names).length || namesByTitle([s.title, s.claimAttribution ?? ''])) naming.add(i + 1)
+  })
+  return built.reports.filter((r) => r.source !== null && naming.has(r.source)).map((r) => r.id)
+}
+
 /** Lines the record builder writes when it wrote the title or summary itself, from the record's fields (lead-proposal.ts, completeReading()). */
 const FROM_FIELDS = /^(?:Title and summary|Title|Summary): written from the record’s fields/
 
@@ -66,7 +91,13 @@ const FROM_FIELDS = /^(?:Title and summary|Title|Summary): written from the reco
  * editor: empty when it may. Pure; `proposal` is what the leads inbox puts to
  * the vote, `reports` the lead's sources as read.
  */
-export function researchGate(input: { proposal: Proposal; reports: readonly LeadReport[]; today: string }): string[] {
+export function researchGate(input: {
+  proposal: Proposal
+  reports: readonly LeadReport[]
+  today: string
+  /** People named by the lead's sources left out of the record (withoutNamingSources()): the public text and the sources cited name none of them either. */
+  names?: readonly string[]
+}): string[] {
   const { proposal: p, reports, today } = input
   const why: string[] = []
 
@@ -111,13 +142,13 @@ export function researchGate(input: { proposal: Proposal; reports: readonly Lead
   // The public text: from the sources, a source for every sentence, naming no one.
   if (built.filled.some((f) => FROM_FIELDS.test(f))) why.push('the title or summary was written from the record’s fields, not from the sources')
   for (const issue of lintSummary(d.summary, d.sources.length)) why.push(`summary: ${issue.detail}`)
-  const names = unique(reports.flatMap((r) => [...(r.reading.person_names ?? []), ...(r.reading.charged_names ?? [])]))
+  const names = unique([...(input.names ?? []), ...namedBy(reports)])
   const text = [d.title, d.summary, d.city ?? '', ...d.agenciesInvolved, ...d.legalEvents.flatMap((e) => [e.description, e.agency ?? ''])]
   if (namesIn(text, names).length) why.push('the public text names a person')
   if (namesByTitle(text)) why.push('the public text names someone by title')
   const cited = d.sources.flatMap((s) => [s.title, decoded(s.url), s.claimAttribution ?? ''])
-  if (namesIn(cited, names).length) why.push('a source’s title or address names a person')
-  if (namesByTitle(d.sources.flatMap((s) => [s.title, s.claimAttribution ?? '']))) why.push('a source’s title names someone by title')
+  if (namesIn(cited, names).length) why.push(NAMING_SOURCE[0])
+  if (namesByTitle(d.sources.flatMap((s) => [s.title, s.claimAttribution ?? '']))) why.push(NAMING_SOURCE[1])
   if (d.legalStatus && ALLEGATION_STATUSES.includes(d.legalStatus) && !/\ballege(?:d|dly)\b/i.test(d.summary)) why.push('the summary does not say "allegedly" about the accused')
 
   return unique(why)
@@ -128,8 +159,12 @@ export function researchGate(input: { proposal: Proposal; reports: readonly Lead
  * charged, the statements and the court cases, so that it names no one. The
  * editor notes list what was left out, for the editor who confirms it.
  */
-export function publishableDraft(draft: IncidentDraftInput): { draft: IncidentDraftInput; leftOut: string[] } {
+export function publishableDraft(draft: IncidentDraftInput, sourcesLeftOut: readonly LeadReport[] = []): { draft: IncidentDraftInput; leftOut: string[] } {
   const leftOut: string[] = []
+  if (sourcesLeftOut.length) {
+    const list = sourcesLeftOut.map((r) => `${r.article.outlet ?? 'a source'}, ${r.article.url}`).join('; ')
+    leftOut.push(`${sourcesLeftOut.length === 1 ? 'the source' : `${sourcesLeftOut.length} sources`} whose title or address names someone (${list})`)
+  }
   if (draft.perpetratorNames.length) leftOut.push(`the people charged (${draft.perpetratorNames.join('; ')})`)
   if (draft.statements.length) leftOut.push(`${draft.statements.length === 1 ? 'one statement' : `${draft.statements.length} statements`} (${draft.statements.map((s) => s.speaker).join('; ')})`)
   if (draft.caseIds.length) leftOut.push(`the court cases (${draft.caseIds.join('; ')})`)
@@ -330,6 +365,24 @@ export type ResearchPublishResult = {
 type Lead = typeof leads.$inferSelect
 
 /**
+ * The record built again without the lead's sources whose title or address
+ * names someone, when it passes every check without them, the people they
+ * name included, and no record nearby is like it as first built (one of them
+ * may cite a source left out); else null, and the lead is held as it was.
+ */
+async function withoutNamingSources(lead: Lead, lp: NonNullable<Awaited<ReturnType<typeof leadProposal>>>, today: string) {
+  const ids = namingReports(lp.proposal, lp.reports)
+  if (!ids.length || ids.length >= lp.reports.length) return null
+  const first = lp.proposal.built?.draft
+  if (!first || (await recordsLike(adminDb(), first)).length) return null
+  const without = await leadProposal({ id: RESEARCH_ACTOR_ID }, lead, { leaveOut: new Set(ids) })
+  if (!without) return null
+  const reasons = researchGate({ proposal: without.proposal, reports: without.reports, today, names: namedBy(lp.reports) })
+  if (reasons.length) return null
+  return { lp: without, sourcesLeftOut: lp.reports.filter((r) => ids.includes(r.id)) }
+}
+
+/**
  * The wire stories found on the sources' pages, kept with the lead's readings,
  * so that the leads inbox counts each as the agency's too.
  */
@@ -420,13 +473,21 @@ export async function publishResearchLeads(opts: {
       return result
     }
     result.considered++
-    const lp = await leadProposal({ id: RESEARCH_ACTOR_ID }, lead)
+    let lp = await leadProposal({ id: RESEARCH_ACTOR_ID }, lead)
     const title = lp?.proposal.built?.draft?.title ?? lead.headline
     if (!lp) {
       result.held.push({ leadId: lead.id, title, reasons: ['the lead has no readings'] })
       continue
     }
-    const reasons = researchGate({ proposal: lp.proposal, reports: lp.reports, today })
+    let reasons = researchGate({ proposal: lp.proposal, reports: lp.reports, today })
+    let sourcesLeftOut: LeadReport[] = []
+    if (reasons.some((r) => (NAMING_SOURCE as readonly string[]).includes(r))) {
+      const without = await withoutNamingSources(lead, lp, today)
+      if (without) {
+        ;({ lp, sourcesLeftOut } = without)
+        reasons = []
+      }
+    }
     const built = lp.proposal.built?.draft
     if (reasons.length || !built) {
       result.held.push({ leadId: lead.id, title, reasons })
@@ -443,7 +504,7 @@ export async function publishResearchLeads(opts: {
         continue
       }
     }
-    const { draft, leftOut } = publishableDraft(checked)
+    const { draft, leftOut } = publishableDraft(checked, sourcesLeftOut)
     if (opts.dryRun) {
       const like = [...(await recordsLike(adminDb(), draft)), ...wouldPublish.filter((w) => alike(draft, w.draft)).map((w) => w.id)]
       if (like.length) {
