@@ -56,7 +56,7 @@ import { dailyLimitUsd, isDailyLimit } from '@/server/jobs/news/spend'
 import type { SearchClient } from '@/server/jobs/news/websearch'
 import { classifyUpdateSources, proposeUpdateQueries, writeUpdatedRecord, type UpdateSourceText } from '@/server/jobs/news/update-calls'
 import { audit } from './audit'
-import { sourceKey } from './combine-proposal'
+import { namedPeople, sourceKey } from './combine-proposal'
 import { carryThrough, type VoteResult } from './leads'
 import { loadDraft, saveIncident, soleEditorId, WorkflowError } from './incidents'
 import { can } from './permissions'
@@ -70,6 +70,7 @@ import {
   fallbackQueries,
   knownFor,
   matchOutcome,
+  namingSources,
   numberedSources,
   plainSentences,
   proposedFrom,
@@ -616,7 +617,12 @@ export async function advancePreparation(id: string, opts: AdvanceOptions): Prom
  */
 async function write(p: UpdateProposal, current: IncidentDraftInput, state: PrepareState, ctx: { client: ScanClient; model: string; today: string; endBy: number; status: string; env: Partial<NodeJS.ProcessEnv> }) {
   const cands = state.candidates ?? []
-  const added = addedReports(cands)
+  const matched = addedReports(cands)
+  // The people the new reports and the record name. A source that names one in its address, title or outlet is left out, with nothing in it used.
+  const names = [...new Set([...matched.flatMap((c) => c.reading?.person_names ?? []), ...namedPeople(current)])]
+  const naming = namingSources(matched, names, ctx.today)
+  const added = matched.filter((c) => !naming.has(c.key))
+  const leftOut = [...naming.values()]
   const numbered = numberedSources(current, added, ctx.today)
   const textOf = new Map(p.texts.map((t) => [t.n, t]))
   const sources: UpdateSourceText[] = numbered.sources.map((s, i) => {
@@ -647,7 +653,6 @@ async function write(p: UpdateProposal, current: IncidentDraftInput, state: Prep
     sources.filter((s) => s.fromPage).map((s) => s.text),
     numbered.sources.slice(current.sources.length),
   )
-  const names = [...new Set(added.flatMap((c) => c.reading?.person_names ?? []))]
   const counties = [...new Set(added.flatMap((c) => (c.reading?.county ? [c.reading.county] : [])))]
   const attempt = (state.writeAttempts ?? 0) + 1
   const res = await writeUpdatedRecord(
@@ -660,7 +665,7 @@ async function write(p: UpdateProposal, current: IncidentDraftInput, state: Prep
   let next: PrepareState = { ...state, calls, writeAttempts: attempt, writingUntil: undefined }
   let ready: { proposed: IncidentDraftInput; changes: ChangeLine[]; notes: string[]; publicNote: string; writtenBy: 'claude' | 'sources_only'; why: string | null } | null = null
   if (res.ok) {
-    const proposed = proposedFrom(current, res.record, { recordId: p.incidentId, today: ctx.today, numbered, known, names, counties })
+    const proposed = proposedFrom(current, res.record, { recordId: p.incidentId, today: ctx.today, numbered, known, names, counties, notes: leftOut })
     if (!proposed.problems.length) ready = { proposed: proposed.draft, changes: proposed.changes, notes: proposed.notes, publicNote: proposed.publicNote, writtenBy: 'claude', why: null }
     else {
       next = { ...next, lastProblems: proposed.problems.slice(0, 20) }
@@ -674,7 +679,7 @@ async function write(p: UpdateProposal, current: IncidentDraftInput, state: Prep
   else next = { ...next, lastProblems: [] }
 
   function fallback(why: string) {
-    const f = sourcesOnly(current, added, { recordId: p.incidentId, today: ctx.today, why })
+    const f = sourcesOnly(current, added, { recordId: p.incidentId, today: ctx.today, why, notes: leftOut })
     return { proposed: f.draft, changes: f.changes, notes: f.notes, publicNote: f.publicNote, writtenBy: 'sources_only' as const, why }
   }
 

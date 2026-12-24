@@ -1855,6 +1855,22 @@ and components stand.
      - **The news reader** (`articleMeta()`) is unchanged: a profile page that names a news agency
        (".../people/associated-press") still marks a wire story.
 
+## A prepared update adds no source that names someone (December 24, 2026)
+
+113. **A prepared update leaves out a report whose source would name someone.** A source's
+     address, title and outlet are published as they are. The news scan holds a record whose
+     article address names a person, and the research publish one whose source's title or address
+     does, but a prepared update checked only its public note and its legal steps. On December 24
+     the one readable source that dates the Altoona incident (US-2026-0015) had the accused's name
+     in its address, and for that reason it was given to no update.
+     - **Now** (`namingSources()`, src/server/admin/update-proposal.ts): before the record is
+       written, a report whose address, title or outlet names a person that the new reports'
+       readings or the record name is left out. Its text is not given to the writer, so nothing in
+       it is used, and the update's notes, which only editors see, say which report it was and whom
+       it names.
+     - **Titles are not checked here for someone named by title**: headlines are in title case
+       ("Officer Suspended…"), so that check would leave out reports that name no one.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.
