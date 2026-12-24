@@ -1907,6 +1907,18 @@ and components stand.
        than the lead's own reports. Sending the same line again adds nothing. The audit trail
        records it as research grouping reports into the lead (`lead.grouped`, `via: research`).
 
+## The daily limit for December 24 (December 24, 2026)
+
+116. **$12 for December 24 only.** The owner asked on December 24 for everything due to be read
+     that day ("I have tons of credit left for this month"). By midday UTC the site's own model
+     calls had spent the day's $6 (`MODEL_DAILY_LIMIT_USD`, item 106 and the $6 note there), $9.19
+     in the month as `record.model_spend` counts it, with about 97 articles due to be read that day
+     (about $4 at $0.043 an article). `MODEL_DAILY_LIMIT_USD` is $12 for December 24, and back to $6
+     from December 25 until the reading queue is cleared, then deleted ($3.20, item 106). At $6 a
+     day for the rest of December the month stays well under the $100 budget. The research itself
+     (finding incidents, reading their sources) is done outside the site and calls no model of
+     the site's.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.
