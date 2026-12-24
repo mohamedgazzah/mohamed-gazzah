@@ -40,7 +40,7 @@ import { incidentValues, syncChildren } from '@/server/admin/incidents'
 import type { LeadReport } from '@/server/admin/lead-group'
 import { AUTHORITY_SOURCES } from '@/server/admin/lead-proposal'
 import { leadProposal, type Proposal } from '@/server/admin/leads'
-import { TITLED_NAME, namesIn } from '@/server/jobs/news/autopublish'
+import { namesByTitle, namesIn } from '@/server/jobs/news/autopublish'
 import { readArticleText } from '@/server/jobs/news/feeds'
 import { normalizeUrl } from '@/server/jobs/news/parse'
 import { revalidateRecord } from '@/server/shared/revalidate'
@@ -114,10 +114,10 @@ export function researchGate(input: { proposal: Proposal; reports: readonly Lead
   const names = unique(reports.flatMap((r) => [...(r.reading.person_names ?? []), ...(r.reading.charged_names ?? [])]))
   const text = [d.title, d.summary, d.city ?? '', ...d.agenciesInvolved, ...d.legalEvents.flatMap((e) => [e.description, e.agency ?? ''])]
   if (namesIn(text, names).length) why.push('the public text names a person')
-  if (TITLED_NAME.test(text.join(' '))) why.push('the public text names someone by title')
+  if (namesByTitle(text)) why.push('the public text names someone by title')
   const cited = d.sources.flatMap((s) => [s.title, decoded(s.url), s.claimAttribution ?? ''])
   if (namesIn(cited, names).length) why.push('a source’s title or address names a person')
-  if (TITLED_NAME.test(d.sources.map((s) => `${s.title} ${s.claimAttribution ?? ''}`).join(' '))) why.push('a source’s title names someone by title')
+  if (namesByTitle(d.sources.flatMap((s) => [s.title, s.claimAttribution ?? '']))) why.push('a source’s title names someone by title')
   if (d.legalStatus && ALLEGATION_STATUSES.includes(d.legalStatus) && !/\ballege(?:d|dly)\b/i.test(d.summary)) why.push('the summary does not say "allegedly" about the accused')
 
   return unique(why)

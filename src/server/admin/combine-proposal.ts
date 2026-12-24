@@ -48,7 +48,7 @@ import { investigatingAgencies, latestFinding, officialFinding, withOfficialFind
 import { US_STATES, stateByFips } from '@/lib/states'
 import { lintSummary, splitSentences, stripMarkers } from '@/lib/summary'
 import { incidentDraftInput, type IncidentDraftInput, type LegalEventInput, type SourceInput, type StatementInput } from '@/lib/validation'
-import { TITLED_NAME, namesIn } from '@/server/jobs/news/autopublish'
+import { namesByTitle, namesIn } from '@/server/jobs/news/autopublish'
 
 // ---------------------------------------------------------------------------
 // One source, one key
@@ -566,7 +566,7 @@ export function checkCombinedText(t: { title: string; summary: string }, ctx: Te
   const sentences = [title, ...splitSentences(t.summary)]
   const text = sentences.map(stripMarkers).join(' ')
   if (namesIn([text], ctx.names).length) problems.push('it names a person the records name')
-  if (TITLED_NAME.test(text)) problems.push('it names someone by title')
+  if (namesByTitle(sentences.map(stripMarkers))) problems.push('it names someone by title')
   const unknown = unknownCapitals(sentences, ctx.known)
   if (unknown.length) problems.push(`it uses words the records do not: ${unknown.join(', ')}`)
   if (ctx.status && ALLEGATION_STATUSES.includes(ctx.status) && !/\ballege(?:d|dly)\b/i.test(t.summary)) {
