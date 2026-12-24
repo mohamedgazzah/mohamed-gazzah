@@ -12,6 +12,7 @@ import { buildPivot } from '@/lib/pivot'
 import * as wf from '@/server/admin/incidents'
 import { exportFields, recordsForDownload } from '@/server/public/downloads'
 import { countIncidents, searchIncidents } from '@/server/public/incidents'
+import { countsByYear } from '@/server/public/stats'
 import { chartData, summarize, summaryPivot } from '@/server/public/summary'
 import { CANARY_NOTE, CHECKLIST_ALL, completeDraft, team } from './helpers'
 
@@ -80,6 +81,20 @@ describe('summary counts open the same records', () => {
     const p = await summaryPivot({ ...scope, city: `${CITY} nowhere` }, 'year', 'state', TODAY)
     expect(p.total).toBe(0)
     expect(p.rows).toEqual([])
+  })
+
+  // The yearly counts /methodology sets next to the FBI's (DECISIONS.md, item 109).
+  it('counts records per year as Explore lists them, years without records included', async () => {
+    const years = await countsByYear(2024, 2026, scope)
+    expect(years).toEqual([
+      { year: 2024, n: 0 },
+      { year: 2025, n: 1 },
+      { year: 2026, n: 3 },
+    ])
+    for (const { year, n } of years) expect(await count({ ...scope, from: `${year}-01-01`, to: `${year}-12-31` }), String(year)).toBe(n)
+    // Across every record in the database, too.
+    for (const { year, n } of await countsByYear(2024, 2026)) expect(await count({ ...EMPTY_FILTERS, from: `${year}-01-01`, to: `${year}-12-31` })).toBe(n)
+    expect(await countsByYear(2026, 2025)).toEqual([])
   })
 })
 

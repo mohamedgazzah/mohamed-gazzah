@@ -44,6 +44,20 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
+// Folded content is not checked above: the FBI table on /methodology (DECISIONS.md, item 109), opened.
+test('the FBI table, opened, has no serious axe violations and fits a narrow screen', async ({ page }) => {
+  await page.goto('/methodology')
+  await page.locator('#fbi-by-year > summary').click()
+  await expect(page.locator('#fbi-by-year table tbody tr')).toHaveCount(26)
+  const results = await new AxeBuilder({ page: page as never }).include('#fbi-by-year').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+  expect(results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.help}`)).toEqual([])
+  for (const width of [640, 375]) {
+    await page.setViewportSize({ width, height: 800 })
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(overflow, `${width}px`).toBeLessThanOrEqual(0)
+  }
+})
+
 test('content stays usable at 200% zoom (reflow without horizontal page scroll)', async ({ page }) => {
   // 1280px at 200% zoom is a 640 CSS px viewport.
   await page.setViewportSize({ width: 640, height: 800 })

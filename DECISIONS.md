@@ -1742,6 +1742,49 @@ and components stand.
        quotation does not end a sentence, so each sentence is counted, and cited, once
        (src/lib/summary.ts, splitSentences()).
 
+## The FBI's yearly counts next to this record's (December 24, 2026)
+
+109. **/methodology sets the FBI's yearly counts of anti-Muslim hate crime, 2000 to its latest
+     year, next to this record's own, with the FBI's warnings about comparing them** (the owner,
+     December 23, 2026, "Yes", to: "Do you want the FBI's yearly counts of anti-Muslim hate crimes
+     shown next to ours, for context?"). Under "Other counts", one paragraph gives the latest
+     year; the table is folded under it, as the page's other detail is (src/components/
+     FbiComparison.tsx; the figures in src/lib/fbi-hate-crime.ts).
+     - **What the FBI counts**: hate crime incidents whose one bias was "Anti-Islamic (Muslim)",
+       the FBI's category, reported by the law enforcement agencies that took part that year.
+       Incidents with more than one bias (anti-Islamic and anti-Arab, say) are in a separate
+       multiple-bias count, left out of both columns and named in a note.
+     - **Two FBI figures a year, as the FBI publishes two**: the annual report's (Hate Crime
+       Statistics, Table 1, with the agencies from its participation table), and the FBI's
+       database today (the Crime Data Explorer, as of its refresh of December 15, 2026). The FBI
+       says they differ because of their methods: figures must pass its data quality reviews to
+       appear in the report's tables. The report is the figure most often cited; the database is
+       the only official figure the project could read for every year.
+     - **Where each comes from**: 2020 and 2022 to 2025 from the FBI's own files (the yearly
+       downloads on the Crime Data Explorer); 2021 from the FBI's Supplemental Hate Crime
+       Statistics, 2021 (March 2023), which added the agencies its first, NIBRS-only, report had
+       missed (152 incidents from 14,859 agencies, against 95 from 11,834: both shown); 2010 to
+       2019 from the Bureau of Justice Statistics' Hate Crime Recorded by Law Enforcement,
+       2010-2019 (NCJ 301554), which republished the FBI's figures. The FBI's own pages for the
+       2000 to 2009 reports (ucr.fbi.gov) and the Justice Department's archive refuse automated
+       readers; that is not worked around, so those years show only the database figure. A
+       person reading those reports in a browser could add their figures.
+     - **How they were read**: every figure from the files themselves (the tables in the FBI's
+       downloads, the reports' text, the database's answer per year at
+       https://cde.ucr.cjis.gov/LATEST/hate-crime/national/24?from=01-YYYY&to=12-YYYY&type=totals),
+       on December 24, 2026; then all of them read again from fresh copies, independently, and
+       compared: no difference. None is estimated or taken from anywhere else.
+     - **This record's column** counts published records whose dates fall in the year, as
+       Explore counts them (item 55: a record counts in every year its dates touch), so each
+       number opens Explore at that year with the same count (countsByYear(),
+       src/server/public/stats.ts). The page is read from the database once an hour. Before
+       2020 the record holds only the labelled backfill (item 107), as the note under the table
+       says.
+     - **Each year**: when the FBI publishes a year, add its row from that report's Table 1 and
+       participation table, read the database's figures again for every year, and change the
+       dates the page gives (FBI_DATABASE_AS_OF, FBI_READ_ON); the tests pin a few figures from
+       each source, so they change with them.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.
