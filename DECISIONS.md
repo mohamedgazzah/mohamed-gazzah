@@ -616,7 +616,8 @@ and components stand.
       the scan's reading (item 94) and its comparison with records already here. The record is built
       by `buildAutoRecord()`, the function the scan publishes its own records with, so both read
       the same.
-    - **Gaps are filled, not asked for.** An undated incident takes the article's date, and an
+    - **Gaps are filled, not asked for.** An undated incident takes the article's date (since
+      item 110, the date of its earliest legal step the article dates, if that is earlier), and an
       undated legal step the date of its step in the reading, else the article's date, each said on
       the page; no severity, the least the
       incident type involves (homicide 5; mass-casualty attack 4; assault and plot 3; vandalism,
@@ -1784,6 +1785,29 @@ and components stand.
        participation table, read the database's figures again for every year, and change the
        dates the page gives (FBI_DATABASE_AS_OF, FBI_READ_ON); the tests pin a few figures from
        each source, so they change with them.
+
+## A record's date when no source gives the incident's (December 24, 2026)
+
+110. **An undated incident is dated by the earliest legal step its article dates, when that is
+     before the article's own date; no longer by the article's date** (correcting item 92's fill-in,
+     under the owner's rule "i need things to be correct!"). Item 92 gave an incident the day its
+     article was published when the reading gave no date. An incident cannot have happened after
+     it was reported, so that date was wrong whenever the article itself dated an earlier step:
+     Horn Lake, Mississippi (US-2026-0007) is dated December 15, 2026, the day Magnolia State Live
+     published, while that article says the incident was reported to police on December 8, and the
+     report to police was left off the record as a step "before the incident".
+     - **Now** (completeReading(), src/server/admin/lead-proposal.ts): the earliest dated legal
+       step of the reading, the step behind its legal status included, when it is before the
+       article's date. A step on the article's own date is most often dated by it, so then, and
+       with no dated step, the article's date as before; with no article date, the day it was read.
+       The lead page says which ("Date: Dec 8, 2026, the date of the earliest legal step the
+       article gives (reported); it does not say when the incident happened."). The record still
+       counts as undated by its sources: a research record dated so waits for the owner's vote
+       (item 108), and the scan still publishes no record of its own without a stated date.
+     - **Several reports of one incident**: the record starts from the best-informed report, and a
+       report read in full that dates the incident ranks before one that does not (rankMembers(),
+       src/server/jobs/news/groups.ts), so a record of several reports starts undated only when
+       none read in full dates it.
 
 ## Open questions (**Ask**)
 

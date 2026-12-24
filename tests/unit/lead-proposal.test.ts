@@ -145,6 +145,34 @@ describe('the record built from a reading', () => {
     expect(old.draft!.summary).toMatch(/^Vandalism at a mosque or Islamic center in Testville, Michigan, was reported by Testville Daily\.\[1\]/)
   })
 
+  it('dates an undated incident by its earliest legal step before the article, never later, and keeps that step', () => {
+    const a = reading({
+      incident_date: null,
+      date_precision: null,
+      legal_steps: [
+        { event_type: 'under_investigation', date: '2026-10-26', description: '', agency: 'Testville Police Department' },
+        { event_type: 'reported', date: '2026-10-19', description: 'The mosque reported the vandalism to police.', agency: 'Testville Police Department' },
+      ],
+    })
+    const c = completeReading(a, { article: ARTICLE, today: TODAY })
+    expect(c.reading).toMatchObject({ incident_date: '2026-10-19', date_precision: 'day' })
+    expect(c.filled[0]).toBe('Date: Oct 19, 2026, the date of the earliest legal step the article gives (reported); it does not say when the incident happened.')
+    expect(c.dateGuessed).toBe(true)
+    // The report to police stays on the record: it is no longer before the incident's date.
+    const built = build(a)
+    expect(built.draft!.dateStart).toBe('2026-10-19')
+    expect(built.draft!.legalEvents.map((e) => `${e.date} ${e.eventType}`).sort()).toEqual(['2026-10-19 reported', '2026-10-26 under_investigation'])
+    // A step on the article's own date, or after it, does not date the incident: the article's date does, said as such.
+    for (const date of ['2026-10-26', '2026-10-27']) {
+      const later = completeReading(reading({ incident_date: null, date_precision: null, legal_status: null, legal_status_date: null, legal_steps: [{ event_type: 'reported', date, description: '', agency: '' }] }), {
+        article: ARTICLE,
+        today: TODAY,
+      })
+      expect(later.reading).toMatchObject({ incident_date: '2026-10-26' })
+      expect(later.filled[0]).toBe('Date: Oct 26, 2026, the day the article was published; it does not say when the incident happened.')
+    }
+  })
+
   it('names the bias indicator a mosque target is by itself, and nothing else', () => {
     expect(build(reading({ bias_indicators: [] })).draft!.biasIndicators).toEqual(['target_selection'])
     const person = build(reading({ bias_indicators: [], target_type: 'individual' }))
