@@ -7,7 +7,7 @@ import { PrintButton } from '@/components/PrintButton'
 import { DiamondMap, DiamondScale } from '@/components/charts/DiamondMap'
 import { StateMap } from '@/components/charts/StateMap'
 import { INCIDENT_TYPES, INCIDENT_TYPE_META, type IncidentType } from '@/db/enums'
-import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
+import { autoPublishedLabel } from '@/lib/auto-publish'
 import { chips, describeDates, explorePath, parseFilters, parseViewState, serializeFilters } from '@/lib/filters'
 import { formatDate, formatDateRange, formatNumber, formatPlace, plural, todayIso } from '@/lib/format'
 import { SITE, absoluteUrl } from '@/lib/site'
@@ -281,7 +281,7 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
                 </td>
                 <td>
                   {verificationWords(r.verificationLevel, r.sourceTypes)}
-                  {r.autoPublished ? <span className="block text-muted">{AUTO_PUBLISHED_LABEL}</span> : null}
+                  {r.autoPublished ? <span className="block text-muted">{autoPublishedLabel(r.sourceTypes)}</span> : null}
                 </td>
                 <td>{legalLabel(r.legalStatus, r.hateCrimeCharged)}</td>
                 <td className="num">{formatNumber(r.sourceCount)}</td>

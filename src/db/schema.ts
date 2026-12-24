@@ -203,6 +203,18 @@ export const idCounters = recordSchema.table('id_counters', {
  */
 export const NEWS_SCAN_ACTOR_ID = '00000000-0000-4000-8000-000000000001'
 
+/**
+ * Research's own account (migration 0019): the author and publisher of the
+ * records it publishes from research leads that are independently reported
+ * (V2) or confirmed by authorities (V3). Like the news scan's, it cannot sign
+ * in, the database refuses any change to it, and it is not listed under Users.
+ * Mirrored by record.research_actor().
+ */
+export const RESEARCH_ACTOR_ID = '00000000-0000-4000-8000-000000000002'
+
+/** The accounts that act by themselves, not people: never listed, changed or counted as a person. */
+export const AUTOMATED_ACTOR_IDS: readonly string[] = [NEWS_SCAN_ACTOR_ID, RESEARCH_ACTOR_ID]
+
 export const users = recordSchema.table(
   'users',
   {
@@ -863,13 +875,15 @@ export const publishedIncidents = recordSchema.table(
   (t) => [
     check('published_not_v0', sql`${t.verificationLevel} <> 'V0'`),
     check('published_has_sources', sql`${t.sourceCount} >= 1`),
-    // Every snapshot carries an editor's approval, except one the news scan published by itself…
+    // Every snapshot carries an editor's approval, except one published without an editor (by the news scan or by research)…
     check('published_review_or_auto', sql`(${t.approvedReviewId} IS NULL) = ${t.autoPublished}`),
-    // …which is a single-source report (V1), or independently reported (V2) once two or more
-    // independent news outlets are among its sources (record.independent_outlets(), migration 0008).
+    // …which is a single-source report (V1); independently reported (V2) once two or more
+    // independent news outlets are among its sources (record.independent_outlets(), migration 0008);
+    // or confirmed by authorities (V3) with a police statement, a prosecutor's release or a court
+    // record among them (record.official_sources(), migration 0019).
     check(
-      'published_auto_news_levels',
-      sql`NOT ${t.autoPublished} OR ${t.verificationLevel} = 'V1' OR (${t.verificationLevel} = 'V2' AND record.independent_outlets(${t.sources}) >= 2)`,
+      'published_auto_levels',
+      sql`NOT ${t.autoPublished} OR ${t.verificationLevel} = 'V1' OR (${t.verificationLevel} = 'V2' AND record.independent_outlets(${t.sources}) >= 2) OR (${t.verificationLevel} = 'V3' AND record.official_sources(${t.sources}) >= 1)`,
     ),
     // A record reviewed by one editor still has that editor's approval: it is never one the news scan published.
     check('published_single_editor_reviewed', sql`NOT ${t.singleEditorReview} OR ${t.approvedReviewId} IS NOT NULL`),

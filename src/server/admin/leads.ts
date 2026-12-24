@@ -22,6 +22,7 @@ import { stateByCode, stateByFips } from '@/lib/states'
 import { decryptText } from '@/lib/crypto'
 import { isRecordId } from '@/lib/slug'
 import { todayIso } from '@/lib/format'
+import { wireNamed } from '@/lib/news-sources'
 import { groupKey, isOpenLead, leadIdForKey, leadMembers, openGroups, rankMembers, readInFull, refreshLeadFace } from '@/server/jobs/news/groups'
 import { normalizeUrl } from '@/server/jobs/news/parse'
 import { audit } from './audit'
@@ -330,16 +331,22 @@ function pageDate(details: ArticleDetails | null | undefined): Date | null {
   return d && !Number.isNaN(d.getTime()) ? d : null
 }
 
-/** The article as the scan found it, with what its page gives: outlet, date, byline, and the news agency of a wire story. */
+/**
+ * The article as the scan found it, with what its page gives: outlet, date,
+ * byline, and the news agency of a wire story; for a source research found,
+ * also a wire story the research noted (wireNamed()), as a story carried by
+ * several outlets counts once.
+ */
 function leadArticle(scan: typeof newsCandidates.$inferSelect, lead: Lead): LeadArticle {
   const details = scan.assessment?.article
+  const noted = details?.source_type ? wireNamed({ url: scan.url, outlet: details.outlet, author: details.author, reason: scan.assessment?.reason }) : null
   return {
     url: scan.url,
     headline: scan.headline,
     outlet: details?.outlet ?? scan.outlet ?? lead.outlet,
     publishedAt: pageDate(details) ?? scan.publishedAt ?? (lead.publishedDate ? new Date(`${lead.publishedDate}T12:00:00Z`) : null),
     leadSource: scan.leadSource,
-    wire: details?.wire ?? null,
+    wire: details?.wire ?? noted,
     author: details?.author ?? null,
     sourceType: details?.source_type ?? null,
   }
@@ -367,7 +374,7 @@ export async function leadReports(lead: Lead): Promise<LeadReport[]> {
 }
 
 /** What the inbox puts to the editor for a lead the scan has read; null for a lead with no reading. */
-export async function leadProposal(user: SessionUser, lead: Lead): Promise<LeadProposal | null> {
+export async function leadProposal(user: Pick<SessionUser, 'id'>, lead: Lead): Promise<LeadProposal | null> {
   const reports = await leadReports(lead)
   const primary = reports[0]
   if (!primary) return null

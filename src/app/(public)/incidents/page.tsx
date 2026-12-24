@@ -89,7 +89,7 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
     vs.view === 'summary' ? summaryPivot(filters, vs.by, vs.by2, today) : null,
     vs.view === 'chart' ? chartData(filters, vs.by, vs.by2, today) : null,
     // The list with chosen columns: this page of records, with exactly the downloads' values.
-    gridFields ? recordsForDownload(filters, { sort: vs.sort, fields: gridFields, extra: ['id', 'slug', 'auto_published'], limit: PAGE_SIZE, offset: (vs.page - 1) * PAGE_SIZE }) : null,
+    gridFields ? recordsForDownload(filters, { sort: vs.sort, fields: gridFields, extra: ['id', 'slug', 'auto_published', 'source_types'], limit: PAGE_SIZE, offset: (vs.page - 1) * PAGE_SIZE }) : null,
     listReleases(1),
     trending ? chartData({ ...filters, from: trendFrom, to: trendTo }, trendGrain, null, today) : null,
     // The types count the same dates as the columns beside them.

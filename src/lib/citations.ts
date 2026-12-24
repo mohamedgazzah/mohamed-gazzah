@@ -1,9 +1,10 @@
+import type { SourceType } from '@/db/enums'
 import { absoluteUrl, SITE } from './site'
 import { formatDate } from './format'
 import { incidentPath } from './slug'
 import { recordBibtex } from './citation-formats'
 
-export type CitableRecord = { id: string; slug: string; title: string; updatedAt: string; autoPublished?: boolean }
+export type CitableRecord = { id: string; slug: string; title: string; updatedAt: string; autoPublished?: boolean; sourceTypes?: readonly SourceType[] | null }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 

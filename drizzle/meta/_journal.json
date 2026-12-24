@@ -134,6 +134,13 @@
       "when": 1798059275916,
       "tag": "0018_research_leads",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798068284328,
+      "tag": "0019_research_autopublish_rules",
+      "breakpoints": true
     }
   ]
 }

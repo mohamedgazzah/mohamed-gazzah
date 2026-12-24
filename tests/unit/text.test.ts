@@ -18,6 +18,26 @@ describe('summaries and source markers', () => {
   it('splits sentences keeping trailing markers', () => {
     expect(splitSentences(s)).toHaveLength(3)
   })
+  it('does not end a sentence at an abbreviation, an initial or punctuation inside quotation marks', () => {
+    // From research records: each is one sentence.
+    for (const one of [
+      'A man pleaded guilty to a crime the U.S. Attorney called a hate crime.[1]',
+      'Early on Sept. 23, 2001, St. Louis police said a mosque was vandalized.[1]',
+      'At about 8:48 p.m. on Aug. 12, a Muslim woman was attacked in Washington, D.C., police said.[1]',
+      'A man yelled, "Get out of our country! Go back! Get out of here!", the council reports.[1]',
+      'A man yelled, “Go back! Get out!” at a woman in a hijab, police said.[1]',
+      'The report by John F. Kennedy School researchers lists it.[1]',
+    ]) {
+      expect(splitSentences(one), one).toEqual([one])
+    }
+    // A source marker always ends a sentence; a quotation that closes does too.
+    expect(splitSentences('It happened in the U.S.[1] Police said so.[2]')).toEqual(['It happened in the U.S.[1]', 'Police said so.[2]'])
+    expect(splitSentences('He said, "Leave now!" Then he left.[1]')).toEqual(['He said, "Leave now!"', 'Then he left.[1]'])
+    // A quotation mark left open is not followed, so it cannot join the rest of the summary into one sentence.
+    expect(splitSentences('He said, "Leave. Police came.[1] Then it ended.[1]')).toEqual(['He said, "Leave.', 'Police came.[1]', 'Then it ended.[1]'])
+    expect(splitSentences('A fire was set in 2001. No one was hurt.')).toEqual(['A fire was set in 2001.', 'No one was hurt.'])
+    expect(firstSentence('Early on Sept. 23, 2001, St. Louis police said it.[1] More.[1]')).toBe('Early on Sept. 23, 2001, St. Louis police said it.')
+  })
   it('flags sentences without a source and unknown sources', () => {
     expect(lintSummary(s, 3)).toEqual([])
     const issues = lintSummary('One sentence without a source. Another one.[4]', 3)

@@ -68,7 +68,7 @@ export default async function IncidentPage(props: PageProps<'/incidents/[record]
   if (parsed.slug !== inc.slug) permanentRedirect(incidentPath(inc.id, inc.slug))
 
   const [related, combined] = await Promise.all([getRelated(inc), inc.combinedIds.length ? combinedInto(inc.id) : []])
-  const cite = citations({ id: inc.id, slug: inc.slug, title: inc.title, updatedAt: isoTimestamp(inc.updatedAt), autoPublished: inc.autoPublished }, todayIso())
+  const cite = citations({ id: inc.id, slug: inc.slug, title: inc.title, updatedAt: isoTimestamp(inc.updatedAt), autoPublished: inc.autoPublished, sourceTypes: inc.sourceTypes }, todayIso())
   const hasRelated = related.sameCity.length + related.samePerpetrator.length + related.sameCase.length > 0
   const path = incidentPath(inc.id, inc.slug)
   const correction = `/report?mode=correction&record=${encodeURIComponent(inc.id)}`

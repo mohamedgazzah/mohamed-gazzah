@@ -11,7 +11,7 @@ import {
   type SourceType,
   type YesNoUnknown,
 } from '@/db/enums'
-import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
+import { autoPublishedLabel } from '@/lib/auto-publish'
 import type { ReactNode } from 'react'
 import { Tooltip } from './Tooltip'
 import { VerificationMark } from './VerificationMark'
@@ -179,15 +179,15 @@ export function SeverityMarker({ severity, idPrefix }: { severity: Severity; idP
   )
 }
 
-/** A record the news scan published by itself. It stays until an editor's reviewed version replaces it. */
-export function AutoPublishedBadge({ idPrefix }: { idPrefix: string }) {
+/** A record published without an editor (by the news scan, or by research). It stays until an editor's reviewed version replaces it. */
+export function AutoPublishedBadge({ idPrefix, sourceTypes }: { idPrefix: string; sourceTypes?: readonly SourceType[] | null }) {
   return (
     <Pill
       tone="neutral"
       dashed
       href="/methodology#news-records"
-      label={AUTO_PUBLISHED_LABEL}
-      tip="Published automatically from one news article, which the model judged to meet the inclusion criteria. No editor has checked it yet."
+      label={autoPublishedLabel(sourceTypes)}
+      tip="Published automatically from the sources it cites, which an AI model judged to meet the inclusion criteria. No editor has checked it yet."
       tipId={`${idPrefix}-tip-auto`}
     />
   )

@@ -4,8 +4,8 @@
  * with the query that selected it and the date it was accessed). The APA and
  * Chicago text on record pages is in ./citations.ts.
  */
-import { INCIDENT_TYPE_META, type IncidentType } from '@/db/enums'
-import { AUTO_PUBLISHED_LABEL } from './auto-publish'
+import { INCIDENT_TYPE_META, type IncidentType, type SourceType } from '@/db/enums'
+import { autoPublishedLabel } from './auto-publish'
 import { formatDate } from './format'
 import { absoluteUrl, SITE } from './site'
 import { incidentPath } from './slug'
@@ -65,8 +65,10 @@ export type CitableRecord = {
   city?: string | null
   stateCode?: string | null
   incidentTypes?: readonly IncidentType[] | null
-  /** Published by the news scan from one report, not yet reviewed by an editor. */
+  /** Published without an editor (by the news scan, or by research), not yet reviewed by one. */
   autoPublished?: boolean | null
+  /** The kinds of source it cites, for that label. */
+  sourceTypes?: readonly SourceType[] | null
 }
 
 export const recordKey = (id: string) => `record_${id.replace(/[^A-Za-z0-9]/g, '')}`
@@ -83,14 +85,14 @@ export function recordBibtex(r: CitableRecord, accessed: string): string {
     ['month', MONTH_MACROS[m - 1]!],
     ['url', `{${recordUrl(r)}}`],
     ['urldate', `{${accessed}}`],
-    ['note', `{${bibEscape(`${r.autoPublished ? `${AUTO_PUBLISHED_LABEL} ` : ''}Accessed ${formatDate(accessed, 'day', 'long')}`)}}`],
+    ['note', `{${bibEscape(`${r.autoPublished ? `${autoPublishedLabel(r.sourceTypes)} ` : ''}Accessed ${formatDate(accessed, 'day', 'long')}`)}}`],
   ])
 }
 
 /** RIS for one record: a web page in an online database, with its summary and incident types as keywords. */
 export function recordRis(r: CitableRecord, accessed: string): string {
   const place = [r.city, r.stateCode].filter(Boolean).join(', ')
-  const note = [`Record ${r.id}.`, r.dateStart ? `Incident date: ${r.dateStart}.` : null, place ? `Place: ${place}.` : null, r.autoPublished ? AUTO_PUBLISHED_LABEL : null]
+  const note = [`Record ${r.id}.`, r.dateStart ? `Incident date: ${r.dateStart}.` : null, place ? `Place: ${place}.` : null, r.autoPublished ? autoPublishedLabel(r.sourceTypes) : null]
     .filter(Boolean)
     .join(' ')
   return risRecord([

@@ -23,7 +23,7 @@ import {
   SOURCE_TYPE_META,
   VERIFICATION_META,
 } from '@/db/enums'
-import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
+import { AUTO_PUBLISHED_LABEL, AUTO_PUBLISHED_SOURCES_LABEL } from '@/lib/auto-publish'
 import { formatDate } from '@/lib/format'
 import { INCLUSION_CRITERIA, INCLUSION_EXCLUSIONS, INCLUSION_POLICY_NOTE } from '@/lib/inclusion'
 
@@ -385,7 +385,7 @@ export default function MethodologyPage() {
             </ol>
             {/* Its own group, boxed as the redesign separates groups of words (item 90), with the anchor on the box so its top line shows. */}
             <div id="news-records" className="boxed flex scroll-mt-6 flex-col gap-3">
-              <h3 className="mt-0">Records from news reports</h3>
+              <h3 className="mt-0">Records published automatically</h3>
               <p className="t-body">
                 When the project turns it on, the scan can also publish a record itself, before an editor has seen it, but only when the model is highly
                 confident that a news article reports a new incident meeting all three criteria, and the article states the date, the state, the type of
@@ -398,6 +398,16 @@ export default function MethodologyPage() {
                 {AUTO_PUBLISHED_LABEL.replace(/\.$/, '')}” until an editor has checked it against the article and it has been approved: by a second editor, or,
                 while the project has only one editor, by that editor, and then the record says “Reviewed and published by one editor.” Editors can correct or
                 remove it at any time, and its change log shows that it was first published automatically.
+              </p>
+              <p className="t-body">
+                Research into published sources (prosecutors’ releases, court records, government and research reports, news archives) finds incidents too,
+                earlier ones among them, each source read in full. Such a record is published by itself only when it is independently reported (V2: two or
+                more independent news outlets) or confirmed by authorities (V3: a police statement, a prosecutor’s release or a court record), every date in
+                it is stated by a source, its title and summary are written from the sources with a source cited for every sentence, it names no one (the
+                people charged and the statements are left for an editor to add), and no record already here may be the same incident. Anything
+                less waits for an editor. Each is labelled “{AUTO_PUBLISHED_SOURCES_LABEL.replace(/\.$/, '')}”, or “
+                {AUTO_PUBLISHED_LABEL.replace(/\.$/, '')}” when all its sources are news reports, until an editor has checked it against its sources and it
+                has been approved, as above.
               </p>
             </div>
           </Section>

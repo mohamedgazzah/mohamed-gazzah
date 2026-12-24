@@ -3,7 +3,8 @@ import { notFound } from 'next/navigation'
 import { ActionForm } from '@/components/admin/ActionForm'
 import { RecordEditor } from '@/components/admin/RecordEditor'
 import { StatusPill } from '@/components/admin/StatusPill'
-import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
+import { RESEARCH_ACTOR_ID } from '@/db/schema'
+import { autoPublishedLabel } from '@/lib/auto-publish'
 import { formatDate, formatPlace, formatTimestamp } from '@/lib/format'
 import { MAX_GIVEN_URLS } from '@/lib/prepared-update'
 import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
@@ -229,12 +230,20 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
         <h2 id="wf-h" className="text-xl">
           Workflow
         </h2>
-        {ctx.live?.autoPublished ? (
+        {ctx.live?.autoPublished && inc.createdBy === RESEARCH_ACTOR_ID ? (
+          <p className="text-base">
+            <strong>Published automatically by research</strong> from the sources it cites, each read in full, with no editor’s review: it is
+            independently reported or confirmed by authorities, and was published without the people charged and the statements (the editor notes
+            list them). The public page says <q>{autoPublishedLabel(ctx.live.sourceTypes)}</q> To confirm it, check every fact against its sources, add
+            what was left out where the sources bear it out, fix what needs fixing, save and submit it: once it is approved (by a second editor, or by
+            you while you are the only editor) and published, the label goes away. If it should not be public, unpublish it.
+          </p>
+        ) : ctx.live?.autoPublished ? (
           <p className="text-base">
             <strong>Published automatically by the news scan</strong> from one news article, with no editor’s review. The public page says{' '}
-            <q>{AUTO_PUBLISHED_LABEL}</q> To confirm it, check every fact against the article, fix what needs fixing (at least the map position),
-            save and submit it: once it is approved (by a second editor, or by you while you are the only editor) and published, the label goes away. If
-            it should not be public, unpublish it.
+            <q>{autoPublishedLabel(ctx.live.sourceTypes)}</q> To confirm it, check every fact against the article, fix what needs fixing (at least the
+            map position), save and submit it: once it is approved (by a second editor, or by you while you are the only editor) and published, the
+            label goes away. If it should not be public, unpublish it.
           </p>
         ) : null}
         {ctx.live?.singleEditorReview ? (

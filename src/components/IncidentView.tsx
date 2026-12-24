@@ -38,7 +38,7 @@ import {
   type YesNoUnknown,
 } from '@/db/enums'
 import type { PublicCase, PublicChange, PublicLegalEvent, PublicSource, PublicStatement } from '@/db/schema'
-import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
+import { autoPublishedLabel } from '@/lib/auto-publish'
 import { caseProgress } from '@/lib/case-progress'
 import { formatDate, formatDateRange, formatPlace, formatTimestamp, plural } from '@/lib/format'
 import { BACKFILL_NOTE } from '@/lib/inclusion'
@@ -201,8 +201,8 @@ export function IncidentView({
         </section>
         {data.autoPublished ? (
           <p className="record-flag" role="note">
-            {AUTO_PUBLISHED_LABEL} The news scan published it from the {data.sources.length > 1 ? 'news reports it cites' : 'article it cites'}, which an AI
-            model judged to meet the inclusion criteria. It names no one. <Link href="/methodology#news-records">How these records are made</Link>
+            {autoPublishedLabel(data.sourceTypes)} It was published automatically from the {data.sources.length > 1 ? 'sources it cites' : 'source it cites'},
+            which an AI model judged to meet the inclusion criteria. It names no one. <Link href="/methodology#news-records">How these records are made</Link>
           </p>
         ) : null}
         {data.isDemo ? (

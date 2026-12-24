@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { ActionForm } from '@/components/admin/ActionForm'
 import { IncidentView } from '@/components/IncidentView'
 import { REVIEW_CHECKLIST } from '@/db/enums'
-import { NEWS_SCAN_ACTOR_ID } from '@/db/schema'
+import { AUTOMATED_ACTOR_IDS } from '@/db/schema'
 import { draftToView } from '@/lib/draft-view'
 import { SINGLE_EDITOR_LABEL } from '@/lib/single-editor'
 import { lintSummary } from '@/lib/summary'
@@ -25,9 +25,11 @@ export default async function ReviewPage(props: PageProps<'/admin/review/[id]'>)
   // One-editor mode: the only editor may review their own work; anyone else may not.
   const alone = ctx.soleEditorId === me.id
   const blocked = alone ? null : ownWork
-  // What the database will mark single_editor_review (drizzle/0007_single_editor_rules.sql): no second person behind the review.
-  const fromNewsUnedited = inc.createdBy === NEWS_SCAN_ACTOR_ID && ctx.editorsOfRevision.every((e) => e.actorId === NEWS_SCAN_ACTOR_ID || e.actorId === me.id)
-  const byOneEditor = alone && (!!ownWork || fromNewsUnedited)
+  // What the database will mark single_editor_review (drizzle/0007 and 0019): no second person behind the review.
+  // A record the news scan or research drafted, that no one but this editor has edited, has no second person behind it either.
+  const automated = (id: string | null) => !!id && AUTOMATED_ACTOR_IDS.includes(id)
+  const fromAutomationUnedited = automated(inc.createdBy) && ctx.editorsOfRevision.every((e) => automated(e.actorId) || e.actorId === me.id)
+  const byOneEditor = alone && (!!ownWork || fromAutomationUnedited)
   const lastPublished = ctx.publications.find((p) => p.action !== 'unpublished')
   const changedSince = lastPublished
     ? Array.from(new Set(ctx.changeLog.filter((c) => c.revision > lastPublished.revision && !['workflow_status', 'editor_notes'].includes(c.field)).map((c) => c.field)))
