@@ -1919,6 +1919,25 @@ and components stand.
      (finding incidents, reading their sources) is done outside the site and calls no model of
      the site's.
 
+## A research record publishes without a source that names someone (December 24, 2026)
+
+117. **A research record held back only because a source names someone is built again without
+     that source, and publishes if it passes every check without it.** A record published without
+     an editor names no one (item 108), and a source's title and address are published as they are,
+     so the publish job held every research lead one of whose sources has a title or address naming
+     a person (often a prosecutor's release or a sentencing story headlined with the accused's name).
+     On December 24, 57 of the 270 research leads held were held for that, 25 of them for that
+     alone, though their other sources were enough on their own.
+     - **Now** (`withoutNamingSources()`, src/server/jobs/research/publish.ts): the record is built
+       again from the lead's other reports, as a prepared update leaves such a report out (item
+       113), and checked again in full: its level is the one its remaining sources bear out (a record
+       left without its prosecutor's release is V2 only with two independent news outlets among the
+       rest), and its text and remaining sources are checked against the names every report gives,
+       those of the left-out ones included. It is not rebuilt when every report names someone, or
+       when a record nearby is like the record as first built (one may cite the left-out source).
+     - **The left-out source stays with the lead**, and the editor notes list it, with its address,
+       for the editor who confirms the record and may add it then.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.

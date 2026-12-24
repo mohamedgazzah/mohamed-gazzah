@@ -303,6 +303,66 @@ describe('the research publish job', () => {
     ])
   })
 
+  it('publishes a record without a source whose title names someone, when the rest pass every check without it (item 117)', async () => {
+    const town = `Cedar Bluffs ${run}`
+    const naming = (over: Partial<ResearchSource> = {}) =>
+      source(town, 'www.justice.gov', {
+        source_type: 'prosecutor',
+        publisher: 'U.S. Department of Justice',
+        title: 'John Roe sentenced for setting fire to a mosque',
+        published_date: '2019-06-20',
+        reading: reading(town, {
+          legal_status: 'sentenced',
+          legal_status_date: '2019-06-20',
+          hate_crime_charged: 'yes',
+          bias_indicators: ['target_selection', 'hate_crime_charge'],
+          person_names: ['John Roe'],
+          charged_names: ['John Roe'],
+          public_summary: [`A man set fire to a mosque in ${town}, prosecutors said.`, 'He pleaded guilty to a federal hate crime and was sentenced, prosecutors said.'],
+        }),
+        ...over,
+      })
+    const id = await fileLead(`pub${run}-006`, [naming(), source(town, 'cedar-bluffs-news.example'), source(town, 'cedar-radio.example', { title: 'Mosque fire was arson, investigators say' })])
+    // As first built, the record cites the release, whose title names the man sentenced.
+    const first = (await leadProposal({ id: owner.id }, await leadRow(id)))!
+    expect(first.proposal.built!.draft!.verificationLevel).toBe('V3')
+
+    const dry = await job({ dryRun: true, leadIds: [id] })
+    expect(dry.held).toEqual([])
+    expect(dry.published).toEqual([
+      expect.objectContaining({ leadId: id, level: 'V2', leftOut: [expect.stringMatching(/^the source whose title or address names someone \(U\.S\. Department of Justice, https:\/\/www\.justice\.gov\/.+\)$/)] }),
+    ])
+    const out = await job({ dryRun: false, leadIds: [id] })
+    expect(out.published.map((p) => [p.leadId, p.level])).toEqual([[id, 'V2']])
+    const pub = (await getIncident(out.published[0]!.id!))!
+    expect(pub.sources.map((s) => s.source_type)).toEqual(['news', 'news'])
+    expect(JSON.stringify(pub)).not.toContain('John Roe')
+    const { draft } = (await wf.loadDraft(out.published[0]!.id!))!
+    expect(draft.editorNotes).toContain('Published automatically by research, without the source whose title or address names someone (U.S. Department of Justice, https://www.justice.gov/')
+    // The release stays with the lead, for the editor who confirms the record.
+    const kept = await adminDb().select({ url: newsCandidates.url }).from(newsCandidates).where(eq(newsCandidates.leadId, id))
+    expect(kept).toHaveLength(3)
+    expect((await leadRow(id)).status).toBe('new_incident')
+  })
+
+  it('holds a record whose other sources do not pass without the source that names someone', async () => {
+    const town = `Wahoo ${run}`
+    const id = await fileLead(`pub${run}-007`, [
+      source(town, 'www.justice.gov', {
+        source_type: 'prosecutor',
+        publisher: 'U.S. Department of Justice',
+        title: 'John Roe sentenced for setting fire to a mosque',
+        published_date: '2019-06-20',
+        reading: reading(town, { legal_status: 'sentenced', legal_status_date: '2019-06-20', person_names: ['John Roe'], charged_names: ['John Roe'] }),
+      }),
+      source(town, 'wahoo-news.example'),
+    ])
+    const out = await job({ dryRun: true, leadIds: [id] })
+    expect(out.published).toEqual([])
+    // Held as first built: one news outlet alone is a single-source report.
+    expect(out.held).toEqual([expect.objectContaining({ leadId: id, reasons: ['a source’s title or address names a person'] })])
+  })
+
   it('lets the owner confirm a research record no one else edited, as one editor', async () => {
     const id = (await leadRow(v2Lead)).incidentId!
     await wf.unpublishIncident(owner, id, 'To check it against its sources.')

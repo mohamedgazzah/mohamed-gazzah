@@ -12,8 +12,9 @@ const LEAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /**
  * Publishes the open research leads whose record is independently reported
  * (V2) or confirmed by authorities (V3) and passes every check
- * (src/server/jobs/research/publish.ts, DECISIONS.md item 108); the rest stay
- * in the leads inbox for the owner's vote. A POST; `?dry=1` works out the same
+ * (src/server/jobs/research/publish.ts, DECISIONS.md item 108), without any
+ * source whose title or address names someone when the rest pass without it
+ * (item 117); the rest stay in the leads inbox for the owner's vote. A POST; `?dry=1` works out the same
  * and changes nothing; `?limit=` the leads to look at (default 25); `?after=`
  * the lead to go on after (the last call's `next`); `?leads=` (ids, comma
  * separated, at most 100) only those leads, as a dry run listed them, once an
