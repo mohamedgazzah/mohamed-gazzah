@@ -128,7 +128,7 @@ const releaseYear = (version: string | null) => (version && /^\d{4}/.test(versio
 
 /** APA 7 for the data set or a view of it. Data that change are cited with the date they were retrieved. */
 export function datasetApa(c: DatasetCite): string {
-  const url = c.url ?? absoluteUrl('/data')
+  const url = c.url ?? absoluteUrl('/incidents')
   const year = releaseYear(c.version)
   const version = c.version ? ` (Version ${c.version})` : ''
   const query = c.query ? ` Query: ${c.query.replace(/\.$/, '')}.` : ''
@@ -136,7 +136,7 @@ export function datasetApa(c: DatasetCite): string {
 }
 
 export function datasetBibtex(c: DatasetCite): string {
-  const url = c.url ?? absoluteUrl('/data')
+  const url = c.url ?? absoluteUrl('/incidents')
   const year = releaseYear(c.version)
   const published = ['Data set', c.version ? `version ${c.version}` : null].filter(Boolean).join(', ')
   return bibEntry('misc', c.query ? `therecord_query_${c.accessed.replace(/-/g, '')}` : 'therecord_dataset', [
@@ -152,7 +152,7 @@ export function datasetBibtex(c: DatasetCite): string {
 }
 
 export function datasetRis(c: DatasetCite): string {
-  const url = c.url ?? absoluteUrl('/data')
+  const url = c.url ?? absoluteUrl('/incidents')
   const year = releaseYear(c.version)
   return risRecord([
     risLine('TY', 'DATA'),

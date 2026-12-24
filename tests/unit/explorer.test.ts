@@ -226,7 +226,7 @@ describe('citations', () => {
     expect(ris.endsWith('ER  - ')).toBe(true)
   })
   it('cites the data set and a view, with the access date, before the first release too', () => {
-    expect(datasetApa({ version: null, accessed: '2026-12-22' })).toMatch(/^The Record\. \(n\.d\.\)\. .* \[Data set\]\. Retrieved December 22, 2026, from .*\/data$/)
+    expect(datasetApa({ version: null, accessed: '2026-12-22' })).toMatch(/^The Record\. \(n\.d\.\)\. .* \[Data set\]\. Retrieved December 22, 2026, from .*\/incidents$/)
     expect(datasetBibtex({ version: '2026.12.21', accessed: '2026-12-22', url: 'https://x.org/incidents?state=MI', query: 'Michigan' })).toContain('howpublished = {Data set, version 2026.12.21; query: Michigan}')
     expect(datasetRis({ version: '2026.12.21', accessed: '2026-12-22' })).toContain('TY  - DATA')
     const file = citationFile('ris', { version: null, accessed: '2026-12-22' }, [rec])

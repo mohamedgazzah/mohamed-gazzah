@@ -360,7 +360,7 @@ export function countingNotes(by: GroupKey, by2: GroupKey | null): string[] {
   const keys = by2 ? [by, by2] : [by]
   if (keys.some((k) => GROUP_FIELDS[k].kind === 'period'))
     notes.push(
-      'A record counts in every period its dates touch, as Explore’s date filter selects it. Dates known only to the month or year count from the first day of that month or year (see date_precision).',
+      'A record counts in every period its dates touch, as the Incidents & data page’s date filter selects it. Dates known only to the month or year count from the first day of that month or year (see date_precision).',
     )
   const lists = keys.filter((k) => GROUP_FIELDS[k].kind === 'multi')
   if (lists.length)

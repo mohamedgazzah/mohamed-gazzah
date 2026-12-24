@@ -262,7 +262,7 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
         </p>
         <p className="hero-actions">
           <Link href="/incidents" className="pill pill-outline">
-            Explore the record
+            Search the record
           </Link>
           <Link href="/" className="link link-sm">
             Go to the home page

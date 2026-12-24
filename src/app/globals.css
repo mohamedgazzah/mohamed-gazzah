@@ -763,6 +763,38 @@
     --gutter: 20px;
     column-gap: 20px;
   }
+  /*
+   * The home page's recent severe incidents: the same box in a pale red, its
+   * top line and heading in the severe red, and the rows ruled in a soft red.
+   */
+  .severe-box {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-bottom: 0;
+    border-color: var(--severe-rule);
+    border-top: 4px solid var(--status-severe);
+    background: var(--severe-bg);
+  }
+  .severe-box .t-section {
+    color: var(--status-severe);
+  }
+  .severe-box .severe-note {
+    margin: 0;
+    max-width: 720px;
+    color: var(--text-muted);
+  }
+  .severe-box .record-list {
+    margin-top: 8px;
+    border-bottom: 0;
+  }
+  .severe-box .record-list > li {
+    border-top-color: var(--severe-rule);
+  }
+  .severe-box .record-row {
+    --gutter: 20px;
+    column-gap: 20px;
+  }
   .section-head {
     display: flex;
     flex-wrap: wrap;
@@ -1231,6 +1263,16 @@
     flex-wrap: wrap;
     gap: 12px;
   }
+  /* The data's four parts under Methodology's "The data", each a subsection with its own heading. */
+  .data-part {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    scroll-margin-top: 24px;
+  }
+  .data-part + .data-part {
+    margin-top: 24px;
+  }
 
   /* ---------- People (About) ---------- */
 
@@ -1532,6 +1574,21 @@
   .item-links a,
   .item-pending {
     padding: 8px 0;
+  }
+  /* How can I help: a name and what the organization does, its links beside them (below on phones). */
+  .help-list > li {
+    align-items: flex-start;
+  }
+  .help-list .item-text {
+    flex: 1 1 min(100%, 420px);
+  }
+  .help-list .item-links {
+    flex-wrap: wrap;
+    gap: 0 22px;
+  }
+  .help-note {
+    margin: 0;
+    padding-bottom: 20px;
   }
   .item-pending {
     color: var(--text-muted);

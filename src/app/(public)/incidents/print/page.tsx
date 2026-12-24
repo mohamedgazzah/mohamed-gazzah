@@ -130,7 +130,7 @@ export default async function PrintPage(props: PageProps<'/incidents/print'>) {
       <div className="no-print print-toolbar">
         <PrintButton className="pill pill-primary" />
         <Link href={explorePath(filters, vs)} className="link link-sm">
-          Back to Explore
+          Back to Incidents & data
         </Link>
         <p className="t-small">The printout lists every matching record. Use “Save as PDF” in the print dialog for a file.</p>
       </div>

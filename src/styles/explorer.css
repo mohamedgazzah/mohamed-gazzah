@@ -225,6 +225,21 @@
     display: flex;
     flex-direction: column;
   }
+  /* "Download the entire data set", under the page's heading: the button is as wide as its words. */
+  .whole-dataset {
+    align-self: flex-start;
+    margin-top: 8px;
+  }
+  .whole-dataset > summary {
+    cursor: pointer;
+  }
+  /* On phones the other menus open across their toolbar; this one has none, so it opens across the page's column. */
+  @media (max-width: 47.99rem) {
+    .whole-dataset {
+      position: relative;
+      align-self: stretch;
+    }
+  }
   .menu-group-title {
     margin: 0 0 4px;
     font-size: var(--fs-15);

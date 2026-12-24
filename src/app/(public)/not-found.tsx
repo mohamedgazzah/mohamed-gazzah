@@ -12,7 +12,7 @@ export default function NotFound() {
       <p className="t-lede">Check the address for a typo. If a link brought you here, the page may have moved or been removed.</p>
       <p className="actions">
         <Link href="/incidents" className="pill pill-primary">
-          Explore the record
+          Search the record
         </Link>
         <Link href="/" className="link">
           Go to the home page

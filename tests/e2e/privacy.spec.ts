@@ -47,7 +47,7 @@ test('no public page, feed or download contains private data', async ({ page, re
     '/data/citation.bib',
     '/data/citation.ris',
     '/methodology',
-    '/data',
+    '/help',
     '/data/dictionary.json',
     `/data/downloads/record-v${version}.csv`,
     `/data/downloads/record-v${version}.json`,

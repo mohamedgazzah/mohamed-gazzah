@@ -40,6 +40,9 @@
   --status-confirmed: #265944;
   --status-reported: #265944;
   --status-severe: #8b2f2f;
+  /* The home page's recent severe incidents: a pale red box, ruled in a soft red. */
+  --severe-bg: #fbefef;
+  --severe-rule: #e9c9c9;
   /* Map drawn in diamonds, fewer to more, on the page and on the brand band. */
   --map-0: #e3ece6;
   --map-1: #b9d3c4;
@@ -82,6 +85,8 @@
     --status-confirmed: #8cbba2;
     --status-reported: #8cbba2;
     --status-severe: #e59a9a;
+    --severe-bg: #2a1818;
+    --severe-rule: #5a3030;
     --map-0: #1f3128;
     --map-1: #2e5241;
     --map-2: #4f8c6f;
@@ -118,6 +123,8 @@
   --status-confirmed: #8cbba2;
   --status-reported: #8cbba2;
   --status-severe: #e59a9a;
+  --severe-bg: #2a1818;
+  --severe-rule: #5a3030;
   --map-0: #1f3128;
   --map-1: #2e5241;
   --map-2: #4f8c6f;
@@ -157,6 +164,8 @@
     --status-confirmed: #265944;
     --status-reported: #265944;
     --status-severe: #8b2f2f;
+    --severe-bg: #fbefef;
+    --severe-rule: #e9c9c9;
     --map-0: #e3ece6;
     --map-1: #b9d3c4;
     --map-2: #85b49b;

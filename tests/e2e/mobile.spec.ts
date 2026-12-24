@@ -35,7 +35,7 @@ test('no page scrolls horizontally; the list fits the screen', async ({ page }) 
     '/incidents/DEMO-2026-0002',
     '/incidents/print',
     '/report',
-    '/data',
+    '/help',
     '/methodology',
     '/about',
   ]) {

@@ -30,7 +30,7 @@ export function citations(rec: CitableRecord, accessed: string) {
  * year: "n.d." and the date it was retrieved instead.
  */
 export function datasetCitation(version: string | null, today?: string) {
-  const url = absoluteUrl('/data')
+  const url = absoluteUrl('/incidents')
   if (version && /^\d{4}/.test(version)) return `${SITE.publisher}. (${version.slice(0, 4)}). ${SITE.fullName} (Version ${version}) [Data set]. ${url}`
   const retrieved = today ? `Retrieved ${formatDate(today, 'day', 'long')}, from ` : ''
   return `${SITE.publisher}. (n.d.). ${SITE.fullName} [Data set]. ${retrieved}${url}`

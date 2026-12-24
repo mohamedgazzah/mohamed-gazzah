@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
+import { DataDocs } from '@/components/DataDocs'
 import { Diamond } from '@/components/Diamond'
 import { FbiComparison } from '@/components/FbiComparison'
 import { SideNav } from '@/components/SideNav'
@@ -36,7 +37,7 @@ export const revalidate = 3600
 export const metadata: Metadata = {
   title: 'Methodology',
   description:
-    'Inclusion rules, taxonomy, verification levels, legal status, official findings, editorial standards, corrections, and how these counts compare with others.',
+    'Inclusion rules, taxonomy, verification levels, legal status, official findings, editorial standards, corrections, how these counts compare with others, and the data: downloads, citation and data dictionary.',
 }
 
 const SECTIONS = [
@@ -53,6 +54,7 @@ const SECTIONS = [
   { id: 'privacy-standards', title: 'Privacy' },
   { id: 'comparison', title: 'Other counts' },
   { id: 'limits', title: 'Limits' },
+  { id: 'data', title: 'The data' },
   { id: 'urls', title: 'Stable links' },
   { id: 'versions', title: 'Version history' },
 ] as const
@@ -290,7 +292,7 @@ export default async function MethodologyPage() {
                 prosecuting the incident, under the name they give it. A legal event names the agency that took the step.
               </p>
               <p className="t-body">
-                The news scan fills both from the articles it reads, each event dated and citing its article; editors correct them. Explore filters and counts
+                The news scan fills both from the articles it reads, each event dated and citing its article; editors correct them. The Incidents & data page filters and counts
                 records by finding, and every download carries it, with its date.
               </p>
             </More>
@@ -482,6 +484,10 @@ export default async function MethodologyPage() {
               <li>Legal outcomes lag: a case may take years to resolve, and recent records are more likely to show early stages.</li>
               <li>Rates per Muslim resident are shown only where a credible population estimate exists, and always name the estimate used.</li>
             </ul>
+          </Section>
+
+          <Section id="data" title="The data">
+            <DataDocs />
           </Section>
 
           <Section id="urls" title="Stable links">

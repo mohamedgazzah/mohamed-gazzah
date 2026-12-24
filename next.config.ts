@@ -42,6 +42,11 @@ const nextConfig: NextConfig = {
     // Report form uploads. Vercel caps request bodies at 4.5 MB.
     serverActions: { bodySizeLimit: '4mb' },
   },
+  // The Data page was folded into the Incidents & data page and Methodology (DECISIONS.md, item 119).
+  // Cited addresses keep working; the data's files under /data/ are unchanged.
+  async redirects() {
+    return [{ source: '/data', destination: '/methodology#data', permanent: true }]
+  },
   async headers() {
     // Pre-launch mode, see src/lib/indexing.ts.
     const indexing = process.env.SITE_INDEXING === 'on'

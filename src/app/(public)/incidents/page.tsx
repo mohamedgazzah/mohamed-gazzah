@@ -17,6 +17,7 @@ import { SortForm } from '@/components/explore/SortForm'
 import { SummaryPanel } from '@/components/explore/SummaryPanel'
 import { TrendsView } from '@/components/explore/TrendsView'
 import { ViewTabs } from '@/components/explore/ViewTabs'
+import { WholeDataset } from '@/components/explore/WholeDataset'
 import { DEFAULT_EXPLORE_LEVELS, INCIDENT_TYPES, INCIDENT_TYPE_META, INCLUSION_START_DATE } from '@/db/enums'
 import { chartSpec } from '@/lib/chart-spec'
 import { datasetApa } from '@/lib/citation-formats'
@@ -45,8 +46,9 @@ import { countsByCity, countsByState, countsByType } from '@/server/public/stats
 import { chartData, summaryPivot } from '@/server/public/summary'
 
 export const metadata: Metadata = {
-  title: 'Explore incidents',
-  description: 'Every published record, by date, place and type, as a list, a map or trends. Filters are kept in the address, so any view can be shared, printed and downloaded.',
+  title: 'Incidents and data',
+  description:
+    'Every published record, by date, place and type, as a list, a table, a map, trends, a summary or a chart. Download any view free, as CSV, Excel, JSON or GeoJSON, or the entire data set.',
 }
 
 /** Months between two dates, counting both ends. */
@@ -145,8 +147,11 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
         Skip to results
       </a>
       <div className="page-head">
-        <h1 className="t-display">Explore</h1>
-        <p className="t-lede">Every published record, by date, place and type.</p>
+        <h1 className="t-display">Incidents and data</h1>
+        <p className="t-lede">
+          Every published record, by date, place and type. Filter, sort and chart them, and download exactly what you see, free, in the format you choose.
+        </p>
+        <WholeDataset />
       </div>
 
       <DismissMenus />
