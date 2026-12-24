@@ -67,6 +67,13 @@ const isIso = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date
 const oneOf = <T extends string>(values: readonly T[], v: string): v is T => (values as readonly string[]).includes(v)
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 const inWords = (n: number) => NUMBER_WORDS[n] ?? String(n)
+const decodedUrl = (url: string) => {
+  try {
+    return decodeURIComponent(url)
+  } catch {
+    return url
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The articles to read
@@ -270,6 +277,35 @@ export function addedReports(candidates: readonly Candidate[]): Candidate[] {
     .sort((a, b) => (dateOf(a.publishedAt)?.getTime() ?? Infinity) - (dateOf(b.publishedAt)?.getTime() ?? Infinity) || a.key.localeCompare(b.key))
 }
 
+/**
+ * The added reports whose source would name someone the readings or the record name, in its
+ * address, title or outlet, each with a note for the editor. A source is published as it is, so
+ * such a report is left out before the record is written and nothing in it is used, as the scan
+ * and the research publish hold a record with such a source for an editor (DECISIONS.md, item 113).
+ */
+export function namingSources(added: readonly Candidate[], names: readonly string[], today: string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const c of added) {
+    const s = articleSource(articleOf(c), today)
+    const parts: [string, string][] = [
+      ['address', decodedUrl(s.url)],
+      ['title', s.title],
+      ['outlet', s.outlet],
+    ]
+    const hits = parts.flatMap(([part, text]) => {
+      const who = namesIn([text], names)
+      return who.length ? [{ part, who }] : []
+    })
+    if (!hits.length) continue
+    const who = [...new Set(hits.flatMap((h) => h.who))]
+    out.set(
+      c.key,
+      `Not added: ${s.outlet} (${s.url}). Its ${hits.map((h) => h.part).join(' and ')} ${hits.length === 1 ? 'names' : 'name'} ${who.join(', ')}, and a source is published as it is, so nothing in it is used.`,
+    )
+  }
+  return out
+}
+
 export type Numbered = {
   /** The record's sources, then the new ones. */
   sources: SourceInput[]
@@ -371,6 +407,8 @@ export type WriteContext = {
   names: readonly string[]
   /** The counties the readings of the new reports name, for the editor (the county is not part of the rewrite: an editor sets it). */
   counties?: readonly string[]
+  /** Notes for the editor from before the writing: the reports left out (namingSources()). */
+  notes?: readonly string[]
   newId?: () => string
 }
 
@@ -431,7 +469,7 @@ const statementKey = (speaker: string, said: string | null) => `${fold(speaker)}
 export function proposedFrom(current: IncidentDraftInput, w: UpdatedRecord, ctx: WriteContext): Proposed {
   const newId = ctx.newId ?? randomUUID
   const problems: string[] = []
-  const notes: string[] = []
+  const notes: string[] = [...(ctx.notes ?? [])]
   const { sources, copies } = ctx.numbered
   const count = sources.length
   const idOf = (n: number) => sources[n - 1]?.id ?? null
@@ -650,7 +688,11 @@ export function knownFor(current: IncidentDraftInput, texts: readonly string[], 
  * not counted as independent reporting. The title and summary are not
  * rewritten. `why` says why, for the page and the notes.
  */
-export function sourcesOnly(current: IncidentDraftInput, added: readonly Candidate[], ctx: { recordId: string; today: string; why: string; newId?: () => string }): Omit<Proposed, 'problems'> {
+export function sourcesOnly(
+  current: IncidentDraftInput,
+  added: readonly Candidate[],
+  ctx: { recordId: string; today: string; why: string; notes?: readonly string[]; newId?: () => string },
+): Omit<Proposed, 'problems'> {
   const reports: LeadReport[] = added
     .filter((c) => c.reading)
     .map((c) => ({ id: c.key, reading: c.reading!, model: null, article: articleOf(c), readInFull: !!c.fromPage, foundVia: c.readUrl && c.readUrl !== c.url ? c.url : null }))
@@ -662,6 +704,7 @@ export function sourcesOnly(current: IncidentDraftInput, added: readonly Candida
   const copies = new Set(draft.sources.map((s, i) => (i >= current.sources.length && byUrl.get(sourceKey(s.url))?.copyOf ? i + 1 : 0)).filter(Boolean))
   const notes = [
     `Not rewritten: ${ctx.why} The new sources are added and cited, and the title and summary are as they were.`,
+    ...(ctx.notes ?? []),
     ...att.skipped,
     ...[...copies].map((n) => `Source [${n}] (${draft.sources[n - 1]!.outlet}) is a copy or reprint of another source: it is cited but does not count as independent reporting.`),
   ]

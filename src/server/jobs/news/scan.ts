@@ -407,12 +407,13 @@ async function claim(n: number, exclude: string[], withLead: boolean, scope: Rea
  * leads do not count.
  */
 async function leadsCreatedSince(since: Date): Promise<number> {
-  // A lead with several reports of its incident counts once.
+  // A lead with several reports of its incident counts once. Only leads the scan made count (as OPEN_LEAD in ./groups.ts):
+  // not the look-back's (a backfill's rows), nor the research import's, which files each of its leads with rows of its own (DECISIONS.md, item 114).
   const [row] = await adminDb()
     .select({ n: sql<number>`count(DISTINCT ${leads.id})::int` })
     .from(newsCandidates)
     .innerJoin(leads, eq(leads.id, newsCandidates.leadId))
-    .where(and(eq(newsCandidates.status, 'lead'), isNull(newsCandidates.backfillId), gte(leads.createdAt, since)))
+    .where(and(eq(newsCandidates.status, 'lead'), isNull(newsCandidates.backfillId), inArray(leads.source, ['news_monitor', 'org_feed']), gte(leads.createdAt, since)))
   return row?.n ?? 0
 }
 

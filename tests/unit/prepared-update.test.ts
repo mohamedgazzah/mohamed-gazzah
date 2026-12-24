@@ -25,6 +25,7 @@ import {
   knownFor,
   levelOf,
   matchOutcome,
+  namingSources,
   numberedSources,
   parseGivenUrls,
   proposedFrom,
@@ -529,6 +530,35 @@ describe('the update with the new sources alone', () => {
     expect(out.notes).toContain('Source [3] (Atlanta Paper) is a copy or reprint of another source: it is cited but does not count as independent reporting.')
     expect(out.publicNote.length).toBeGreaterThan(0)
     expect(incidentDraftInput.safeParse(out.draft).success).toBe(true)
+  })
+})
+
+describe('a source that would name someone', () => {
+  const NAMED_URL = 'https://testburgherald.example/news/john-doe-charged-with-threats'
+
+  it('is left out when its address, title or outlet names a person the readings or the record name, and the editor is told', () => {
+    const { sorted } = prepared()
+    const added = addedReports(sorted.map((c) => (c.key === 'B' ? { ...c, readUrl: NAMED_URL } : c)))
+    const naming = namingSources(added, ['John Doe'], TODAY)
+    expect([...naming.keys()]).toEqual(['B'])
+    expect(naming.get('B')).toBe(
+      `Not added: Testburg Herald (${NAMED_URL}). Its address names John Doe, and a source is published as it is, so nothing in it is used.`,
+    )
+    // A title is published too; a name none of them gives is no reason.
+    const titled = added.map((c) => ({ ...c, headline: `${c.headline}: John Doe arrested` }))
+    expect(namingSources(titled, ['John Doe'], TODAY).get('A')).toContain('Its title names John Doe')
+    expect(namingSources(added, ['Jane Roe'], TODAY).size).toBe(0)
+  })
+
+  it('reaches the update’s notes, whether it is rewritten or has the new sources alone', () => {
+    const { current, added, ctx } = prepared()
+    const note = `Not added: Testburg Herald (${NAMED_URL}). Its address names John Doe, and a source is published as it is, so nothing in it is used.`
+    const out = proposedFrom(current, written(), { ...ctx, notes: [note] })
+    expect(out.notes).toContain(note)
+    expect(out.draft.editorNotes).toContain(note)
+    const only = sourcesOnly(current, added, { recordId: RECORD, today: TODAY, why: 'the rewritten record failed the checks twice.', notes: [note], newId: id })
+    expect(only.notes).toContain(note)
+    expect(only.draft.editorNotes).toContain(note)
   })
 })
 
