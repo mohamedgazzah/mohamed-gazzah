@@ -5,7 +5,7 @@
  * JSON and GeoJSON, a comment in BibTeX; CSV stays plain data.
  */
 import { DEFAULT_EXPLORE_LEVELS, DEFAULT_VERIFICATION_LEVELS, METHODOLOGY_VERSION } from '@/db/enums'
-import { AUTO_PUBLISHED_LABEL } from './auto-publish'
+import { AUTO_PUBLISHED_LABEL, AUTO_PUBLISHED_SOURCES_LABEL } from './auto-publish'
 import { datasetApa } from './citation-formats'
 import { chips, type Filters, type Sort } from './filters'
 import { GROUP_FIELDS, type GroupKey } from './grouping'
@@ -94,7 +94,7 @@ export function provenance(input: {
       'Lists, summaries and charts include every verification level unless the query says otherwise; single-source (V1) reports are labelled. The home page counts all three levels and says how many are verified. Coded values are explained in the data dictionary.',
       ...(input.unreviewed
         ? [
-            `${input.unreviewed === 1 ? '1 of these records was' : `${input.unreviewed} of these records were`} published automatically by the news scan from one news report and ${input.unreviewed === 1 ? 'is' : 'are'} not yet reviewed by an editor (auto_published = true; “${AUTO_PUBLISHED_LABEL}”).`,
+            `${input.unreviewed === 1 ? '1 of these records was' : `${input.unreviewed} of these records were`} published automatically, by the news scan from news reports or by research from published sources, and ${input.unreviewed === 1 ? 'is' : 'are'} not yet reviewed by an editor (auto_published = true; “${AUTO_PUBLISHED_LABEL}” or “${AUTO_PUBLISHED_SOURCES_LABEL}”).`,
           ]
         : []),
       ...(input.notes ?? []),

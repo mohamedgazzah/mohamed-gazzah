@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { INCIDENT_TYPE_META, INCLUSION_START_DATE, type PublicVerificationLevel, type SourceType } from '@/db/enums'
-import { AUTO_PUBLISHED_LABEL } from '@/lib/auto-publish'
+import { autoPublishedLabel } from '@/lib/auto-publish'
 import { formatDateRange, formatPlace } from '@/lib/format'
 import { BACKFILL_LABEL } from '@/lib/inclusion'
 import { incidentPath } from '@/lib/slug'
@@ -48,7 +48,7 @@ export function RecordRow({ item, query }: { item: IncidentListItem; query?: str
       </span>
       <span className="col rr-verification">
         <VerificationLine level={item.verificationLevel} sourceTypes={item.sourceTypes} />
-        {item.autoPublished ? <span className="rr-label">{AUTO_PUBLISHED_LABEL}</span> : null}
+        {item.autoPublished ? <span className="rr-label">{autoPublishedLabel(item.sourceTypes)}</span> : null}
         {item.dateStart < INCLUSION_START_DATE ? <span className="rr-label">{BACKFILL_LABEL}</span> : null}
       </span>
       <span className="col rr-status">{legalLabel(item.legalStatus, item.hateCrimeCharged)}</span>

@@ -120,6 +120,12 @@ describe('finding names', () => {
 
   it('cleans the summary sentences and gives each one its full stop', () => {
     expect(publicSentences([' One sentence [1] ', '', 'Two "quoted."'])).toEqual(['One sentence.', 'Two "quoted."'])
+    // An item holding two sentences gives two, so each gets its source marker.
+    expect(publicSentences(['The ATF and the FBI opened a joint investigation. A sign at the site had been torn up.', 'No one was hurt on Sept. 11.'])).toEqual([
+      'The ATF and the FBI opened a joint investigation.',
+      'A sign at the site had been torn up.',
+      'No one was hurt on Sept. 11.',
+    ])
   })
 })
 

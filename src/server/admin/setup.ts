@@ -9,7 +9,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { adminDb } from '@/db/admin'
-import { NEWS_SCAN_ACTOR_ID, auditLog, users } from '@/db/schema'
+import { NEWS_SCAN_ACTOR_ID, RESEARCH_ACTOR_ID, auditLog, users } from '@/db/schema'
 import { hashPassword, passwordProblems } from '@/lib/passwords'
 import { WorkflowError } from './incidents'
 
@@ -20,9 +20,11 @@ function configuredToken(): string | null {
   return token.length >= SETUP_TOKEN_MIN_LENGTH ? token : null
 }
 
-/** Any person's account. The news scan's own account (created by a migration) does not count. */
+/** Any person's account. The news scan's and research's own accounts (created by migrations) do not count. */
 async function anyAccount(db: Pick<NodePgDatabase, 'execute'>): Promise<boolean> {
-  const res = await db.execute<{ found: boolean }>(sql`select exists (select 1 from record.users where id <> ${NEWS_SCAN_ACTOR_ID}::uuid) as found`)
+  const res = await db.execute<{ found: boolean }>(
+    sql`select exists (select 1 from record.users where id <> ${NEWS_SCAN_ACTOR_ID}::uuid and id <> ${RESEARCH_ACTOR_ID}::uuid) as found`,
+  )
   return res.rows[0]!.found
 }
 

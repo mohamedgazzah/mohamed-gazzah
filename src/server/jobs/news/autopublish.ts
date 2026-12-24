@@ -99,11 +99,16 @@ function decoded(url: string): string {
   }
 }
 
-/** The public summary's sentences: trimmed, without source markers, each ending in punctuation. */
+/**
+ * The public summary's sentences: trimmed, without source markers, each
+ * ending in punctuation. An item holding more than one sentence gives each its
+ * own, so that every sentence gets the source marker it needs.
+ */
 export function publicSentences(items: readonly string[] | undefined): string[] {
   return (items ?? [])
     .map((s) => s.replace(/\[\d{1,3}\]/g, '').replace(/\s+/g, ' ').trim())
     .filter(Boolean)
+    .flatMap((s) => splitSentences(s))
     .map((s) => (/[.!?]["”’)]?$/.test(s) ? s : `${s}.`))
 }
 

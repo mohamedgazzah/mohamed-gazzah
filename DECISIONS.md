@@ -1668,6 +1668,80 @@ and components stand.
      - **Open**: whether records from the FBI's yearly counts alone (no incident named) belong in
        the record; they are not imported.
 
+## Research records published without an editor (December 24, 2026)
+
+108. **A research lead whose record is independently reported (V2) or confirmed by authorities
+     (V3), and that passes every check, is published by itself, labelled as not yet reviewed by
+     an editor; a single-source (V1) research lead, and any lead held back, waits for the owner's
+     vote** (the owner, December 23, 2026, "Yes", to: "Should research leads that reach V2 (two
+     or more independent outlets) publish on their own, like news leads do? The alternative is
+     that you vote on all 323.").
+     - **Whose work it is**: research's own account (record.research_actor(), "Research
+       (automated)"), fixed as the news scan's is: it cannot sign in, is not listed among the
+       people, and cannot be changed or deleted (drizzle/0019_research_autopublish_rules.sql).
+       It writes the record, publishes it, and triages its lead; no person's name is on any of
+       it.
+     - **The record** is the one the leads inbox puts to the vote (leadProposal()), published
+       only when every part of it is borne out by its sources (researchGate(),
+       src/server/jobs/research/publish.ts): every source read in full and about this incident,
+       one of them read with high confidence and none with low; every date as a source states
+       it (none filled in by default, none in the future, the legal steps between the incident
+       and today, and no incident dated only to a year: a year is what a reading gives when its
+       source does not say when, often the year it was reported); the title and summary
+       written from the sources, a source cited for every sentence; no one named in the public
+       text, a source's title or its address; "allegedly" about anyone accused; and no record
+       here, or one published before it in the same run, nearby enough to be the same incident
+       (in its state and within a week of its date, in its city or with none; or citing one of
+       its sources). It is published without the people charged, the statements and the court
+       cases, so that it names no one; its editor notes list them for the editor who confirms
+       it.
+     - **Independent outlets, as the pages show now**: before a V2 record is published, its news
+       sources' pages are read again (the scan's reader, its own user agent; a site that
+       refuses it is not worked around). A page that carries a news agency's story counts as
+       the agency's (its dateline, its credit line, as CBS News's "/ CBS/AP" under the date, or
+       an agency writer's byline: src/lib/news-sources.ts, wireServiceOf(), which the scan uses
+       too); two pages that carry the same story (half or more of the shorter one's eight-word
+       runs in the other) or the same reporter's count once; and a page that could not be read
+       again, or whose byline is in capitals, as an agency's is on the stories other outlets
+       carry, is not counted. Fewer than two outlets left, and the lead waits for the vote, with
+       what was found. A wire story found this way is kept with the lead's reading, so the
+       inbox counts it as the agency's too; one the research noted itself (an outlet named "The
+       Vindicator (AP)" or "Reuters (via Yahoo News)", an agency's byline, a reading that says
+       "(AP) reports") counts as the agency's from the start (wireNamed()). Of the first 40
+       records a trial would have published, two were one AP story told twice: a knife threat
+       in Chino Hills in 2015 (an AP story in the Las Vegas Sun and on CBS News) and the fire at
+       the site of the Murfreesboro mosque in 2010 (CBS News's "CBS/AP" story and an AP
+       writer's on NBC News).
+     - **The database decides**: record.autopublish_research_incident() publishes only
+       research's own first draft of a research lead, that no person edited, with every source
+       of a kind research reads (news, police, prosecutor, court record, government, advocacy
+       organization, academic), no people charged, statements or court cases, every legal step
+       dated from the incident on, two
+       independent news outlets for V2 and a police statement, a prosecutor's release or a
+       court record for V3; it refuses anything else with its reason
+       (autopublish_research_requires_corroboration, autopublish_requires_independent_outlets,
+       autopublish_requires_official_source, autopublish_names_not_allowed and the rest). An
+       automatically published snapshot is V1, V2 with two or more independent news outlets
+       among its sources, or V3 with an official source among them (check
+       published_auto_levels, record.official_sources()). The change log's first entry reads
+       "Published automatically from research into published sources; not yet reviewed by an
+       editor.", and the record pages and lists label it "From published sources; not yet
+       reviewed by an editor." (a record whose sources are all news reports, "From news
+       reports; …"). An editor confirms it as any other: one-editor mode treats a record either
+       automated account published as one no person has reviewed.
+     - **How it runs**: by hand, not on a schedule (`POST /api/jobs/research-publish`, with the
+       job secret): `?dry=1` lists what it would publish and hold, and why, changing nothing;
+       `?leads=` publishes only the leads listed, once an editor has read the records a dry run
+       listed. No model is called: the readings were made when the research was done.
+     - **Dates the builder now takes from the sources** (for research and the scan alike): a
+       prosecutor's release, a police statement or a court record that states an official
+       finding is the authorities saying it on its own date (the earliest a source gives);
+       and a hate-crime charge a further report dates is added to a record already charged.
+     - **Sentences**: a summary's sentences are split as a reader reads them: a period after an
+       abbreviation ("Nov. 5", "the U.S. Attorney", "St. Louis") or punctuation inside a
+       quotation does not end a sentence, so each sentence is counted, and cited, once
+       (src/lib/summary.ts, splitSentences()).
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.
@@ -1682,7 +1756,8 @@ and components stand.
 - The reviewer voting system (item 87): who may sign up and how reviewers are vetted; whether
   set-aside records are public; whether votes apply to leads or to drafted records; how editors
   and votes interact.
-- Whether a research lead may be published without an editor's vote (item 107); now it may not.
+- (Settled, item 108: a research lead whose record is V2 or V3 and passes every check is published by
+  itself, labelled; a V1 one waits for the owner's vote.)
 - Whether a copy of an article on Yahoo News, MSN or AOL that names its outlet and carries the
   same headline may stand for the outlet's own page when that page cannot be read (item 106). It
   would count as that outlet, never as a second source.

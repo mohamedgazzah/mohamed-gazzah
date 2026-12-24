@@ -474,6 +474,7 @@ export async function loadWorkflowContext(id: string) {
         slug: publishedIncidents.slug,
         autoPublished: publishedIncidents.autoPublished,
         singleEditorReview: publishedIncidents.singleEditorReview,
+        sourceTypes: publishedIncidents.sourceTypes,
       })
       .from(publishedIncidents)
       .where(eq(publishedIncidents.id, id)),

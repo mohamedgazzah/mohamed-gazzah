@@ -110,12 +110,15 @@ export type LeadArticle = {
  */
 export const AUTHORITY_SOURCES: Partial<Record<SourceType, string>> = { police: 'a police statement', prosecutor: 'a prosecutor’s release', court_record: 'a court record' }
 
+/** "a prosecutor’s release" → "the prosecutor’s release". */
+export const theSource = (authority: string) => authority.replace(/^an? /, 'the ')
+
 /** The line saying a record is now confirmed by authorities, from the official source given. */
 export function confirmedLine(was: VerificationLevel, source: Pick<SourceInput, 'sourceType' | 'outlet'>): string {
   return `Verification: ${was} → V3 (confirmed by authorities), as ${AUTHORITY_SOURCES[source.sourceType]} read in full (${source.outlet}) reports it.`
 }
 
-function validIso(v: string | null | undefined): string | null {
+export function validIso(v: string | null | undefined): string | null {
   if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null
   const d = new Date(`${v}T00:00:00Z`)
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null
@@ -241,6 +244,36 @@ export type Completion = {
   filled: string[]
   /** What stops the record being approved as it is. */
   missing: string[]
+  /** The legal step and the official finding dated here because the reading does not say when (each has its line in `filled`). */
+  undated: Undated[]
+  /** The incident's date is the day the article was published, or was read, as it gives none. */
+  dateGuessed: boolean
+}
+
+/**
+ * A legal step, or an official finding, the article does not date: dated the
+ * day the article was published, else the date of the incident, as its
+ * `filled` line says (undatedLine()). A further source that dates it takes its
+ * place (./lead-group.ts), and a record published without an editor has none
+ * (src/server/jobs/research/publish.ts).
+ */
+export type Undated = {
+  kind: 'step' | 'finding'
+  eventType: LegalEventType
+  label: string
+  /** Dated the day the article was published, the date of the incident, or the day the article was read. */
+  how: 'article' | 'incident' | 'read'
+  date: string
+  /** The day the article that reports it was published, when it gives one: it happened by then. */
+  by: string | null
+}
+
+/** The line saying how an undated step or finding was dated. */
+export function undatedLine(u: Pick<Undated, 'kind' | 'label' | 'how' | 'date'>): string {
+  const how = u.how === 'article' ? 'the day the article was published' : u.how === 'incident' ? 'the date of the incident' : 'the day it was read'
+  return u.kind === 'step'
+    ? `Date of the legal step (${u.label}): ${formatDate(u.date)}, ${how}; the article does not say when.`
+    : `Date of the official finding (${u.label}): ${formatDate(u.date)}, ${how}; the article does not say when authorities said it.`
 }
 
 /**
@@ -254,7 +287,9 @@ export type Completion = {
 export function completeReading(a: StoredAssessment, ctx: { article: LeadArticle; today: string; fallback?: { stateFips: string; incidentTypes: IncidentType[] } }): Completion {
   const filled: string[] = []
   const missing: string[] = []
+  const undated: Undated[] = []
   const articleDate = ctx.article.publishedAt ? todayIso(ctx.article.publishedAt) : null
+  const by = articleDate && articleDate <= ctx.today ? articleDate : null
   const outlet = outletName(ctx.article)
 
   // When.
@@ -307,21 +342,27 @@ export function completeReading(a: StoredAssessment, ctx: { article: LeadArticle
     if (!inRange(given) && step) stepDate = step.date
     else if (!inRange(given)) {
       stepDate = articleDate && articleDate >= date && articleDate <= ctx.today ? articleDate : date
-      filled.push(
-        `Date of the legal step (${LEGAL_STATUS_META[status].label.toLowerCase()}): ${formatDate(stepDate)}, ${stepDate === articleDate ? 'the day the article was published' : 'the date of the incident'}; the article does not say when.`,
-      )
+      const u: Undated = { kind: 'step', eventType: eventFor(status), label: LEGAL_STATUS_META[status].label.toLowerCase(), how: stepDate === articleDate ? 'article' : 'incident', date: stepDate, by }
+      undated.push(u)
+      filled.push(undatedLine(u))
     }
   }
 
-  // The official finding is a dated event: its dated step, else the article's date.
+  // The official finding is a dated event: its dated step, else the article's date. A police statement,
+  // a prosecutor's release or a court record that states the finding is the authorities saying it, on its own date.
   let legalSteps = a.legal_steps ?? []
   const finding = a.official_finding && a.official_finding !== 'no_statement' ? a.official_finding : null
   if (finding && latestFinding([...readingFindings(a, { from: date, today: ctx.today }), ...chargeSteps(a, { from: date, today: ctx.today })]).finding !== finding) {
     const on = articleDate && articleDate >= date && articleDate <= ctx.today ? articleDate : date
     legalSteps = [...legalSteps, { event_type: FINDING_EVENTS[finding], date: on, description: '', agency: '' }]
-    filled.push(
-      `Date of the official finding (${OFFICIAL_FINDING_META[finding].label.toLowerCase()}): ${formatDate(on)}, ${on === articleDate ? 'the day the article was published' : 'the date of the incident'}; the article does not say when authorities said it.`,
-    )
+    const label = OFFICIAL_FINDING_META[finding].label.toLowerCase()
+    const authority = ctx.article.sourceType ? AUTHORITY_SOURCES[ctx.article.sourceType] : undefined
+    if (authority && on === articleDate) filled.push(`Date of the official finding (${label}): ${formatDate(on)}, the date of ${theSource(authority)}, which states it.`)
+    else {
+      const u: Undated = { kind: 'finding', eventType: FINDING_EVENTS[finding], label, how: on === articleDate ? 'article' : 'incident', date: on, by }
+      undated.push(u)
+      filled.push(undatedLine(u))
+    }
   }
 
   // The public text: the reading's, written to be published and naming no one; otherwise written from the fields.
@@ -332,7 +373,7 @@ export function completeReading(a: StoredAssessment, ctx: { article: LeadArticle
     sentences = []
     filled.push('Title and summary: written from the record’s fields, as the scan’s text for publishing named a person.')
   }
-  if (!state || !types.length) return { reading: null, filled, missing }
+  if (!state || !types.length) return { reading: null, filled, missing, undated, dateGuessed: !dated }
   const fields: Fields = { types, target, city: a.city?.trim() || null, stateName: state.name }
   if (!title || title.length > 110) {
     if (title) filled.push('Title: written from the record’s fields, as the scan’s title is over 110 characters.')
@@ -363,6 +404,8 @@ export function completeReading(a: StoredAssessment, ctx: { article: LeadArticle
     },
     filled,
     missing,
+    undated,
+    dateGuessed: !dated,
   }
 }
 
@@ -616,7 +659,14 @@ export type BuiltRecord = {
   missing: string[]
   /** Fields left empty, and parts of the reading left out, each with why, so the reviewer knows. */
   empty: string[]
+  /** The draft's legal events dated by default, as no source says when (completeReading()), each with its id. */
+  undated: UndatedEvent[]
+  /** The incident's date is the day the article was published, or was read, as no source gives one. */
+  dateGuessed?: boolean
 }
+
+/** An undated step or finding (Undated) as the draft holds it: the legal event's id. */
+export type UndatedEvent = Undated & { id: string }
 
 /** What the record leaves empty when its reading names only the state (a further report can fill the city: attachToRecord). */
 export const NO_CITY = 'City and map position: none, as the article names only the state.'
@@ -637,7 +687,7 @@ export function buildLeadRecord(input: {
 }): BuiltRecord {
   const newId = input.newId ?? randomUUID
   const c = completeReading(input.reading, { article: input.article, today: input.today })
-  if (!c.reading) return { draft: null, filled: c.filled, missing: c.missing, empty: [] }
+  if (!c.reading) return { draft: null, filled: c.filled, missing: c.missing, empty: [], undated: [] }
   let auto: IncidentDraftInput
   try {
     auto = buildAutoRecord({ assessment: c.reading, model: input.model ?? 'the model', article: input.article, leadId: input.leadId, today: input.today, newId })
@@ -646,7 +696,7 @@ export function buildLeadRecord(input: {
   } catch (err) {
     const issue = (err as { issues?: { path: PropertyKey[]; message: string }[] }).issues?.[0]
     const why = issue ? `${issue.path.join('.')}: ${issue.message}` : (err as Error).message
-    return { draft: null, filled: c.filled, missing: [...c.missing, `The record would not pass validation (${why}).`], empty: [] }
+    return { draft: null, filled: c.filled, missing: [...c.missing, `The record would not pass validation (${why}).`], empty: [], undated: [] }
   }
   const rest = withRestOfReading(auto, c.reading, { today: input.today, newId })
   // Whatever the rest of the reading holds, the record stands without it.
@@ -684,7 +734,16 @@ export function buildLeadRecord(input: {
   // An incident before the inclusion window is a labelled backfill (completeReading()).
   const tags = built.dateStart < INCLUSION_START_DATE && !built.tags.includes(BACKFILL_TAG) ? [...built.tags, BACKFILL_TAG] : built.tags
   const draft = incidentDraftInput.parse({ ...built, lat, lng, countyFips, tags, editorNotes: notes.filter(Boolean).join('\n') })
-  return { draft, filled, missing: c.missing, empty }
+  // The events dated by default, found by their type and the date given them.
+  const taken = new Set<string>()
+  const undated: UndatedEvent[] = []
+  for (const u of c.undated) {
+    const e = draft.legalEvents.find((x) => !taken.has(x.id) && x.eventType === u.eventType && x.date === u.date)
+    if (!e) continue
+    taken.add(e.id)
+    undated.push({ ...u, id: e.id })
+  }
+  return { draft, filled, missing: c.missing, empty, undated, dateGuessed: c.dateGuessed }
 }
 
 // ---------------------------------------------------------------------------
@@ -703,6 +762,10 @@ export type Attachment = {
   citesArticle: boolean
   /** The legal status moves on; the summary, which is not rewritten, may describe the earlier stage. */
   statusChanged: boolean
+  /** Undated legal events (`undated` in the input) that moved with the incident's date when the article dated it more exactly. */
+  moved?: { id: string; to: string }[]
+  /** The official findings added dated by default, as the article does not say when authorities said it, each with its line in `changes`. */
+  undated?: (UndatedEvent & { line: string })[]
 }
 
 /** A draft's legal events as the timeline rules read them (src/lib/official-finding.ts). */
@@ -758,6 +821,8 @@ export function attachToRecord(
     stepsFrom?: { date: string; what: string }
     /** How the editor notes name where the article came from (default: "Lead" and the lead's id). */
     noteLabel?: string
+    /** The ids of the record's legal events dated by default on the incident's date (BuiltRecord.undated), which move with it. */
+    undated?: readonly string[]
   },
 ): Attachment {
   const newId = input.newId ?? randomUUID
@@ -798,16 +863,20 @@ export function attachToRecord(
   // Official findings are dated statements, not steps in the case: they do not move the window for new steps.
   const latest = current.legalEvents.filter((e) => !isFindingEvent(e.eventType)).reduce<string | null>((m, e) => (!m || e.date > m ? e.date : m), null)
   const since = input.stepsFrom ?? (latest ? { date: latest, what: 'the record’s latest legal event' } : { date: current.dateStart, what: 'the incident' })
-  // The record's own status needs nothing new from the article: its step is there already.
-  const added = legalSteps(status && status === current.legalStatus ? steps.filter((s) => !LEGAL_STATUS_EVIDENCE[status].includes(s.event_type)) : steps, {
-    sourceId: source.id,
-    from: since.date,
-    fromWhat: since.what,
-    today: input.today,
-    have: current.legalEvents.map((e) => e.eventType),
-    names: a.person_names ?? [],
-    newId,
-  })
+  // The record's own status needs nothing new from the article: its step is there already. A hate-crime
+  // charge is a step of its own, and states the official finding: it is added to a record charged already.
+  const added = legalSteps(
+    status && status === current.legalStatus ? steps.filter((s) => s.event_type === 'hate_crime_charge_filed' || !LEGAL_STATUS_EVIDENCE[status].includes(s.event_type)) : steps,
+    {
+      sourceId: source.id,
+      from: since.date,
+      fromWhat: since.what,
+      today: input.today,
+      have: current.legalEvents.map((e) => e.eventType),
+      names: a.person_names ?? [],
+      newId,
+    },
+  )
   skipped.push(...added.left)
   if (added.events.length) {
     draft.legalEvents = [...draft.legalEvents, ...added.events]
@@ -842,11 +911,22 @@ export function attachToRecord(
     dateIfUndated: published ? articleDate : input.today,
     newId,
   })
-  for (const { undated, ...e } of findings) {
+  const undatedFindings: (UndatedEvent & { line: string })[] = []
+  // A police statement, a prosecutor's release or a court record that states the finding is the authorities saying it, on its own date.
+  const authority = input.article.sourceType ? AUTHORITY_SOURCES[input.article.sourceType] : undefined
+  for (const { undated: dateless, ...e } of findings) {
     draft.legalEvents = [...draft.legalEvents, e]
-    const when = undated ? ` (${published ? 'the day the article was published' : 'the day it was read'}; it does not say when authorities said it)` : ''
+    const own = !!dateless && published && !!authority
+    const undated = dateless && !own
+    const when = own
+      ? ` (the date of ${theSource(authority!)}, which states it)`
+      : undated
+        ? ` (${published ? 'the day the article was published' : 'the day it was read'}; it does not say when authorities said it)`
+        : ''
     const what = isFindingEvent(e.eventType) ? OFFICIAL_FINDING_META[EVENT_FINDING[e.eventType]].label.toLowerCase() : e.eventType
-    changes.push(`Adds the official finding (${what}), ${formatDate(e.date)}${when}${e.agency ? `, ${e.agency}` : ''}, citing the article.`)
+    const line = `Adds the official finding (${what}), ${formatDate(e.date)}${when}${e.agency ? `, ${e.agency}` : ''}, citing the article.`
+    changes.push(line)
+    if (undated) undatedFindings.push({ id: e.id, kind: 'finding', eventType: e.eventType, label: what, how: published ? 'article' : 'read', date: e.date, by: published ? articleDate : null, line })
   }
   const after = officialFinding(timelineOf(draft.legalEvents), draft)
   if (after.finding !== before.finding) {
@@ -897,12 +977,31 @@ export function attachToRecord(
     facts.push(`city: ${city}`)
   }
   // The day (or the month), when the record gives only the month or the year and the article dates the incident within it.
+  // A step or finding dated by default on the incident's date moves with it; one a source dates earlier than the day
+  // given, or a statement made before it, means the sources disagree, and the record's date stays as it is.
   const on = validIso(a.incident_date)
   const precision = a.date_precision ?? 'day'
+  let moved: { id: string; to: string }[] | undefined
   if (on && FINER[precision] > FINER[current.datePrecision] && within(on, current.dateStart, current.datePrecision) && on <= input.today && (!current.dateEnd || on <= current.dateEnd)) {
-    draft.dateStart = on
-    draft.datePrecision = precision
-    facts.push(`date: ${formatDate(on, precision)}`)
+    const follows = (e: LegalEventInput) => e.date === current.dateStart && !!input.undated?.includes(e.id)
+    const before = draft.legalEvents.find((e) => e.date < on && !follows(e))
+    const said = draft.statements.find((s) => s.date && s.date < on)
+    if (before || said) {
+      const what = before ? `its legal step “${LEGAL_EVENT_META[before.eventType].label}”, ${formatDate(before.date)}` : `a statement made ${formatDate(said!.date!)}`
+      skipped.push(`The article dates the incident ${formatDate(on, precision)}, after ${what}; the record’s date stays ${formatDate(current.dateStart, current.datePrecision)}.`)
+    } else {
+      draft.dateStart = on
+      draft.datePrecision = precision
+      facts.push(`date: ${formatDate(on, precision)}`)
+      const moving = draft.legalEvents.filter((e) => e.date < on)
+      if (moving.length) {
+        moved = moving.map((e) => ({ id: e.id, to: on }))
+        draft.legalEvents = draft.legalEvents.map((e) => (e.date < on ? { ...e, date: on } : e))
+        changes.push(
+          `Moves ${moving.map((e) => `“${LEGAL_EVENT_META[e.eventType].label}”`).join(' and ')}, dated on the incident’s date as no source says when, to ${formatDate(on)} with it.`,
+        )
+      }
+    }
   }
   const deaths = count(a.deaths)
   const injuries = count(a.injuries)
@@ -968,7 +1067,16 @@ export function attachToRecord(
   ].filter((l): l is string => !!l)
   for (const line of notes) if (draft.editorNotes.length + line.length < 19_000) draft.editorNotes = draft.editorNotes ? `${draft.editorNotes}\n${line}` : line
   const publicNote = said.length ? asSentence(ucfirst(listOf(said))).slice(0, 300) : ''
-  return { draft, changes, skipped, publicNote, citesArticle: false, statusChanged: draft.legalStatus !== current.legalStatus }
+  return {
+    draft,
+    changes,
+    skipped,
+    publicNote,
+    citesArticle: false,
+    statusChanged: draft.legalStatus !== current.legalStatus,
+    ...(moved ? { moved } : {}),
+    ...(undatedFindings.length ? { undated: undatedFindings } : {}),
+  }
 }
 
 // ---------------------------------------------------------------------------

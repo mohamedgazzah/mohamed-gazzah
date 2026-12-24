@@ -19,7 +19,7 @@ import {
   type StoredAssessment,
 } from '@/lib/news-assessment'
 import { DEFAULT_BACKFILL_MAX_ARTICLES, DEFAULT_BACKFILL_MAX_PUBLISH, backfillSettings } from '@/lib/news-backfill'
-import { independentOutlets, levelFromNews, registeredDomain, sourcePublisher, wireServiceOf } from '@/lib/news-sources'
+import { independentOutlets, levelFromNews, registeredDomain, sourcePublisher, wireNamed, wireServiceOf } from '@/lib/news-sources'
 import { lintSummary } from '@/lib/summary'
 import { MATCH_PROMPT, SYSTEM_PROMPT, SameIncidentSchema, assessArticle, compareWithRecords, jsonFromAnswer, matchMessage, plainJsonInstruction, type ScanClient } from '@/server/jobs/news/assess'
 import { MAX_AUTO_SOURCES, attachGate, citeSentences, newSource, sourceTitle, type AttachInput } from '@/server/jobs/news/autopublish'
@@ -75,6 +75,29 @@ describe('independent outlets', () => {
     // On the agency's own site its domain already says so; and an ordinary story is no wire story.
     expect(wireServiceOf({ url: 'https://apnews.com/article/a', text: 'WASHINGTON (AP) — Police said.' })).toBeNull()
     expect(wireServiceOf({ url: 'https://local.example/a', text: 'Police in the town said the mosque was spray-painted. AP reporters were not there.' })).toBeNull()
+  })
+
+  it('finds a wire story in CBS News’s credit line and in an agency writer’s byline, as the agency’s', () => {
+    // CBS News puts its credit under the date: "/ AP", or "/ CBS/AP" for a story written with the agency's.
+    expect(wireServiceOf({ url: 'https://www.cbsnews.com/news/a/', text: 'December 14, 2015 / 1:05 PM EST\n/ AP\n\nHAWTHORNE, Calif. -- Vandals spray-painted graffiti.' })).toBe('Associated Press')
+    expect(wireServiceOf({ url: 'https://www.cbsnews.com/news/b/', text: 'August 28, 2010 / 5:25 PM EDT\n/ CBS/AP\n\nUpdated at 9:25 p.m. ET\n\nFederal officials are investigating.' })).toBe('Associated Press')
+    expect(wireServiceOf({ url: 'https://www.cbsnews.com/news/c/', text: 'June 1, 2020 / 9:00 AM EDT\n/ CBS/Reuters\n\nPolice said.' })).toBe('Reuters')
+    expect(wireServiceOf({ url: 'https://www.nbcnews.com/id/1', text: 'Federal investigators said the fire was arson.\n\nBy TRAVIS LOLLER, Associated Press Writer\n\nMore text.' })).toBe('Associated Press')
+    // CBS's own story, or another news service's, is not an agency's.
+    expect(wireServiceOf({ url: 'https://www.cbsnews.com/sacramento/news/d/', text: 'February 1, 2017 / 11:41 AM PST\n/ CBS Sacramento\n\nPolice said.' })).toBeNull()
+    expect(wireServiceOf({ url: 'https://www.cbsnews.com/sanfrancisco/news/e/', text: 'April 12, 2024 / 6:30 AM PDT\n/ CBS/Bay City News Service\n\nA man was charged.' })).toBeNull()
+  })
+
+  it('takes a wire story research noted: in the outlet’s name, the byline or what its reading says', () => {
+    expect(wireNamed({ url: 'https://vindyarchives.com/news/2005/a', outlet: 'The Vindicator (AP)' })).toBe('Associated Press')
+    expect(wireNamed({ url: 'https://www.yahoo.com/news/a', outlet: 'Reuters (via Yahoo News)' })).toBe('Reuters')
+    expect(wireNamed({ url: 'https://www.yahoo.com/news/b', outlet: 'Yahoo News (Reuters)' })).toBe('Reuters')
+    expect(wireNamed({ url: 'https://www.capradio.org/a', outlet: 'CapRadio', author: 'Associated Press' })).toBe('Associated Press')
+    expect(wireNamed({ url: 'https://www.cbsnews.com/news/a/', outlet: 'CBS News', reason: 'CBS News (AP) reports that a fire at the mosque was ruled arson.' })).toBe('Associated Press')
+    // On the agency's own site, and when nothing says so: none.
+    expect(wireNamed({ url: 'https://apnews.com/article/a', outlet: 'Associated Press' })).toBeNull()
+    expect(wireNamed({ url: 'https://www.nbcnews.com/a', outlet: 'NBC News', author: 'Phil Helsel', reason: 'NBC News reports the plea.' })).toBeNull()
+    expect(wireNamed({ url: 'https://www.nbcbayarea.com/a', outlet: 'NBC Bay Area (Bay City News)' })).toBeNull()
   })
 })
 

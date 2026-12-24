@@ -488,7 +488,7 @@ describe('what the database allows', () => {
         await c.query('ROLLBACK')
       }
     })
-    expect(code).toBe('published_auto_news_levels')
+    expect(code).toBe('published_auto_levels')
   })
 
   it('refuses anyone but the news scan, and any record a person has touched or published', async () => {
