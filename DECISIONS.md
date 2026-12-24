@@ -1885,6 +1885,40 @@ and components stand.
        those from the news searches and the organizations' feeds (`news_monitor`, `org_feed`), as
        for the open leads the sort groups (`OPEN_LEAD`, src/server/jobs/news/groups.ts).
 
+## Further sources join the research lead they are for (December 24, 2026)
+
+115. **Research can add further sources to an incident it filed already, and they join that
+     incident's lead.** Of the 296 research leads waiting in the inbox on December 24, 181 were
+     held back from publishing themselves (item 108) only for what a further source settles: one
+     source only (V1), no source reporting the incident itself with high confidence, a legal step
+     or an official finding no source dates, or a date given only to the year. The import made one
+     new lead per incident and set aside any incident one of whose sources it already held, so a
+     further source could reach the incident only as a second lead for the same incident, which
+     the owner does not want (one incident, one lead, item 98).
+     - **Now** (`add_to_lead`, src/server/jobs/research/import.ts): the research sends the whole
+       incident again, its first sources as they were and the new ones after them, marked
+       `add_to_lead`. The new sources join the research lead that holds the incident's key, as
+       further reports with their own readings, and the lead is checked again by the publish job
+       like any other. The import checks the whole incident as it always does (one state, no source
+       twice, one that reports the incident itself), and adds nothing when no research lead holds
+       the key or more than one does, when the lead is no longer open (its record is published, or
+       it was closed: a further source then goes to the record through an editor), when a source
+       it holds already is another lead's or the scan's, or when a new source gives another state
+       than the lead's own reports. Sending the same line again adds nothing. The audit trail
+       records it as research grouping reports into the lead (`lead.grouped`, `via: research`).
+
+## The daily limit for December 24 (December 24, 2026)
+
+116. **$12 for December 24 only.** The owner asked on December 24 for everything due to be read
+     that day ("I have tons of credit left for this month"). By midday UTC the site's own model
+     calls had spent the day's $6 (`MODEL_DAILY_LIMIT_USD`, item 106 and the $6 note there), $9.19
+     in the month as `record.model_spend` counts it, with about 97 articles due to be read that day
+     (about $4 at $0.043 an article). `MODEL_DAILY_LIMIT_USD` is $12 for December 24, and back to $6
+     from December 25 until the reading queue is cleared, then deleted ($3.20, item 106). At $6 a
+     day for the rest of December the month stays well under the $100 budget. The research itself
+     (finding incidents, reading their sources) is done outside the site and calls no model of
+     the site's.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.

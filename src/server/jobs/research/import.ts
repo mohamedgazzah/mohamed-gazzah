@@ -12,16 +12,22 @@
  * (src/server/admin/lead-group.ts), and an editor reads it and votes. Nothing is
  * published here and no model is called. A source already held (the same
  * address) is not added again, so sending the same incidents twice adds nothing.
+ *
+ * Further sources for an incident already filed are sent as the whole incident
+ * again, its first sources as they were and the new ones after them, marked
+ * `add_to_lead`: the new sources join the research lead that holds the
+ * incident's key, while it is still open, so that one incident stays one lead
+ * (DECISIONS.md, item 115). Its sources already held must all be that lead's.
  */
 import 'server-only'
-import { inArray } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { adminDb } from '@/db/admin'
 import type { SourceType } from '@/db/enums'
 import { leads, newsCandidates } from '@/db/schema'
 import { NewsAssessmentSchema, type NewsAssessment, type StoredAssessment } from '@/lib/news-assessment'
 import { audit } from '@/server/admin/audit'
-import { possibleGroups, recordsNear } from '@/server/jobs/news/groups'
+import { possibleGroups, recordsNear, refreshLeadFace } from '@/server/jobs/news/groups'
 
 /** The kinds of source research adds: not social media or a victim's own account, which need an editor's judgment. */
 export const RESEARCH_SOURCE_TYPES = ['news', 'police', 'prosecutor', 'court_record', 'government', 'advocacy_org', 'academic'] as const satisfies readonly SourceType[]
@@ -61,6 +67,8 @@ export const ResearchIncidentSchema = z
   .object({
     /** The research's own key for the incident ("doj-0012"). */
     key: z.string().regex(/^[a-z0-9]+-\d{3,5}$/),
+    /** Further sources for an incident filed already under this key: its new sources join that research lead. */
+    add_to_lead: z.boolean().optional(),
     sources: z.array(ResearchSourceSchema).min(1).max(8),
   })
   .superRefine((inc, ctx) => {
@@ -112,8 +120,43 @@ export type ResearchImportResult = {
   dryRun: boolean
   /** The leads made (or that would be), with the records and open leads nearby, which the inbox compares them with. */
   created: { key: string; leadId: string | null; sources: number; possibleDuplicates: string[]; possibleGroups: string[] }[]
+  /** Further sources added to the open research lead that holds the incident's key (or that would be). */
+  added: { key: string; leadId: string; sources: number; possibleDuplicates: string[]; possibleGroups: string[] }[]
   /** Incidents not added, and why: every source is held already, or some are (sent again in part, or found by the scan). */
   skipped: { key: string; why: string }[]
+}
+
+type Db = ReturnType<typeof adminDb>
+
+/**
+ * Where an incident's further sources go: the one research lead whose reports
+ * carry its key, if it is still open and holds every one of its sources held
+ * already; else why not. Returns the sources it does not hold yet.
+ */
+async function leadFor(db: Db, inc: ResearchIncident, urls: string[], held: Set<string>): Promise<{ leadId: string; fresh: number[] } | { why: string }> {
+  const owners = await db
+    .selectDistinct({ id: leads.id, status: leads.status, source: leads.source })
+    .from(newsCandidates)
+    .innerJoin(leads, eq(leads.id, newsCandidates.leadId))
+    .where(sql`${newsCandidates.assessment}->'research'->>'key' = ${inc.key}`)
+  if (!owners.length) return { why: 'no research lead holds this key: send it without add_to_lead' }
+  if (owners.length > 1) return { why: `${owners.length} leads hold this key: an editor decides where its sources go` }
+  const lead = owners[0]!
+  if (lead.source !== 'research') return { why: 'the lead that holds this key is not a research lead' }
+  if (lead.status !== 'new') return { why: `its lead is no longer open (${lead.status}): further sources go to the record through an editor` }
+  const reports = await db
+    .select({ url: newsCandidates.url, state: sql<string | null>`${newsCandidates.assessment}->>'state_code'` })
+    .from(newsCandidates)
+    .where(eq(newsCandidates.leadId, lead.id))
+  const own = new Set(reports.map((r) => r.url))
+  const elsewhere = urls.filter((u) => held.has(u) && !own.has(u))
+  if (elsewhere.length) return { why: `${elsewhere.length} of its sources are held by another lead or the news scan: ${elsewhere.join(' ')}` }
+  const fresh = urls.flatMap((u, i) => (held.has(u) ? [] : [i]))
+  if (!fresh.length) return { why: 'every source is held already (sent before)' }
+  const states = new Set(reports.map((r) => r.state).filter(Boolean))
+  const other = fresh.filter((i) => states.size && !states.has(inc.sources[i]!.reading.state_code))
+  if (other.length) return { why: `its new sources give another state than the lead's (${[...states].join(', ')})` }
+  return { leadId: lead.id, fresh }
 }
 
 function stored(s: ResearchSource, key: string, near: { duplicates: string[]; groups: string[] }): StoredAssessment {
@@ -137,15 +180,46 @@ function stored(s: ResearchSource, key: string, near: { duplicates: string[]; gr
   }
 }
 
+/** The records and open leads near each source's incident, which the inbox compares a lead with. */
+function nearOf(db: Db, sources: readonly ResearchSource[], now: Date) {
+  return Promise.all(
+    sources.map(async (s) => {
+      const fallback = s.reading.incident_date ?? s.published_date ?? now.toISOString().slice(0, 10)
+      const [duplicates, groups] = await Promise.all([recordsNear(s.reading, fallback, db), possibleGroups(db, s.reading, fallback, null)])
+      return { duplicates, groups }
+    }),
+  )
+}
+
+/** A source as one of its lead's reports. */
+function candidateValues(s: ResearchSource, url: string, key: string, near: { duplicates: string[]; groups: string[] }, leadId: string, now: Date) {
+  return {
+    url,
+    headline: s.title,
+    outlet: s.publisher,
+    outletSite: hostOf(s.url),
+    publishedAt: middayOf(s.published_date),
+    feed: RESEARCH_FEED,
+    leadSource: 'research' as const,
+    status: 'lead' as const,
+    assessment: stored(s, key, near),
+    model: RESEARCH_READER,
+    leadId,
+    assessedAt: now,
+  }
+}
+
 /**
  * Files each incident as a research lead with its sources as reports. With
  * `dryRun`, works out the same and changes nothing. An incident any of whose
  * sources is held already is left out whole and listed in `skipped`, for the
  * research to look at: it is either already in, or the scan read that page.
+ * An incident marked `add_to_lead` adds its sources not yet held to the open
+ * research lead that holds its key (leadFor()), or is skipped saying why.
  */
 export async function importResearch(incidents: readonly ResearchIncident[], opts: { now: Date; dryRun?: boolean }): Promise<ResearchImportResult> {
   const db = adminDb()
-  const result: ResearchImportResult = { dryRun: !!opts.dryRun, created: [], skipped: [] }
+  const result: ResearchImportResult = { dryRun: !!opts.dryRun, created: [], added: [], skipped: [] }
   const all = incidents.flatMap((inc) => inc.sources.map(storedUrl))
   const held = new Set(
     all.length ? (await db.select({ url: newsCandidates.url }).from(newsCandidates).where(inArray(newsCandidates.url, all))).map((r) => r.url) : [],
@@ -155,6 +229,29 @@ export async function importResearch(incidents: readonly ResearchIncident[], opt
     const urls = inc.sources.map(storedUrl)
     const have = urls.filter((u) => held.has(u))
     const twice = urls.filter((u) => seen.has(u))
+    if (inc.add_to_lead) {
+      const target = twice.length ? { why: `another incident in this call has the same source: ${twice.join(' ')}` } : await leadFor(db, inc, urls, held)
+      if ('why' in target) {
+        result.skipped.push({ key: inc.key, why: target.why })
+        continue
+      }
+      for (const u of urls) seen.add(u)
+      const fresh = target.fresh.map((i) => inc.sources[i]!)
+      const freshUrls = target.fresh.map((i) => urls[i]!)
+      const near = await nearOf(db, fresh, opts.now)
+      const possibleDuplicates = [...new Set(near.flatMap((n) => n.duplicates))]
+      const nearGroups = [...new Set(near.flatMap((n) => n.groups))].filter((g) => g !== target.leadId)
+      if (!opts.dryRun) {
+        await db.transaction(async (tx) => {
+          await tx.insert(newsCandidates).values(fresh.map((s, i) => candidateValues(s, freshUrls[i]!, inc.key, near[i]!, target.leadId, opts.now)))
+          await refreshLeadFace(tx, target.leadId)
+          // No person made it: the research is the system's (src/server/admin/audit.ts), like the scan's own grouping.
+          await audit(tx, null, 'lead.grouped', 'lead', target.leadId, { via: 'research', key: inc.key, sources: fresh.length, possible_duplicates: possibleDuplicates, possible_groups: nearGroups })
+        })
+      }
+      result.added.push({ key: inc.key, leadId: target.leadId, sources: fresh.length, possibleDuplicates, possibleGroups: nearGroups })
+      continue
+    }
     if (have.length || twice.length) {
       result.skipped.push({
         key: inc.key,
@@ -167,13 +264,7 @@ export async function importResearch(incidents: readonly ResearchIncident[], opt
       continue
     }
     for (const u of urls) seen.add(u)
-    const near = await Promise.all(
-      inc.sources.map(async (s) => {
-        const fallback = s.reading.incident_date ?? s.published_date ?? opts.now.toISOString().slice(0, 10)
-        const [duplicates, groups] = await Promise.all([recordsNear(s.reading, fallback, db), possibleGroups(db, s.reading, fallback, null)])
-        return { duplicates, groups }
-      }),
-    )
+    const near = await nearOf(db, inc.sources, opts.now)
     const possibleDuplicates = [...new Set(near.flatMap((n) => n.duplicates))]
     const nearGroups = [...new Set(near.flatMap((n) => n.groups))]
     if (opts.dryRun) {
@@ -188,22 +279,7 @@ export async function importResearch(incidents: readonly ResearchIncident[], opt
         .values({ source: 'research', headline: first.title, url: storedUrl(first), outlet: first.publisher, publishedDate: first.published_date })
         .returning({ id: leads.id })
       const id = lead!.id
-      await tx.insert(newsCandidates).values(
-        inc.sources.map((s, i) => ({
-          url: urls[i]!,
-          headline: s.title,
-          outlet: s.publisher,
-          outletSite: hostOf(s.url),
-          publishedAt: middayOf(s.published_date),
-          feed: RESEARCH_FEED,
-          leadSource: 'research' as const,
-          status: 'lead' as const,
-          assessment: stored(s, inc.key, near[i]!),
-          model: RESEARCH_READER,
-          leadId: id,
-          assessedAt: opts.now,
-        })),
-      )
+      await tx.insert(newsCandidates).values(inc.sources.map((s, i) => candidateValues(s, urls[i]!, inc.key, near[i]!, id, opts.now)))
       // No person made it: the research is the system's (src/server/admin/audit.ts), like the scan's own leads.
       await audit(tx, null, 'lead.create', 'lead', id, { via: 'research', key: inc.key, sources: inc.sources.length, possible_duplicates: possibleDuplicates, possible_groups: nearGroups })
       return id
