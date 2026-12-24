@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { Diamond } from '@/components/Diamond'
+import { FbiComparison } from '@/components/FbiComparison'
 import { SideNav } from '@/components/SideNav'
 import {
   BIAS_INDICATORS,
@@ -24,8 +25,13 @@ import {
   VERIFICATION_META,
 } from '@/db/enums'
 import { AUTO_PUBLISHED_LABEL, AUTO_PUBLISHED_SOURCES_LABEL } from '@/lib/auto-publish'
-import { formatDate } from '@/lib/format'
+import { FBI_FIRST_YEAR, FBI_LAST_YEAR, FBI_LATEST } from '@/lib/fbi-hate-crime'
+import { formatDate, formatNumber, plural } from '@/lib/format'
 import { INCLUSION_CRITERIA, INCLUSION_EXCLUSIONS, INCLUSION_POLICY_NOTE } from '@/lib/inclusion'
+import { countsByYear } from '@/server/public/stats'
+
+// This record's yearly counts, set next to the FBI's under "Other counts", are read from the database once an hour.
+export const revalidate = 3600
 
 export const metadata: Metadata = {
   title: 'Methodology',
@@ -83,7 +89,9 @@ const sentence = (labels: string[]) => {
   return words.join(', ')
 }
 
-export default function MethodologyPage() {
+export default async function MethodologyPage() {
+  const byYear = await countsByYear(FBI_FIRST_YEAR, FBI_LAST_YEAR)
+  const latestOurs = byYear.find((y) => y.year === FBI_LATEST.year)?.n ?? 0
   return (
     <main className="wrap page">
       <div className="page-head">
@@ -452,9 +460,16 @@ export default function MethodologyPage() {
             </dl>
             <p className="t-body">
               Its totals will differ from all of the above: it misses incidents never made public, and it includes non-criminal targeted acts that police data
-              does not. Each year the project compares its counts with FBI and state figures and publishes the differences here, starting with the first annual
-              reconciliation.
+              does not. Its yearly counts are set next to the FBI’s below, back to {FBI_FIRST_YEAR}; state figures will be added the same way.
             </p>
+            <p className="t-body">
+              In {FBI_LATEST.year}, the latest year the FBI has published, it counted {formatNumber(FBI_LATEST.report)} hate crime incidents whose one bias
+              was <span className="whitespace-nowrap">anti-Islamic</span> (Muslim), reported by {formatNumber(FBI_LATEST.agencies)} law enforcement agencies.
+              This record holds {plural(latestOurs, 'incident')} from that year.
+            </p>
+            <More id="fbi-by-year" title="The FBI and this record, year by year">
+              <FbiComparison records={byYear} />
+            </More>
           </Section>
 
           <Section id="limits" title="Limits">

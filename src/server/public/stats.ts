@@ -5,11 +5,13 @@
  */
 import 'server-only'
 import { count, desc, sql } from 'drizzle-orm'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { publicDb } from '@/db/public'
 import { publicIncidents as pi } from '@/db/schema'
 import { INCIDENT_TYPES, type IncidentType } from '@/db/enums'
-import type { Filters } from '@/lib/filters'
+import { EMPTY_FILTERS, type Filters } from '@/lib/filters'
 import { whereClause } from './incidents'
+import { summarize } from './summary'
 
 /** Records per state code (states with none are absent). */
 export async function countsByState(f: Filters): Promise<Record<string, number>> {
@@ -105,4 +107,18 @@ export async function countsByMonth(f: Filters, from: string, to: string): Promi
     ...m,
     count: rows.filter((r) => (r.end ?? r.start) >= m.from && r.start <= m.to).length,
   }))
+}
+
+/**
+ * Records per calendar year from `fromYear` through `toYear`, counted as
+ * Explore's summary counts them (DECISIONS.md, item 55): a record counts in
+ * every year its dates touch, so each year's number is what Explore lists
+ * when filtered to that year. Years with no records count 0.
+ */
+export async function countsByYear(fromYear: number, toYear: number, f: Filters = EMPTY_FILTERS, db?: NodePgDatabase): Promise<{ year: number; n: number }[]> {
+  if (fromYear > toYear) return []
+  const window: Filters = { ...f, from: `${fromYear}-01-01`, to: `${toYear}-12-31` }
+  const rows = await summarize(window, { by: 'year', by2: null }, db)
+  const byYear = new Map(rows.filter((r) => r.g1 === 0 && r.k1 !== null).map((r) => [Number(r.k1), r.n]))
+  return Array.from({ length: toYear - fromYear + 1 }, (_, i) => ({ year: fromYear + i, n: byYear.get(fromYear + i) ?? 0 }))
 }
