@@ -17,6 +17,7 @@ import { findDuplicates, loadDraft, loadWorkflowContext, type DuplicateCandidate
 import { can } from '@/server/admin/permissions'
 import { latestProposal, outcomeOf, updatePage, type UpdateProposal } from '@/server/admin/prepared-updates'
 import { requireUser } from '@/server/admin/session'
+import { separateAction } from '../../../_actions/combine'
 import { prepareUpdateAction } from '../../../_actions/prepared-updates'
 import {
   excludeAction,
@@ -51,6 +52,7 @@ const DONE: Record<string, string> = {
 /** After a vote on the combine page (src/app/admin/_actions/combine.ts), naming the other record. */
 const COMBINE_DONE: Record<string, (other: string) => string> = {
   combined: (other) => `Combined. ${other} now leads to this record, and the combined record is public.`,
+  separated: (other) => `Separated. ${other} is published again as it was, and this record is back to how it was before ${other} was combined into it.`,
   combine_submitted: (other) =>
     `The combined record is saved and waiting for a second editor’s review. Once they approve it, approve the combination again to publish it and retire ${other}.`,
   not_same: (other) => `Noted: ${other} is not the same incident. The pair will not be proposed again.`,
@@ -172,17 +174,34 @@ export default async function RecordPage(props: PageProps<'/admin/incidents/[id]
         </p>
       ) : null}
       {keptFrom.length ? (
-        <p role="note" className="mt-3 text-base">
-          Combined from{' '}
-          {keptFrom.map((k, i) => (
-            <span key={k.id}>
-              {i ? ', ' : ''}
-              <Link href={`/admin/incidents/${k.id}`}>{k.id}</Link>
-              {k.at ? <span className="text-muted"> ({formatDate(k.at.toISOString().slice(0, 10))})</span> : null}
-            </span>
-          ))}
-          : {keptFrom.length === 1 ? 'it described' : 'they described'} the same incident, and {keptFrom.length === 1 ? 'its address leads' : 'their addresses lead'} here.
-        </p>
+        <div role="note" className="mt-3 space-y-2 text-base">
+          <p>
+            Combined from{' '}
+            {keptFrom.map((k, i) => (
+              <span key={k.id}>
+                {i ? ', ' : ''}
+                <Link href={`/admin/incidents/${k.id}`}>{k.id}</Link>
+                {k.at ? <span className="text-muted"> ({formatDate(k.at.toISOString().slice(0, 10))})</span> : null}
+              </span>
+            ))}
+            : {keptFrom.length === 1 ? 'it described' : 'they described'} the same incident, and {keptFrom.length === 1 ? 'its address leads' : 'their addresses lead'} here.
+          </p>
+          {mayCombine && alone
+            ? keptFrom.map((k) => (
+                <ActionForm
+                  key={k.id}
+                  action={separateAction}
+                  submitLabel={`Separate ${k.id}: not the same incident`}
+                  buttonClassName="btn btn-secondary"
+                  className="space-y-2"
+                  confirm={`Separate ${k.id} from ${inc.id}? ${inc.id} goes back to how it was before ${k.id} was combined into it, and both are published again as separate records.`}
+                >
+                  <input type="hidden" name="keep" value={inc.id} />
+                  <input type="hidden" name="retire" value={k.id} />
+                </ActionForm>
+              ))
+            : null}
+        </div>
       ) : null}
 
       {dupes.length ? (

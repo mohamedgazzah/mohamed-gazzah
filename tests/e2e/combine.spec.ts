@@ -99,6 +99,10 @@ test('a senior editor combines the pair from the leads inbox, in one vote after 
   await vote.getByRole('button', { name: 'Approve' }).click()
   await expect(page).toHaveURL(new RegExp(`/admin/incidents/${keep}\\?done=combined`))
   await expect(page.getByRole('status').filter({ hasText: `${retire} now leads to this record` })).toBeVisible()
+  // The kept record says what was combined into it. Separating publishes both records at once, so for now only in
+  // one-editor mode (separateRecords()): with a second editor, the note offers no button.
+  await expect(page.getByRole('note').filter({ hasText: `Combined from ${retire}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Separate ${retire}: not the same incident` })).toHaveCount(0)
 
   // The retired record is frozen, and the pair is no longer proposed.
   await page.goto(`/admin/incidents/${retire}`)

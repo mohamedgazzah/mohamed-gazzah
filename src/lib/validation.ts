@@ -44,6 +44,22 @@ const httpUrl = z
     }
   }, 'Enter a full link starting with https://')
 
+/** Whether a value is a web address ("https://www.wrdw.com"), as some pages give for their name or for a byline. */
+export function isLink(value: string): boolean {
+  return /^(?:https?:\/\/|www\.)\S+$/i.test(value.trim())
+}
+
+/** An outlet that a page names by its address goes by its site's name: "https://www.wrdw.com" is "wrdw.com". */
+export function outletName(value: string): string {
+  const v = value.trim()
+  if (!isLink(v)) return v
+  try {
+    return new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`).hostname.replace(/^www\./i, '') || v
+  } catch {
+    return v
+  }
+}
+
 export function wordCount(s: string): number {
   return s.trim() ? s.trim().split(/\s+/).length : 0
 }
@@ -51,9 +67,11 @@ export function wordCount(s: string): number {
 export const sourceInput = z.object({
   id: z.uuid(),
   url: httpUrl,
-  outlet: z.string().trim().min(1, 'Name the outlet or organization.').max(200),
+  /** The outlet's name: one given as an address goes by its site's ("https://www.wrdw.com" is "wrdw.com"). */
+  outlet: z.string().trim().min(1, 'Name the outlet or organization.').max(200).transform(outletName),
   title: z.string().trim().min(1, 'Give the article or document title.').max(500),
-  author: optionalText(200),
+  /** The byline. A link (a reporter's profile page, an outlet's Facebook page) is not one, and is not kept. */
+  author: optionalText(200).transform((v) => (v && isLink(v) ? null : v)),
   publishedDate: isoDate.nullable(),
   accessedDate: isoDate,
   sourceType: z.enum(SOURCE_TYPES),

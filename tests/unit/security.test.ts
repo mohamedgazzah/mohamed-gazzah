@@ -81,6 +81,15 @@ describe('source metadata fetcher', () => {
     })
     expect(parseMetadata('<title>Only</title>', new URL('https://www.example.com/a'))).toEqual({ title: 'Only', outlet: 'example.com', author: null, publishedDate: null })
   })
+  it('takes a name, not a link, for the outlet and the byline', () => {
+    const html = `<html><head><title>T</title>
+      <meta property="og:site_name" content="https://www.wrdw.com">
+      <meta property="article:author" content="https://www.wosu.org/people/george-shillcock">
+      <script type="application/ld+json">{"@type":"NewsArticle","publisher":{"@type":"Organization","name":"WRDW"},"author":[{"@type":"Person","name":"Willie Daniely"}]}</script></head></html>`
+    expect(parseMetadata(html, new URL('https://www.wrdw.com/a'))).toMatchObject({ outlet: 'WRDW', author: 'Willie Daniely' })
+    const bare = `<meta property="og:site_name" content="https://www.wrdw.com"><meta property="article:author" content="https://www.facebook.com/KRGVNews2">`
+    expect(parseMetadata(bare, new URL('https://www.wrdw.com/a'))).toMatchObject({ outlet: 'wrdw.com', author: null })
+  })
 })
 
 describe('client IP for rate limits', () => {

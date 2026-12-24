@@ -8,6 +8,7 @@ import type { ActionState } from '@/components/admin/ActionForm'
 import { combineRecords, dismissPair, type CombineResult } from '@/server/admin/combine'
 import { friendlyDbError } from '@/server/admin/errors'
 import { WorkflowError } from '@/server/admin/incidents'
+import { separateRecords } from '@/server/admin/separate'
 import { requireUser } from '@/server/admin/session'
 import { archivePending } from '@/server/jobs/archive'
 
@@ -39,6 +40,26 @@ export async function combineAction(_prev: ActionState, fd: FormData): Promise<A
   revalidatePath(`/admin/incidents/${retire}`)
   if (out.result === 'stopped') redirect(`/admin/incidents/${keep}?done=combine_stopped&step=${out.step}&why=${encodeURIComponent(out.why ?? '')}&other=${retire}`)
   redirect(`/admin/incidents/${keep}?done=${out.result === 'submitted' ? 'combine_submitted' : 'combined'}&other=${retire}`)
+}
+
+/**
+ * "Combined by mistake", on the kept record's page: the record combined into it is published again
+ * as it was, and the kept one as it was before: see separateRecords(). Senior editors only, in
+ * one-editor mode for now.
+ */
+export async function separateAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const me = await requireUser('senior_editor')
+  const keep = str(fd, 'keep')
+  const retire = str(fd, 'retire')
+  try {
+    await separateRecords(me, keep, [retire], { via: 'separated on the record page' })
+  } catch (err) {
+    return fail(err)
+  }
+  revalidatePath('/admin/leads')
+  revalidatePath(`/admin/incidents/${keep}`)
+  revalidatePath(`/admin/incidents/${retire}`)
+  redirect(`/admin/incidents/${keep}?done=separated&other=${retire}`)
 }
 
 /** "Not the same incident": the pair is remembered and not proposed again. */

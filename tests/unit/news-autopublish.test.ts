@@ -9,7 +9,7 @@ import { NewsAssessmentSchema, type StoredAssessment } from '@/lib/news-assessme
 import { lintSummary } from '@/lib/summary'
 import { incidentDraftInput } from '@/lib/validation'
 import { SYSTEM_PROMPT } from '@/server/jobs/news/assess'
-import { autopublishGate, buildAutoRecord, namesIn, publicSentences, type GateInput } from '@/server/jobs/news/autopublish'
+import { autopublishGate, buildAutoRecord, namesByTitle, namesIn, publicSentences, type GateInput } from '@/server/jobs/news/autopublish'
 import { NOT_STATED } from '../fixtures/news'
 
 const reading = (over: Partial<StoredAssessment> = {}): StoredAssessment => ({
@@ -116,6 +116,16 @@ describe('finding names', () => {
     expect(namesIn(['https://x.example/jose-nunez-charged'], ['José Núñez'])).toEqual(['José Núñez'])
     // Short parts (initials, particles) say nothing on their own.
     expect(namesIn(['An Al-Noor mosque.'], ['Al B'])).toEqual([])
+  })
+
+  it('finds someone named by title in one field, never across two, and not in an office’s name', () => {
+    expect(namesByTitle(['The mosque was vandalized.', 'Mayor Smith condemned it.'])).toBe(true)
+    // A name does not run from one field into the next: an agency, then a legal step's description.
+    expect(namesByTitle(['Jacksonville Sheriff', 'Charges were filed.'])).toBe(false)
+    expect(namesByTitle(['Jacksonville Sheriff Charges were filed.'])).toBe(true)
+    // An office whose name begins with a title is not a person.
+    expect(namesByTitle(['The 103rd Precinct Detective Squad is investigating.'])).toBe(false)
+    expect(namesByTitle(['Detective Jones is investigating.'])).toBe(true)
   })
 
   it('cleans the summary sentences and gives each one its full stop', () => {

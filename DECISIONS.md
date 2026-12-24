@@ -616,7 +616,8 @@ and components stand.
       the scan's reading (item 94) and its comparison with records already here. The record is built
       by `buildAutoRecord()`, the function the scan publishes its own records with, so both read
       the same.
-    - **Gaps are filled, not asked for.** An undated incident takes the article's date, and an
+    - **Gaps are filled, not asked for.** An undated incident takes the article's date (since
+      item 110, the date of its earliest legal step the article dates, if that is earlier), and an
       undated legal step the date of its step in the reading, else the article's date, each said on
       the page; no severity, the least the
       incident type involves (homicide 5; mass-casualty attack 4; assault and plot 3; vandalism,
@@ -1784,6 +1785,75 @@ and components stand.
        participation table, read the database's figures again for every year, and change the
        dates the page gives (FBI_DATABASE_AS_OF, FBI_READ_ON); the tests pin a few figures from
        each source, so they change with them.
+
+## A record's date when no source gives the incident's (December 24, 2026)
+
+110. **An undated incident is dated by the earliest legal step its article dates, when that is
+     before the article's own date; no longer by the article's date** (correcting item 92's fill-in,
+     under the owner's rule "i need things to be correct!"). Item 92 gave an incident the day its
+     article was published when the reading gave no date. An incident cannot have happened after
+     it was reported, so that date was wrong whenever the article itself dated an earlier step:
+     Horn Lake, Mississippi (US-2026-0007) is dated December 15, 2026, the day Magnolia State Live
+     published, while that article says the incident was reported to police on December 8, and the
+     report to police was left off the record as a step "before the incident".
+     - **Now** (completeReading(), src/server/admin/lead-proposal.ts): the earliest dated legal
+       step of the reading, the step behind its legal status included, when it is before the
+       article's date. A step on the article's own date is most often dated by it, so then, and
+       with no dated step, the article's date as before; with no article date, the day it was read.
+       The lead page says which ("Date: Dec 8, 2026, the date of the earliest legal step the
+       article gives (reported); it does not say when the incident happened."). The record still
+       counts as undated by its sources: a research record dated so waits for the owner's vote
+       (item 108), and the scan still publishes no record of its own without a stated date.
+     - **Several reports of one incident**: the record starts from the best-informed report, and a
+       report read in full that dates the incident ranks before one that does not (rankMembers(),
+       src/server/jobs/news/groups.ts), so a record of several reports starts undated only when
+       none read in full dates it.
+     - **The records already published** with their article's date were checked against pages
+       read in full (December 24): of ten, six had a wrong date. Their corrections are prepared
+       updates for the owner's vote, never edits behind the app's rules: Horn Lake to December 8;
+       Coachella (US-2026-0002) to December 2026, reported December 14, arrest December 16, not
+       21; Dearborn Heights (US-2026-0005) to December 18, the day the screenshots were posted;
+       Arizona (US-2026-0016) to September 2026, charged October 16, not 20. The others wait on
+       the owner: Pennsylvania (US-2026-0008) holds a wrongly combined record (item 111), Plano
+       (US-2026-0009) has a police finding that it was not a hate crime, and the one readable
+       source that dates Altoona (US-2026-0015) names the accused in its address. Edwardsville,
+       North Texas and Columbus (US-2026-0012, -0013, -0021) have no source that dates them to
+       the day.
+
+## Separating records from the record page (December 24, 2026)
+
+111. **A record combined into another by mistake is separated from the kept record's admin page**
+     (under the owner's rules that changes go through editor actions and that Claude never acts as
+     the owner). Item 101's separation had no button: it ran once, as a one-off job under the
+     owner's account, at their request. On December 23 the pork and note mailed to the Center City
+     Mosque in Philadelphia (US-2026-0011, December 16) was combined into US-2026-0008, a
+     Pennsylvania state representative's post: two incidents.
+     - **Now**: on the kept record's admin page, the note "Combined from …" has a button for each
+       record combined into it, "Separate US-…: not the same incident", for a senior editor in
+       one-editor mode (separateRecords() publishes both records at once, so for now it needs that
+       mode). It asks before it acts, runs separateRecords() with "separated on the record page" in
+       its reasons and notes, and says what it did. If the kept record changed after the
+       combination, or a later combination must be undone too, it says so and changes nothing
+       (item 101), and the editor edits by hand.
+     - **US-2026-0008** gets no prepared update for its date until it is separated: approving one
+       would be a change after the combination, and separating would then refuse.
+
+## A source's outlet and byline are names (December 24, 2026)
+
+112. **A link is not an outlet's name or a byline.** Some pages give their address as their name
+     (Gray Media's stations: og:site_name "https://www.wrdw.com"), and a profile page as the byline
+     (article:author is a link by design: a reporter's page, or an outlet's Facebook page). Five of
+     the 187 sources saved by December 24 had one, and so did two sources in the prepared update of
+     US-2026-0016.
+     - **Saving** (`sourceInput`, src/lib/validation.ts): an outlet given as an address is saved as
+       its site's name ("wrdw.com", as the editor's metadata fetch already names a page that gives
+       none), and a byline that is a link is not kept. Every save goes through it: an editor's, a
+       vote on a lead or a prepared update, and the scan's and research's own publishing. The five
+       are cleaned the next time their record is saved through the app.
+     - **The editor's metadata fetch** takes the first value that is a name, such as the JSON-LD
+       publisher or author when the meta tag is a link.
+     - **The news reader** (`articleMeta()`) is unchanged: a profile page that names a news agency
+       (".../people/associated-press") still marks a wire story.
 
 ## Open questions (**Ask**)
 

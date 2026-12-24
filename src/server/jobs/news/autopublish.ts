@@ -198,7 +198,7 @@ export function autopublishGate(g: GateInput): GateResult {
     if (namesIn([g.article.headline], a.person_names).length) why.push('the headline names a person')
     if (g.article.url && namesIn([decoded(g.article.url)], a.person_names).length) why.push('the article address names a person')
   }
-  if (TITLED_NAME.test(publicText.join(' '))) why.push('the public text names someone by title')
+  if (namesByTitle(publicText)) why.push('the public text names someone by title')
   if (status && ALLEGATION_STATUSES.includes(status) && !/\ballege(?:d|dly)\b/i.test(sentences.join(' '))) {
     why.push('the public summary does not say "allegedly" about the accused')
   }
@@ -341,7 +341,16 @@ const TITLED_OFFICE = /\b(?:Sheriff|Detective|Officer|Commissioner|Judge)s?\s+(?
 
 /** Whether an agency's name names a person: one the article names, or anyone by title. */
 export function namesPerson(name: string, personNames: readonly string[]): boolean {
-  return namesIn([name], personNames).length > 0 || TITLED_NAME.test(name.replace(TITLED_OFFICE, ''))
+  return namesIn([name], personNames).length > 0 || namesByTitle([name])
+}
+
+/**
+ * Whether any of the texts names someone by title ("Mayor Smith"). Each is read on its own, as a
+ * name never runs from one field into the next ("Jacksonville Sheriff" then "Charges were filed."),
+ * and a title that begins an office's name ("Detective Squad") is not one.
+ */
+export function namesByTitle(texts: readonly string[]): boolean {
+  return texts.some((t) => TITLED_NAME.test(t.replace(TITLED_OFFICE, '')))
 }
 
 /** Every agency a reading names: those it lists, and those on its legal steps. */
@@ -505,7 +514,7 @@ export function attachGate(g: AttachInput): GateResult {
     if (namesIn([g.article.headline, g.article.title, g.article.outlet], a.person_names).length) why.push('the headline or outlet names a person')
     if (namesIn([decoded(g.article.url)], a.person_names).length) why.push('the article address names a person')
   }
-  if (TITLED_NAME.test(`${g.article.title} ${g.article.outlet}`)) why.push('the source names someone by title')
+  if (namesByTitle([g.article.title, g.article.outlet])) why.push('the source names someone by title')
   if (g.sourceCount >= MAX_AUTO_SOURCES) why.push(`the record has ${MAX_AUTO_SOURCES} sources already`)
   return { ok: why.length === 0, reasons: why }
 }

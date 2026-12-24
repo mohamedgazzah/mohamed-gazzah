@@ -10,6 +10,7 @@ import http from 'node:http'
 import https from 'node:https'
 import { isIP } from 'node:net'
 import { SITE } from '@/lib/site'
+import { isLink } from '@/lib/validation'
 
 export type SourceMetadata = { outlet: string | null; title: string | null; author: string | null; publishedDate: string | null; finalUrl: string }
 
@@ -117,10 +118,19 @@ export function parseMetadata(html: string, url: URL): Omit<SourceMetadata, 'fin
   const ldPublisher = /"publisher"\s*:\s*\{[^}]*"name"\s*:\s*"([^"]+)"/.exec(jsonLd)?.[1] ?? null
   const ldAuthor = /"author"\s*:\s*(?:\[\s*)?\{[^}]*"name"\s*:\s*"([^"]+)"/.exec(jsonLd)?.[1] ?? null
   const titleTag = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1]
+  // A page may give its address as its name, or a profile page as its byline (article:author is one by design): the first that is a name.
+  const named = (...values: (string | null)[]) => values.find((v): v is string => !!v && !isLink(v)) ?? null
   return {
     title: meta(head, ['og:title', 'twitter:title', 'headline']) ?? (titleTag ? decode(titleTag) : null),
-    outlet: meta(head, ['og:site_name', 'application-name']) ?? (ldPublisher ? decode(ldPublisher) : null) ?? url.hostname.replace(/^www\./, ''),
-    author: meta(head, ['author', 'article:author', 'parsely-author', 'sailthru.author']) ?? (ldAuthor ? decode(ldAuthor) : null),
+    outlet:
+      named(meta(head, ['og:site_name']), meta(head, ['application-name']), ldPublisher ? decode(ldPublisher) : null) ?? url.hostname.replace(/^www\./, ''),
+    author: named(
+      meta(head, ['author']),
+      meta(head, ['article:author']),
+      meta(head, ['parsely-author']),
+      meta(head, ['sailthru.author']),
+      ldAuthor ? decode(ldAuthor) : null,
+    ),
     publishedDate: isoDate(meta(head, ['article:published_time', 'datePublished', 'pubdate', 'publish-date', 'date', 'dc.date']) ?? ldDate),
   }
 }

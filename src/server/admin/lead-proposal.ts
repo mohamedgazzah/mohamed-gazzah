@@ -124,6 +124,15 @@ export function validIso(v: string | null | undefined): string | null {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null
 }
 
+/** The earliest legal step the reading dates, its status's included, on or before `latest` (the article's date). */
+export function earliestStep(a: Pick<StoredAssessment, 'legal_steps' | 'legal_status' | 'legal_status_date'>, latest: string): { date: string; type: LegalEventType } | null {
+  const steps = (a.legal_steps ?? []).map((s) => ({ date: validIso(s.date), type: s.event_type }))
+  if (a.legal_status && a.legal_status !== 'unknown') steps.push({ date: validIso(a.legal_status_date), type: eventFor(a.legal_status) })
+  let first: { date: string; type: LegalEventType } | null = null
+  for (const s of steps) if (s.date && s.date <= latest && (!first || s.date < first.date)) first = { date: s.date, type: s.type }
+  return first
+}
+
 function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000)
 }
@@ -292,18 +301,24 @@ export function completeReading(a: StoredAssessment, ctx: { article: LeadArticle
   const by = articleDate && articleDate <= ctx.today ? articleDate : null
   const outlet = outletName(ctx.article)
 
-  // When.
+  // When. An undated incident happened by its earliest legal step the article dates (it was reported, or investigated, by
+  // then), so that step's date, never a later one: else the article's date, else the day it was read.
   const stated = validIso(a.incident_date)
   let date = stated && stated <= ctx.today ? stated : null
   let precision: DatePrecision = (date && a.date_precision) || 'day'
   const dated = !!date
   if (!date) {
-    date = articleDate && articleDate <= ctx.today ? articleDate : ctx.today
+    // A step on the article's own date is most often dated by it: then the article's date, said as such.
+    const first = earliestStep(a, by ?? ctx.today)
+    const step = first && first.date < (by ?? ctx.today) ? first : null
+    date = step?.date ?? (articleDate && articleDate <= ctx.today ? articleDate : ctx.today)
     precision = 'day'
     filled.push(
-      articleDate && date === articleDate
-        ? `Date: ${formatDate(date)}, the day the article was published; it does not say when the incident happened.`
-        : `Date: ${formatDate(date)}, the day it was read; the article gives no date.`,
+      step
+        ? `Date: ${formatDate(date)}, the date of the earliest legal step the article gives (${LEGAL_EVENT_META[step.type].label.toLowerCase()}); it does not say when the incident happened.`
+        : articleDate && date === articleDate
+          ? `Date: ${formatDate(date)}, the day the article was published; it does not say when the incident happened.`
+          : `Date: ${formatDate(date)}, the day it was read; the article gives no date.`,
     )
   } else if (!a.date_precision) filled.push('Date precision: the exact day, as the reading gives none.')
   // Before the inclusion window, a record only as a labelled backfill (inclusion criterion 1): tagged so (buildLeadRecord()), and labelled so on the public pages.
