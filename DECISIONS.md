@@ -1814,11 +1814,29 @@ and components stand.
        Coachella (US-2026-0002) to December 2026, reported December 14, arrest December 16, not
        21; Dearborn Heights (US-2026-0005) to December 18, the day the screenshots were posted;
        Arizona (US-2026-0016) to September 2026, charged October 16, not 20. The others wait on
-       the owner: Pennsylvania (US-2026-0008) holds a wrongly combined record, Plano
+       the owner: Pennsylvania (US-2026-0008) holds a wrongly combined record (item 111), Plano
        (US-2026-0009) has a police finding that it was not a hate crime, and the one readable
        source that dates Altoona (US-2026-0015) names the accused in its address. Edwardsville,
        North Texas and Columbus (US-2026-0012, -0013, -0021) have no source that dates them to
        the day.
+
+## Separating records from the record page (December 24, 2026)
+
+111. **A record combined into another by mistake is separated from the kept record's admin page**
+     (under the owner's rules that changes go through editor actions and that Claude never acts as
+     the owner). Item 101's separation had no button: it ran once, as a one-off job under the
+     owner's account, at their request. On December 23 the pork and note mailed to the Center City
+     Mosque in Philadelphia (US-2026-0011, December 16) was combined into US-2026-0008, a
+     Pennsylvania state representative's post: two incidents.
+     - **Now**: on the kept record's admin page, the note "Combined from …" has a button for each
+       record combined into it, "Separate US-…: not the same incident", for a senior editor in
+       one-editor mode (separateRecords() publishes both records at once, so for now it needs that
+       mode). It asks before it acts, runs separateRecords() with "separated on the record page" in
+       its reasons and notes, and says what it did. If the kept record changed after the
+       combination, or a later combination must be undone too, it says so and changes nothing
+       (item 101), and the editor edits by hand.
+     - **US-2026-0008** gets no prepared update for its date until it is separated: approving one
+       would be a change after the combination, and separating would then refuse.
 
 ## Open questions (**Ask**)
 
