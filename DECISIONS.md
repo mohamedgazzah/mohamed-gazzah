@@ -1937,6 +1937,32 @@ and components stand.
        when a record nearby is like the record as first built (one may cite the left-out source).
      - **The left-out source stays with the lead**, and the editor notes list it, with its address,
        for the editor who confirms the record and may add it then.
+     - **Nor when it would change the record's legal status** (added the same day): leaving out a
+       source must not leave out the case's latest step. In the first run, two records would have
+       said only "charged" and "under investigation" though the men had been sentenced, because
+       the sentencing stories were headlined with their names (the 2023 fires at two Minneapolis
+       mosques, and the 2014 killing of a teenager outside a Kansas City mosque). Such a record is
+       held as it was, for an editor.
+
+## Research reads a source again (December 24, 2026)
+
+118. **A source a research lead holds, read again, takes the place of the reading held, while no
+     person has acted on the lead.** The research checks its leads as the publish job does, and
+     finds some of its readings wrong or short: a city given as the one a transit station is named
+     for rather than the one it is in, a summary of a charge without "allegedly" (the publish job
+     holds those, item 108), an undated step. Until now it could only add sources to a lead (item
+     115), not correct one it had sent.
+     - **Now** (src/server/jobs/research/import.ts): on a line marked `add_to_lead`, a source the
+       lead holds already can be marked `revise`. Its new reading, title, outlet and date replace
+       the ones held, and what other jobs found on the page since is kept (a wire story the publish
+       job found on it). The audit trail records it as `lead.revised` (`via: research`), and the
+       lead is checked again like any other.
+     - **Only while the lead is the research's alone**: it is open, has no record, has not been
+       triaged, and no person has written to its audit trail. Otherwise the line is refused, and a
+       corrected reading goes to the lead through an editor ("Don't edit person-published records
+       with SQL behind the app's rules": nor behind an editor's back). A marked source must be the
+       lead's own, the new reading must give one of the lead's states, and a reading that is
+       already the one held changes nothing.
 
 ## Open questions (**Ask**)
 
