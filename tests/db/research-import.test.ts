@@ -11,7 +11,7 @@
  * tests/db/lead-votes.test.ts does.
  */
 import { randomUUID } from 'node:crypto'
-import { and, eq, inArray, notInArray } from 'drizzle-orm'
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { adminDb } from '@/db/admin'
 import { auditLog, incidents, leads, newsCandidates, publishedIncidents, users } from '@/db/schema'
@@ -221,11 +221,11 @@ describe('further sources for an incident filed already', () => {
     const leadId = filed.created[0]!.leadId!
 
     const dry = await importResearch([asked('later-0001', [first(), later()])], { now: new Date(), dryRun: true })
-    expect(dry).toEqual({ dryRun: true, created: [], added: [{ key: 'later-0001', leadId, sources: 1, possibleDuplicates: [], possibleGroups: [] }], skipped: [] })
+    expect(dry).toEqual({ dryRun: true, created: [], added: [{ key: 'later-0001', leadId, sources: 1, revised: 0, possibleDuplicates: [], possibleGroups: [] }], skipped: [] })
     expect(await adminDb().select().from(newsCandidates).where(eq(newsCandidates.url, later().url))).toEqual([])
 
     const out = await importResearch([asked('later-0001', [first(), later()])], { now: new Date() })
-    expect(out.added).toEqual([{ key: 'later-0001', leadId, sources: 1, possibleDuplicates: [], possibleGroups: [] }])
+    expect(out.added).toEqual([{ key: 'later-0001', leadId, sources: 1, revised: 0, possibleDuplicates: [], possibleGroups: [] }])
     const reports = await adminDb().select({ url: newsCandidates.url, status: newsCandidates.status, leadSource: newsCandidates.leadSource }).from(newsCandidates).where(eq(newsCandidates.leadId, leadId))
     expect(reports.map((r) => r.url).sort()).toEqual([first().url, later().url].sort())
     expect(reports.every((r) => r.status === 'lead' && r.leadSource === 'research')).toBe(true)
@@ -263,5 +263,49 @@ describe('further sources for an incident filed already', () => {
     const closed = await importResearch([asked('later-0002', [news({ url: `https://laterfield-news.example/${run}/second`, reading: at({ incident_date: '2016-12-01' }) }), news({ url: `https://laterfield-news.example/${run}/third`, reading: at({ incident_date: '2016-12-01' }) })])], { now: new Date() })
     expect(closed.skipped[0]!.why).toBe('its lead is no longer open (duplicate): further sources go to the record through an editor')
     expect(await adminDb().select().from(newsCandidates).where(eq(newsCandidates.url, `https://laterfield-news.example/${run}/third`))).toEqual([])
+  })
+
+  it('take a source the lead holds, read again, in place of the reading held, while no person has acted on the lead (item 118)', async () => {
+    const url = `https://laterfield-news.example/${run}/charged`
+    const was = at({ incident_date: '2016-12-20', legal_status: 'charged', legal_status_date: '2016-12-21', public_summary: ['A man threw a rock through a window of the Laterfield mosque, police said.', 'He was charged with a hate crime, police said.'] })
+    const readAgain = at({ incident_date: '2016-12-20', legal_status: 'charged', legal_status_date: '2016-12-21', public_summary: ['A man allegedly threw a rock through a window of the Laterfield mosque, police said.', 'He was charged with a hate crime, police said.'] })
+    const filed = await importResearch([incident('later-0003', [news({ url, reading: was })])], { now: new Date() })
+    const leadId = filed.created[0]!.leadId!
+    // The publish job found the page to carry a wire story since: that stays.
+    await adminDb()
+      .update(newsCandidates)
+      .set({ assessment: sql`jsonb_set(${newsCandidates.assessment}, '{article,wire}', '"Associated Press"')` })
+      .where(eq(newsCandidates.url, url))
+    const summaryOf = async () => (await adminDb().select({ a: newsCandidates.assessment }).from(newsCandidates).where(eq(newsCandidates.url, url)))[0]!.a!
+
+    const line = () => asked('later-0003', [news({ url, reading: readAgain, revise: true })])
+    const dry = await importResearch([line()], { now: new Date(), dryRun: true })
+    expect(dry.added).toEqual([{ key: 'later-0003', leadId, sources: 0, revised: 1, possibleDuplicates: [], possibleGroups: [] }])
+    expect((await summaryOf()).public_summary![0]).toBe('A man threw a rock through a window of the Laterfield mosque, police said.')
+
+    const out = await importResearch([line()], { now: new Date() })
+    expect(out.added).toEqual([{ key: 'later-0003', leadId, sources: 0, revised: 1, possibleDuplicates: [], possibleGroups: [] }])
+    const now = await summaryOf()
+    expect(now.public_summary![0]).toBe('A man allegedly threw a rock through a window of the Laterfield mosque, police said.')
+    expect(now.article?.wire).toBe('Associated Press')
+    expect(now.research).toMatchObject({ key: 'later-0003' })
+    expect(await adminDb().select().from(newsCandidates).where(eq(newsCandidates.leadId, leadId))).toHaveLength(1)
+    const [revised] = await adminDb().select().from(auditLog).where(and(eq(auditLog.entityId, leadId), eq(auditLog.action, 'lead.revised')))
+    expect(revised).toMatchObject({ actorId: null, details: { via: 'research', key: 'later-0003', sources_read_again: [url] } })
+
+    // Sent again as it is now, nothing changes.
+    const again = await importResearch([line()], { now: new Date() })
+    expect(again.skipped).toEqual([{ key: 'later-0003', why: 'every source is held already (sent before)' }])
+
+    // A source the lead does not hold cannot be read again; nor can a lead's once a person has acted on it.
+    const stray = await importResearch([asked('later-0003', [news({ url, reading: readAgain }), news({ url: `https://laterfield-news.example/${run}/never-sent`, reading: readAgain, revise: true })])], { now: new Date(), dryRun: true })
+    expect(stray.skipped).toEqual([{ key: 'later-0003', why: `1 of the sources it marks revise are not its lead's: https://laterfield-news.example/${run}/never-sent` }])
+    await adminDb().insert(auditLog).values({ actorId: owner.id, action: 'lead.note', entityType: 'lead', entityId: leadId, details: {} })
+    const touched = await importResearch([asked('later-0003', [news({ url, reading: was, revise: true })])], { now: new Date() })
+    expect(touched.skipped).toEqual([{ key: 'later-0003', why: 'a person has acted on its lead: a source read again goes to it through an editor' }])
+    expect((await summaryOf()).public_summary![0]).toBe('A man allegedly threw a rock through a window of the Laterfield mosque, police said.')
+
+    // Only a line marked add_to_lead can mark a source revise.
+    expect(ResearchImportSchema.safeParse({ incidents: [{ key: 'later-0004', sources: [news({ url: `https://laterfield-news.example/${run}/x`, reading: readAgain, revise: true })] }] }).success).toBe(false)
   })
 })

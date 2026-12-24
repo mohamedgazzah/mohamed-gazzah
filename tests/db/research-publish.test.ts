@@ -322,7 +322,19 @@ describe('the research publish job', () => {
         }),
         ...over,
       })
-    const id = await fileLead(`pub${run}-006`, [naming(), source(town, 'cedar-bluffs-news.example'), source(town, 'cedar-radio.example', { title: 'Mosque fire was arson, investigators say' })])
+    // Two news outlets report the sentence too, without naming him.
+    const sentenced = reading(town, {
+      legal_status: 'sentenced',
+      legal_status_date: '2019-06-20',
+      hate_crime_charged: 'yes',
+      bias_indicators: ['target_selection', 'hate_crime_charge'],
+      public_summary: [`A man set fire to a mosque in ${town}, prosecutors said.`, 'He pleaded guilty to a federal hate crime and was sentenced, prosecutors said.'],
+    })
+    const id = await fileLead(`pub${run}-006`, [
+      naming(),
+      source(town, 'cedar-bluffs-news.example', { title: 'Man sentenced for mosque fire', published_date: '2019-06-21', reading: sentenced }),
+      source(town, 'cedar-radio.example', { title: 'Mosque arsonist sentenced, prosecutors say', published_date: '2019-06-21', reading: sentenced }),
+    ])
     // As first built, the record cites the release, whose title names the man sentenced.
     const first = (await leadProposal({ id: owner.id }, await leadRow(id)))!
     expect(first.proposal.built!.draft!.verificationLevel).toBe('V3')
@@ -343,6 +355,25 @@ describe('the research publish job', () => {
     const kept = await adminDb().select({ url: newsCandidates.url }).from(newsCandidates).where(eq(newsCandidates.leadId, id))
     expect(kept).toHaveLength(3)
     expect((await leadRow(id)).status).toBe('new_incident')
+  })
+
+  it('holds a record whose sources left without the one that names someone report an earlier legal step than it does', async () => {
+    const town = `Ashland ${run}`
+    const id = await fileLead(`pub${run}-008`, [
+      source(town, 'www.justice.gov', {
+        source_type: 'prosecutor',
+        publisher: 'U.S. Department of Justice',
+        title: 'John Roe sentenced for setting fire to a mosque',
+        published_date: '2019-06-20',
+        reading: reading(town, { legal_status: 'sentenced', legal_status_date: '2019-06-20', hate_crime_charged: 'yes', person_names: ['John Roe'], charged_names: ['John Roe'] }),
+      }),
+      source(town, 'ashland-news.example'),
+      source(town, 'ashland-radio.example', { title: 'Mosque fire was arson, investigators say' }),
+    ])
+    const out = await job({ dryRun: true, leadIds: [id] })
+    expect(out.published).toEqual([])
+    // Without the release, the record would say the fire is under investigation, though the man was sentenced.
+    expect(out.held).toEqual([expect.objectContaining({ leadId: id, reasons: ['a source’s title or address names a person'] })])
   })
 
   it('holds a record whose other sources do not pass without the source that names someone', async () => {

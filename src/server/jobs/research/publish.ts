@@ -367,8 +367,11 @@ type Lead = typeof leads.$inferSelect
 /**
  * The record built again without the lead's sources whose title or address
  * names someone, when it passes every check without them, the people they
- * name included, and no record nearby is like it as first built (one of them
- * may cite a source left out); else null, and the lead is held as it was.
+ * name included, its legal status is still the one all the lead's sources
+ * bear out (a sentence reported only by a release headlined with the man's
+ * name is not left out of the record as a mere charge), and no record nearby
+ * is like it as first built (one of them may cite a source left out); else
+ * null, and the lead is held as it was.
  */
 async function withoutNamingSources(lead: Lead, lp: NonNullable<Awaited<ReturnType<typeof leadProposal>>>, today: string) {
   const ids = namingReports(lp.proposal, lp.reports)
@@ -376,7 +379,7 @@ async function withoutNamingSources(lead: Lead, lp: NonNullable<Awaited<ReturnTy
   const first = lp.proposal.built?.draft
   if (!first || (await recordsLike(adminDb(), first)).length) return null
   const without = await leadProposal({ id: RESEARCH_ACTOR_ID }, lead, { leaveOut: new Set(ids) })
-  if (!without) return null
+  if (!without || without.proposal.built?.draft?.legalStatus !== first.legalStatus) return null
   const reasons = researchGate({ proposal: without.proposal, reports: without.reports, today, names: namedBy(lp.reports) })
   if (reasons.length) return null
   return { lp: without, sourcesLeftOut: lp.reports.filter((r) => ids.includes(r.id)) }
