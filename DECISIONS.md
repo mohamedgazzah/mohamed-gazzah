@@ -1808,6 +1808,17 @@ and components stand.
        report read in full that dates the incident ranks before one that does not (rankMembers(),
        src/server/jobs/news/groups.ts), so a record of several reports starts undated only when
        none read in full dates it.
+     - **The records already published** with their article's date were checked against pages
+       read in full (December 24): of ten, six had a wrong date. Their corrections are prepared
+       updates for the owner's vote, never edits behind the app's rules: Horn Lake to December 8;
+       Coachella (US-2026-0002) to December 2026, reported December 14, arrest December 16, not
+       21; Dearborn Heights (US-2026-0005) to December 18, the day the screenshots were posted;
+       Arizona (US-2026-0016) to September 2026, charged October 16, not 20. The others wait on
+       the owner: Pennsylvania (US-2026-0008) holds a wrongly combined record, Plano
+       (US-2026-0009) has a police finding that it was not a hate crime, and the one readable
+       source that dates Altoona (US-2026-0015) names the accused in its address. Edwardsville,
+       North Texas and Columbus (US-2026-0012, -0013, -0021) have no source that dates them to
+       the day.
 
 ## Open questions (**Ask**)
 
