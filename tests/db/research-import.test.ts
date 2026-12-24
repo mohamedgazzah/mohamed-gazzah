@@ -136,7 +136,7 @@ describe('what research may send', () => {
 describe('a research lead', () => {
   it('works out the leads and changes nothing on a dry run', async () => {
     const out = await importResearch([incident('test-0001', [release(), news()])], { now: new Date(), dryRun: true })
-    expect(out).toEqual({ dryRun: true, created: [{ key: 'test-0001', leadId: null, sources: 2, possibleDuplicates: [], possibleGroups: [] }], skipped: [] })
+    expect(out).toEqual({ dryRun: true, created: [{ key: 'test-0001', leadId: null, sources: 2, possibleDuplicates: [], possibleGroups: [] }], added: [], skipped: [] })
     expect(await adminDb().select().from(newsCandidates).where(eq(newsCandidates.url, release().url))).toEqual([])
   })
 
@@ -185,7 +185,7 @@ describe('a research lead', () => {
 
   it('is not filed again when sent again, nor when one of its sources is held already', async () => {
     const again = await importResearch([incident('test-0001', [release(), news()])], { now: new Date() })
-    expect(again).toEqual({ dryRun: false, created: [], skipped: [{ key: 'test-0001', why: 'every source is held already (sent before)' }] })
+    expect(again).toEqual({ dryRun: false, created: [], added: [], skipped: [{ key: 'test-0001', why: 'every source is held already (sent before)' }] })
     const other = news({ url: `https://researchton-tribune.example/${run}/second-story` })
     const part = await importResearch([incident('test-0002', [release(), other])], { now: new Date() })
     expect(part.created).toEqual([])
@@ -206,5 +206,62 @@ describe('a research lead', () => {
       .where(inArray(newsCandidates.leadId, out.created.map((c) => c.leadId!)))
     expect(rows.map((r) => r.url).sort()).toEqual([storedUrl(second), storedUrl(first)].sort())
     expect(storedUrl(first)).toBe(`${page}#:~:text=Montana%20%7C%20September%2012%2C%202017%20%7C%20Religion`)
+  })
+})
+
+describe('further sources for an incident filed already', () => {
+  // A city of its own, so these leads match only each other.
+  const at = (over: Partial<NewsAssessment> = {}) => reading({ city: `Laterfield ${run}`, ...over })
+  const first = () => news({ url: `https://laterfield-news.example/${run}/fire`, publisher: 'Laterfield News', reading: at({ legal_status: 'under_investigation', legal_status_date: '2016-11-05', hate_crime_charged: 'unknown', bias_indicators: ['target_selection'], person_names: [], charged_names: [] }) })
+  const later = () => release({ url: `https://www.justice.gov/usao-mt/pr/laterfield-${run}`, reading: at() })
+  const asked = (key: string, sources: ResearchSource[]) => ResearchImportSchema.parse({ incidents: [{ key, add_to_lead: true, sources }] }).incidents[0]!
+
+  it('join the open research lead that holds its key, its first sources as they were', async () => {
+    const filed = await importResearch([incident('later-0001', [first()])], { now: new Date() })
+    const leadId = filed.created[0]!.leadId!
+
+    const dry = await importResearch([asked('later-0001', [first(), later()])], { now: new Date(), dryRun: true })
+    expect(dry).toEqual({ dryRun: true, created: [], added: [{ key: 'later-0001', leadId, sources: 1, possibleDuplicates: [], possibleGroups: [] }], skipped: [] })
+    expect(await adminDb().select().from(newsCandidates).where(eq(newsCandidates.url, later().url))).toEqual([])
+
+    const out = await importResearch([asked('later-0001', [first(), later()])], { now: new Date() })
+    expect(out.added).toEqual([{ key: 'later-0001', leadId, sources: 1, possibleDuplicates: [], possibleGroups: [] }])
+    const reports = await adminDb().select({ url: newsCandidates.url, status: newsCandidates.status, leadSource: newsCandidates.leadSource }).from(newsCandidates).where(eq(newsCandidates.leadId, leadId))
+    expect(reports.map((r) => r.url).sort()).toEqual([first().url, later().url].sort())
+    expect(reports.every((r) => r.status === 'lead' && r.leadSource === 'research')).toBe(true)
+    const [grouped] = await adminDb().select().from(auditLog).where(and(eq(auditLog.entityId, leadId), eq(auditLog.action, 'lead.grouped')))
+    expect(grouped).toMatchObject({ actorId: null, details: expect.objectContaining({ via: 'research', key: 'later-0001', sources: 1 }) })
+    // The lead's record now has the prosecutor's release: confirmed by authorities.
+    const [lead] = await adminDb().select().from(leads).where(eq(leads.id, leadId))
+    const view = (await leadProposal(owner, lead!))!
+    if (view.proposal.kind !== 'record') throw new Error('expected a record')
+    expect(view.proposal.built.draft).toMatchObject({ verificationLevel: 'V3', legalStatus: 'sentenced' })
+
+    // Sent again, nothing is added.
+    const again = await importResearch([asked('later-0001', [first(), later()])], { now: new Date() })
+    expect(again.added).toEqual([])
+    expect(again.skipped).toEqual([{ key: 'later-0001', why: 'every source is held already (sent before)' }])
+  })
+
+  it('are not added when no open research lead holds the key, its held sources are another lead’s, or they give another state', async () => {
+    const none = await importResearch([asked('later-0099', [news({ url: `https://laterfield-news.example/${run}/other`, reading: at() })])], { now: new Date() })
+    expect(none.skipped).toEqual([{ key: 'later-0099', why: 'no research lead holds this key: send it without add_to_lead' }])
+
+    const filed = await importResearch([incident('later-0002', [news({ url: `https://laterfield-news.example/${run}/second`, reading: at({ incident_date: '2016-12-01' }) })])], { now: new Date() })
+    expect(filed.created).toHaveLength(1)
+    // A source held by the first lead, sent as if it were this one's.
+    const theirs = await importResearch([asked('later-0002', [news({ url: `https://laterfield-news.example/${run}/second`, reading: at({ incident_date: '2016-12-01' }) }), first()])], { now: new Date() })
+    expect(theirs.skipped[0]!.why).toBe(`1 of its sources are held by another lead or the news scan: ${first().url}`)
+
+    // The lead's own reports are in Montana: a new source elsewhere is not added, whatever the line says.
+    const wy = (url: string) => news({ url, reading: at({ state_code: 'WY', incident_date: '2016-12-01' }) })
+    const elsewhere = await importResearch([asked('later-0002', [wy(`https://laterfield-news.example/${run}/second`), wy(`https://laterfield-news.example/${run}/wyoming`)])], { now: new Date() })
+    expect(elsewhere.skipped[0]!.why).toBe("its new sources give another state than the lead's (MT)")
+
+    // Once the lead is no longer open, its further sources go to the record through an editor.
+    await adminDb().update(leads).set({ status: 'duplicate' }).where(eq(leads.id, filed.created[0]!.leadId!))
+    const closed = await importResearch([asked('later-0002', [news({ url: `https://laterfield-news.example/${run}/second`, reading: at({ incident_date: '2016-12-01' }) }), news({ url: `https://laterfield-news.example/${run}/third`, reading: at({ incident_date: '2016-12-01' }) })])], { now: new Date() })
+    expect(closed.skipped[0]!.why).toBe('its lead is no longer open (duplicate): further sources go to the record through an editor')
+    expect(await adminDb().select().from(newsCandidates).where(eq(newsCandidates.url, `https://laterfield-news.example/${run}/third`))).toEqual([])
   })
 })

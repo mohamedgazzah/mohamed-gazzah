@@ -8,8 +8,9 @@ export const maxDuration = 60
  * Files incidents found by research as leads for the editors to vote on
  * (src/server/jobs/research/import.ts, DECISIONS.md item 107): a POST of
  * `{ "incidents": [...] }`, at most MAX_RESEARCH_INCIDENTS at a time, each with
- * its sources read in full and checked. `?dry=1` works out the same and
- * changes nothing. Nothing is published and no model is called.
+ * its sources read in full and checked. An incident marked `add_to_lead` adds
+ * its new sources to the open research lead that holds its key. `?dry=1` works
+ * out the same and changes nothing. Nothing is published and no model is called.
  */
 export async function POST(request: Request) {
   if (!authorizedJob(request)) return new Response('Unauthorized', { status: 401 })
@@ -26,6 +27,6 @@ export async function POST(request: Request) {
   }
   const dryRun = new URL(request.url).searchParams.get('dry') === '1'
   const result = await importResearch(parsed.data.incidents, { now: new Date(), dryRun })
-  console.info(`[research-import] ${dryRun ? 'dry run: ' : ''}${result.created.length} leads, ${result.skipped.length} skipped`)
+  console.info(`[research-import] ${dryRun ? 'dry run: ' : ''}${result.created.length} leads, ${result.added.length} with further sources, ${result.skipped.length} skipped`)
   return Response.json({ job: 'research-import', ok: true, ...result })
 }
