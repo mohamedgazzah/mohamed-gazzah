@@ -1642,7 +1642,11 @@ and components stand.
        Civil Rights Commission committees' report (September 12) by chance; it is now the
        report's. The kind and the date weigh only among equals, so a source with a fuller account
        is never set aside for a sparser one. The scan's own articles have no kind and count as
-       news.
+       news. Of sources still equal and filed at the same moment, the one published first comes
+       first, then the one whose address comes first (rankMembers): two news reports dated to the
+       day had still fallen to their random ids, so one line imported into two fresh databases
+       could be built from either source, and its record held by one dry run of the publish job
+       and published by the other.
      - **A source with text to publish first**: of sources that are all relevant, place the
        incident, were read in full and date it, one with a title and summary to publish comes
        before one with none, however sure the other is or however many court steps or

@@ -163,12 +163,28 @@ function informed(m: Pick<Member, 'url' | 'assessment'>): number[] {
   ]
 }
 
-/** An incident's articles, best-informed first (the oldest first among equals): the first is the group's primary. */
+/** The day an article was published, as its page gives it (research gives each source's); one that gives none comes after those that do. */
+const publishedDay = (m: Pick<Member, 'assessment'>) => validIso(m.assessment?.article?.published_date) ?? '9999-12-31'
+/** Strings in the order of their code units, the same in every locale. */
+const inCodeOrder = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * An incident's articles, best-informed first: the first is the group's
+ * primary. Among equals, the oldest first; of those filed at the same moment,
+ * as research files an incident's sources, the one published first, then the
+ * one whose address comes first, so that the database's random ids never
+ * decide which one a record is built from.
+ */
 export function rankMembers<T extends Pick<Member, 'id' | 'url' | 'assessment' | 'createdAt'>>(members: readonly T[]): T[] {
   const keyed = members.map((m) => ({ m, k: informed(m) }))
   keyed.sort((x, y) => {
     for (let i = 0; i < Math.max(x.k.length, y.k.length); i++) if ((x.k[i] ?? -1) !== (y.k[i] ?? -1)) return (y.k[i] ?? -1) - (x.k[i] ?? -1)
-    return x.m.createdAt.getTime() - y.m.createdAt.getTime() || x.m.id.localeCompare(y.m.id)
+    return (
+      x.m.createdAt.getTime() - y.m.createdAt.getTime() ||
+      inCodeOrder(publishedDay(x.m), publishedDay(y.m)) ||
+      inCodeOrder(x.m.url, y.m.url) ||
+      x.m.id.localeCompare(y.m.id)
+    )
   })
   return keyed.map((x) => x.m)
 }
