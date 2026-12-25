@@ -362,6 +362,11 @@ export async function leadReports(lead: Lead): Promise<LeadReport[]> {
     .select()
     .from(newsCandidates)
     .where(and(eq(newsCandidates.leadId, lead.id), isNotNull(newsCandidates.assessment)))
+  return reportsOf(rows, lead)
+}
+
+/** The lead's reports from its articles with a reading, as leadReports() reads them from the scan log: pure. */
+export function reportsOf(rows: readonly (typeof newsCandidates.$inferSelect)[], lead: Lead): LeadReport[] {
   const reports = rows.filter((r) => r.status === 'lead')
   return rankMembers(reports.length ? reports : rows).map((scan) => ({
     id: scan.id,

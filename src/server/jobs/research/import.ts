@@ -241,7 +241,7 @@ function nearOf(db: Db, sources: readonly ResearchSource[], now: Date) {
 }
 
 /** A source as one of its lead's reports. */
-function candidateValues(s: ResearchSource, url: string, key: string, near: { duplicates: string[]; groups: string[] }, leadId: string, now: Date) {
+export function candidateValues(s: ResearchSource, url: string, key: string, near: { duplicates: string[]; groups: string[] }, leadId: string, now: Date) {
   return {
     url,
     headline: s.title,
