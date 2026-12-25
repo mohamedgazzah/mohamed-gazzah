@@ -67,6 +67,9 @@ describe.each([
   it('text on the safety notice meets AA', () => {
     expect(contrast(t.text!, t['notice-bg']!)).toBeGreaterThanOrEqual(4.5)
   })
+  it('text, links and the severe red on the home page’s severe-incidents box meet AA', () => {
+    for (const fg of ['text', 'text-muted', 'accent', 'status-severe']) expect(contrast(t[fg]!, t['severe-bg']!)).toBeGreaterThanOrEqual(4.5)
+  })
   it('field borders and focus rings meet the 3:1 non-text contrast', () => {
     expect(contrast(t['field-border']!, t.surface!)).toBeGreaterThanOrEqual(3)
     for (const bg of ['bg', 'surface', 'tint']) expect(contrast(t['focus-ring']!, t[bg]!)).toBeGreaterThanOrEqual(3)

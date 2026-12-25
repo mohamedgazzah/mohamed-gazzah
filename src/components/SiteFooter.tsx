@@ -6,13 +6,14 @@ import { Logo } from './Logo'
 import { ThemeToggle } from './ThemeToggle'
 
 const RECORD_LINKS = [
-  { href: '/incidents', label: 'Explore' },
+  { href: '/incidents', label: 'Incidents & data' },
   { href: '/methodology', label: 'Methodology' },
-  { href: '/data', label: 'Data' },
+  { href: '/methodology#data-dictionary', label: 'Data dictionary' },
 ]
 
 const PROJECT_LINKS = [
   { href: '/about', label: 'About' },
+  { href: '/help', label: 'How can I help' },
   { href: '/report?mode=correction', label: 'Request a correction' },
   { href: '/about#privacy', label: 'Privacy' },
 ]

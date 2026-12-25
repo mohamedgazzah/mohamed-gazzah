@@ -5,7 +5,7 @@ import { CHARGED_OR_LATER, DEFAULT_VERIFICATION_LEVELS, INCLUSION_START_DATE } f
 import { EMPTY_FILTERS, explorePath, type Filters } from '@/lib/filters'
 import { formatNumber, plural, todayIso } from '@/lib/format'
 import { stateByCode } from '@/lib/states'
-import { countIncidents, latestIncidents } from '@/server/public/incidents'
+import { countIncidents, latestIncidents, severeIncidents, type IncidentListItem } from '@/server/public/incidents'
 import { countsByState } from '@/server/public/stats'
 
 export const revalidate = 3600
@@ -58,6 +58,37 @@ function HowItIsKept() {
   )
 }
 
+/** The same day a year earlier: the severe-incidents box looks back twelve months. */
+function yearBefore(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`)
+  d.setUTCFullYear(d.getUTCFullYear() - 1)
+  return d.toISOString().slice(0, 10)
+}
+
+/**
+ * Recent severe incidents, in a pale red box above everything else: killings and
+ * mass-casualty attacks in the past twelve months (DECISIONS.md, item 119). Each row
+ * says how it is verified, like every list; nothing shows when there are none.
+ */
+function SevereIncidents({ items }: { items: IncidentListItem[] }) {
+  return (
+    <section aria-labelledby="severe" className="wrap home-section">
+      <div className="boxed severe-box">
+        <div className="section-head">
+          <h2 id="severe" className="t-section">
+            Recent severe incidents
+          </h2>
+          <Link href={explorePath({}, { sort: 'severity' })} className="link">
+            See the most severe records
+          </Link>
+        </div>
+        <p className="t-body severe-note">Attacks in the past twelve months in which someone was killed, and mass-casualty attacks.</p>
+        <RecordList items={items} label="Recent severe incidents" />
+      </div>
+    </section>
+  )
+}
+
 /** How many of the year's records are verified (V2 or V3); the rest are single-source reports. */
 function verificationNote(total: number, verified: number): string {
   if (total === 0) return 'Single-source reports are labelled on each record.'
@@ -76,12 +107,13 @@ export default async function HomePage() {
   const charged: Filters = { ...thisYear, status: [...CHARGED_OR_LATER] }
   const sinceStart: Filters = { ...EMPTY_FILTERS, from: INCLUSION_START_DATE }
 
-  const [yearCount, verifiedCount, chargedCount, yearStates, latest, byState] = await Promise.all([
+  const [yearCount, verifiedCount, chargedCount, yearStates, latest, severe, byState] = await Promise.all([
     countIncidents(thisYear),
     countIncidents(verifiedYear),
     countIncidents(charged),
     countsByState(thisYear),
     latestIncidents(EMPTY_FILTERS, 4),
+    severeIncidents({ ...EMPTY_FILTERS, from: yearBefore(asOf), to: asOf }, 4),
     // The map is of the record's regular coverage, since 2020, as its legend says; records before it are a labelled backfill (Methodology).
     countsByState(sinceStart),
   ])
@@ -106,11 +138,12 @@ export default async function HomePage() {
               Anti-Muslim incidents in the United States, documented and sourced.
             </h1>
             <p className="hero-lede">
-              Every entry links to its sources, is reviewed by an editor or labelled until it is, and follows the case through the courts.
+              Download any part of the record for free, in the format, columns and order you choose: CSV, Excel, JSON or GeoJSON. Make charts and export
+              them too. A tool that makes tracking anti-Muslim incidents easier.
             </p>
             <div className="hero-actions">
               <Link href="/incidents" className="pill pill-inverse">
-                Explore the record
+                Search and download the record
               </Link>
               <Link href="/report" className="hero-link">
                 Report an incident
@@ -137,6 +170,8 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
+
+      {severe.length ? <SevereIncidents items={severe} /> : null}
 
       {hasRecords ? (
         <>

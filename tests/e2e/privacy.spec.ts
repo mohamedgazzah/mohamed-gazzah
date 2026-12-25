@@ -16,7 +16,9 @@ test('no public page, feed or download contains private data', async ({ page, re
   const { version } = (await job.json()) as { version: string }
 
   const sitemap = await (await request.get('/sitemap.xml')).text()
-  const recordUrls = Array.from(sitemap.matchAll(/<loc>([^<]+\/incidents\/[^<]+)<\/loc>/g)).map((m) => new URL(m[1]!).pathname)
+  const recordUrls = Array.from(sitemap.matchAll(/<loc>([^<]+\/incidents\/[^<]+)<\/loc>/g))
+    .map((m) => new URL(m[1]!).pathname)
+    .filter((p) => !p.startsWith('/incidents/fbi'))
   // The five demo records, plus any published by the admin workflow test.
   expect(recordUrls.length).toBeGreaterThanOrEqual(5)
   expect(recordUrls.some((u) => u.includes(V0_RECORD_ID))).toBe(false)
@@ -47,12 +49,18 @@ test('no public page, feed or download contains private data', async ({ page, re
     '/data/citation.bib',
     '/data/citation.ris',
     '/methodology',
-    '/data',
+    '/help',
     '/data/dictionary.json',
     `/data/downloads/record-v${version}.csv`,
     `/data/downloads/record-v${version}.json`,
     `/data/downloads/record-v${version}.csv.sha256`,
     '/about',
+    '/incidents/fbi',
+    '/incidents/fbi?state=MI&from=2015&to=2017',
+    '/incidents/fbi/download/csv?state=MI',
+    '/incidents/fbi/download/json?state=MI',
+    '/incidents/fbi/download/years-csv',
+    '/incidents/fbi/download/states-csv',
     '/report',
     '/sitemap.xml',
     '/robots.txt',

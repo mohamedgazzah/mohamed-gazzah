@@ -20,8 +20,10 @@ const pages = [
   '/incidents?q=mosque&type=THRT',
   '/incidents/DEMO-2026-0002',
   '/incidents/DEMO-2026-0003',
+  '/incidents/fbi',
+  '/incidents/fbi?state=MI&from=2015&to=2017&sort=oldest',
   '/methodology',
-  '/data',
+  '/help',
   '/report',
   '/report?mode=correction&record=DEMO-2026-0001',
   '/about',
@@ -61,7 +63,7 @@ test('the FBI table, opened, has no serious axe violations and fits a narrow scr
 test('content stays usable at 200% zoom (reflow without horizontal page scroll)', async ({ page }) => {
   // 1280px at 200% zoom is a 640 CSS px viewport.
   await page.setViewportSize({ width: 640, height: 800 })
-  for (const url of ['/', '/incidents', '/incidents?view=map', '/incidents?view=trends', '/incidents/DEMO-2026-0002', '/report', '/methodology', '/data', '/about']) {
+  for (const url of ['/', '/incidents', '/incidents?view=map', '/incidents?view=trends', '/incidents/DEMO-2026-0002', '/incidents/fbi', '/report', '/methodology', '/help', '/about']) {
     await page.goto(url)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow, url).toBeLessThanOrEqual(0)

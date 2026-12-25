@@ -804,7 +804,8 @@ describe('the backfill', () => {
   it('hands an article it could not read in full on to the morning scan when it ends, still counted as read', async () => {
     // On the real clock: the article is due again on the database's own (item 106: 20 hours on).
     clock = Date.now()
-    const day = todayIso(new Date(clock))
+    // The backfill searches whole UTC days: the article is seen today in UTC (US Eastern time is a day behind until 5 a.m. UTC).
+    const day = new Date(clock).toISOString().slice(0, 10)
     world = [
       { key: 'whole', title: `Mosque door kicked in ${run}`, host: 'whole.example', reading: publishable(town(), day), seen: day.replace(/-/g, '') },
       { key: 'locked', title: `Mosque sign defaced ${run}`, host: 'locked.example', reading: publishable(town(), day), seen: day.replace(/-/g, ''), unreadable: true },

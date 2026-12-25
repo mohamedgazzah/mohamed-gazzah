@@ -55,7 +55,7 @@ try {
     console.log(`${ok ? 'PASS' : 'FAIL'} ${res.status} ${route}`)
     if (!ok) failures++
   }
-  for (const route of ['/', '/methodology', '/about', '/data']) {
+  for (const route of ['/', '/methodology', '/about', '/help']) {
     const res = await fetch(`http://localhost:${PORT}${route}`)
     console.log(`${res.status === 200 ? 'PASS' : 'FAIL'} ${res.status} ${route} (static page)`)
     if (res.status !== 200) failures++

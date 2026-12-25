@@ -163,6 +163,23 @@ export async function latestIncidents(f: Filters, n = 10): Promise<IncidentListI
   return publicDb().select(listColumns).from(pi).where(whereClause(f)).orderBy(desc(pi.dateStart), desc(pi.id)).limit(n)
 }
 
+/** Types that make a record severe whatever its severity: a mass-casualty attack. */
+export const SEVERE_TYPES = ['MASS'] as const
+
+/**
+ * The home page's "Recent severe incidents" (DECISIONS.md, item 119): records matching the filters in which
+ * someone was killed (severity 5) or that were mass-casualty attacks, newest first.
+ */
+export async function severeIncidents(f: Filters, n = 4): Promise<IncidentListItem[]> {
+  const severe = or(eq(pi.severity, 5), sql`${pi.incidentTypes} && ${list(SEVERE_TYPES)}::text[]`)!
+  return publicDb()
+    .select(listColumns)
+    .from(pi)
+    .where(and(whereClause(f), severe))
+    .orderBy(desc(pi.dateStart), desc(pi.id))
+    .limit(n)
+}
+
 /** Every public record path, for static generation and the sitemap. */
 export async function allRecordPaths(): Promise<{ id: string; slug: string; updatedAt: string; autoPublished: boolean }[]> {
   return publicDb().select({ id: pi.id, slug: pi.slug, updatedAt: pi.updatedAt, autoPublished: pi.autoPublished }).from(pi).orderBy(asc(pi.id))

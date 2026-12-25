@@ -33,12 +33,15 @@ export function DiamondMap({
   label,
   stateHref,
   empty = false,
+  noun = 'record',
 }: {
   counts?: Record<string, number>
   tone?: 'page' | 'brand'
   label: string
   stateHref?: (code: string) => string
   empty?: boolean
+  /** What a state's count counts, in its tip: "3 records". */
+  noun?: string
 }) {
   const viewBox = `${vx} ${vy} ${vw} ${vh}`
   const fill = (step: number) => (tone === 'brand' ? `fill-brand-${step}` : `fill-map-${step}`)
@@ -77,7 +80,7 @@ export function DiamondMap({
             tabIndex={-1}
             data-state={code}
             data-tip={stateByCode(code)?.name ?? code}
-            data-tip-value={plural(counts[code] ?? 0, 'record')}
+            data-tip-value={plural(counts[code] ?? 0, noun)}
           >
             <path className={fill(steps[code]!)} d={d} />
           </a>
@@ -89,14 +92,14 @@ export function DiamondMap({
 }
 
 /** "Fewer ◆◆◆◆◆ More records": the five shades, dimmest first. */
-export function DiamondScale({ tone = 'page' }: { tone?: 'page' | 'brand' }) {
+export function DiamondScale({ tone = 'page', noun = 'records' }: { tone?: 'page' | 'brand'; noun?: string }) {
   return (
     <div className="legend-scale">
       <span>Fewer</span>
       {[0, 1, 2, 3, 4].map((step) => (
         <Diamond key={step} className={tone === 'brand' ? `fill-brand-${step}` : `fill-map-${step}`} />
       ))}
-      <span>More records</span>
+      <span>More {noun}</span>
     </div>
   )
 }

@@ -6,9 +6,9 @@ import { Suspense, useEffect, useRef, useState, type ComponentProps } from 'reac
 import { Logo } from './Logo'
 
 const NAV = [
-  { href: '/incidents', label: 'Explore' },
+  { href: '/incidents', label: 'Incidents & data' },
   { href: '/methodology', label: 'Methodology' },
-  { href: '/data', label: 'Data' },
+  { href: '/help', label: 'How can I help' },
   { href: '/about', label: 'About' },
 ]
 

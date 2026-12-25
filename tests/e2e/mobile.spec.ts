@@ -34,8 +34,9 @@ test('no page scrolls horizontally; the list fits the screen', async ({ page }) 
     '/incidents?view=chart',
     '/incidents/DEMO-2026-0002',
     '/incidents/print',
+    '/incidents/fbi',
     '/report',
-    '/data',
+    '/help',
     '/methodology',
     '/about',
   ]) {

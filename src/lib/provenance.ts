@@ -88,7 +88,7 @@ export function provenance(input: {
     dataset_citation: datasetApa({ version: input.version, accessed: input.today }),
     license: SITE.dataLicense.name,
     license_url: SITE.dataLicense.url,
-    data_dictionary: absoluteUrl('/data#dict-h'),
+    data_dictionary: absoluteUrl('/methodology#data-dictionary'),
     notes: [
       'Built from the live published records when downloaded. dataset_version names the latest nightly release; the records can include changes made since.',
       'Lists, summaries and charts include every verification level unless the query says otherwise; single-source (V1) reports are labelled. The home page counts all three levels and says how many are verified. Coded values are explained in the data dictionary.',

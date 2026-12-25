@@ -97,7 +97,7 @@ export function FbiComparison({ records }: { records: readonly YearCount[] }) {
       </div>
       <ul className="doc-list">
         <li>
-          <strong>This record</strong>: published records whose dates fall in the year, counted as Explore counts them; each number opens them. Before
+          <strong>This record</strong>: published records whose dates fall in the year, counted as the Incidents & data page counts them; each number opens them. Before
           2020 the record holds only a labelled backfill of incidents found in published sources, so those years are far from complete.
         </li>
         <li>

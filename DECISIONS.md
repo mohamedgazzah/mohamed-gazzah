@@ -1964,6 +1964,87 @@ and components stand.
        lead's own, the new reading must give one of the lead's states, and a reading that is
        already the one held changes nothing.
 
+## The home page, the record's pages and the data (December 24, 2026)
+
+119. **The owner's changes of December 24.**
+     - **Home page:** the line under the title says what the site is for: any part of the record
+       can be downloaded free, in the format, columns and order chosen, and charted, with the
+       charts exported too; "a tool that makes tracking anti-Muslim incidents easier". Its button
+       reads "Search and download the record".
+     - **Recent severe incidents:** a pale red box first under the hero lists up to four records
+       from the past twelve months in which someone was killed (severity 5) or that were
+       mass-casualty attacks (type MASS), newest first, each with its verification label like
+       every list, and links to the record sorted most severe first
+       (`severeIncidents`, src/server/public/incidents.ts). It says "killed" and
+       "mass-casualty", the record's own terms, not "terrorist": that is for the authorities to
+       find and charge, and the box says only what every record in it shows. The box is not
+       shown when there are none. Its colors are tokens (`--severe-bg`, `--severe-rule`), tested
+       for contrast in both themes.
+     - **Explore is now "Incidents & data"** (the page's title "Incidents and data"): the owner
+       found "Explore" unclear and "Data" misleading, since the data are looked at, filtered and
+       charted on this page. Its head has a "Download entire data set" menu: every published
+       record as CSV, Excel, JSON or GeoJSON, the verified records alone, and the totals by state.
+     - **The Data page is gone.** Its downloads of the whole record, the versioned releases with
+       their checksums, how to cite the data, what is left out, and the data dictionary are now
+       "The data" under Methodology (`/methodology#data`, src/components/DataDocs.tsx). `/data`
+       redirects there permanently; the files under `/data/` (releases, the dictionary as JSON,
+       the citations) keep their addresses. The data set's citation now gives the Incidents &
+       data page's address, and an export's provenance points to `/methodology#data-dictionary`.
+
+## How can I help (December 24, 2026)
+
+120. **A "How can I help" page (`/help`), in the menu and the footer.** The owner asked for links
+     to places that support victims of anti-Muslim violence and to give to Gaza, Sudan and Yemen.
+     It has five parts: where to report an incident (the FBI, the Justice Department's Civil
+     Rights Division, CAIR, MPAC, this record; 911 first in an emergency), where to find legal
+     help and counseling, and charities for Gaza, Sudan and Yemen (src/lib/help-links.ts).
+     - **Every link was opened and read on December 24, 2026**, with the scan's reader, and
+       described from the page itself. Where a site refused automated reading (tips.fbi.gov,
+       cair.com, yemenfoundation.org), its address was confirmed on the organization's own
+       domain instead. The page says the links go to other organizations, that this record has no
+       tie to them and is not paid to list them, and when they were checked.
+     - **Left out on purpose:** Islamic Relief USA (its site answers "gone" since it left the
+       Islamic Relief federation); MedGlobal (its Gaza and Sudan donation forms said they were in
+       test mode and took no live donations); UNRWA USA (reports that the US was weighing
+       sanctions on the UN agency, though none was found; the owner may add it); a UK charity
+       whose gifts are not tax-deductible in the US; and pages that refused the check where
+       another listed group covers the same ground.
+
+## The FBI's reports as a separate data set (December 25, 2026)
+
+121. **The FBI's incident-level reports of anti-Muslim hate crime are their own data set, on
+     their own page (`/incidents/fbi`).** The owner asked for every record the FBI and other
+     agencies publish, and chose this over adding them to the record: "Separate FBI layer". A
+     switch at the head of Incidents & data ("This record" / "FBI reports") moves between the two.
+     - **What it holds:** every row of the FBI's incident-level hate crime file (Crime Data
+       Explorer, hate_crime.csv, dated July 23, 2026, downloaded December 24, 2026) whose biases
+       include Anti-Islamic (Muslim): 5,120 incidents, 1991–2025, 4,928 of them since 2000,
+       including 200 with another bias as well. They are kept as published, all 28 columns, in
+       src/data/fbi-anti-muslim.json, built by scripts/build-fbi.mjs, which records the file's
+       date and checksums. It is a work of the U.S. government, in the public domain.
+     - **Never added to this record's counts, charts or downloads**, and this record's
+       incidents are not among them, though some are the same events. The page says so first:
+       these are police reports to the FBI, not checked one by one by this record; agencies take
+       part voluntarily, so the figures undercount; the FBI gives no names or accounts of what
+       happened. The FBI's file codes some rows in ways this record has not checked (its
+       2015-07-16 Chattanooga row is coded anti-Islamic).
+     - **The page has what the record's page has, for the FBI's columns:** filters (years, state
+       or federal agencies, offense, location, kind of reporting agency, anti-Muslim bias alone
+       or with another), counts by year and by state with their tables, offenses, locations,
+       victims and reporting agencies, every incident 50 to a page, and CSV, Excel and JSON of the
+       incidents shown or the whole file, with counts by year and state, and the charts as PNG or
+       SVG. The Excel and JSON files also say where they came from (the FBI's file, its date and
+       checksum, and the page's address).
+     - **The FBI's file and its online tables differ.** For 2017, 2020, 2023 and 2025 the file
+       holds a few more or fewer rows than the FBI's database showed (see the year-by-year table
+       on Methodology), and the FBI's annual tables count multi-bias incidents apart, so their
+       yearly figures are lower than the page's "all" figures.
+     - **Other agencies' own files** (California's OpenJustice, the NYPD, Montgomery County MD,
+       San Francisco, the District of Columbia, Austin and Bloomington IN) are listed on the page
+       with links and counts, as read on December 24, 2026, and not added: those agencies report
+       to the FBI too, so most of their incidents are already in its file
+       (src/lib/agency-hate-crime-files.ts).
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.
