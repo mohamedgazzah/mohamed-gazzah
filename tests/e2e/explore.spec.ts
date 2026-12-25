@@ -247,6 +247,8 @@ test.describe('keyboard', () => {
   test('arrow keys move between the rows of the list', async ({ page }) => {
     await page.goto('/incidents')
     const rows = page.locator('.record-list [data-record-id]')
+    // The keys work once the list's script has run, which can be a moment after the page has loaded; the list says when.
+    await expect(page.locator('[data-arrow-keys] > .record-list')).toBeAttached()
     await rows.first().focus()
     await page.keyboard.press('ArrowDown')
     await expect(rows.nth(1)).toBeFocused()

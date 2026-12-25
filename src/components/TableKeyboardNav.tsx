@@ -29,7 +29,13 @@ export function TableKeyboardNav({ children }: { children: ReactNode }) {
       }
     }
     el.addEventListener('keydown', onKey)
-    return () => el.removeEventListener('keydown', onKey)
+    // Says the keys work from here on, so a test can wait for it. Until the page's script has run,
+    // which can be a moment after the page has loaded, they scroll the page as they would without it.
+    el.dataset.arrowKeys = ''
+    return () => {
+      el.removeEventListener('keydown', onKey)
+      delete el.dataset.arrowKeys
+    }
   }, [])
   return <div ref={ref}>{children}</div>
 }
