@@ -737,3 +737,101 @@
     font-size: 0.9em;
   }
 }
+
+/*
+ * The data-set switch (this record / the FBI's reports) and the FBI page:
+ * the switch is two text links in one pill outline, the current one filled.
+ */
+@layer components {
+  .dataset-switch {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-self: flex-start;
+    gap: 4px;
+    padding: 3px;
+    border: 1px solid var(--accent);
+    border-radius: 24px;
+    background: var(--surface);
+  }
+  .dataset-switch a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 18px;
+    border-radius: 20px;
+    font-size: var(--fs-16);
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .dataset-switch a:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .dataset-switch a[aria-current='page'] {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .dataset-switch a[aria-current='page']:hover {
+    text-decoration: none;
+  }
+  .fbi-notice,
+  .fbi-others {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .fbi-notice > :is(h2, h3),
+  .fbi-others > :is(h2, h3) {
+    margin: 0;
+  }
+  .fbi-notice > p,
+  .fbi-others > p {
+    margin: 0;
+  }
+  .fbi-breakdowns {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
+    gap: 32px var(--gutter);
+  }
+  .fbi-breakdowns .bar-row {
+    grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) auto;
+  }
+  .fbi-sort {
+    margin: 0;
+    display: flex;
+    gap: 20px;
+  }
+  .fbi-sort [aria-current] {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .fbi-table td {
+    min-width: 7rem;
+  }
+  .fbi-table td.num {
+    min-width: 0;
+  }
+}
+
+@layer components {
+  /* The last column's label ends at the chart's edge instead of running past it (a long run of years on a phone). */
+  .cols li:last-child .col-axis {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  /* Seven selects in one row on a wide screen: the two years narrow, the other five a little under a sixth. */
+  .fbi-page .f-select {
+    --n: 1.75;
+  }
+  .fbi-page .f-year {
+    --n: 1;
+    --min: 96px;
+  }
+  .fbi-more {
+    margin-top: 14px;
+  }
+  .fbi-more > .bar-list {
+    margin-top: 14px;
+  }
+}

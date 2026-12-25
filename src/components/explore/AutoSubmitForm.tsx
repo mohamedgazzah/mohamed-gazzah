@@ -16,12 +16,25 @@ function queryOf(form: HTMLFormElement): string {
 }
 
 /**
- * A GET form to /incidents that applies itself: choosing in one of its
+ * A GET form to /incidents (or `action`) that applies itself: choosing in one of its
  * selects (except "Custom range", which opens the two date fields) shows the
  * new results at once, without reloading the page, and focus stays on the
  * select. Without JavaScript it is an ordinary form with an Apply button.
  */
-export function AutoSubmitForm({ children, className, label, role }: { children: ReactNode; className?: string; label: string; role?: string }) {
+export function AutoSubmitForm({
+  children,
+  className,
+  label,
+  role,
+  action = '/incidents',
+}: {
+  children: ReactNode
+  className?: string
+  label: string
+  role?: string
+  /** The page the form shows: the records, or the FBI's reports (/incidents/fbi). */
+  action?: string
+}) {
   const router = useRouter()
   const ref = useRef<HTMLFormElement>(null)
 
@@ -36,14 +49,14 @@ export function AutoSubmitForm({ children, className, label, role }: { children:
   const go = (form: HTMLFormElement, name: string) => {
     refocus = { name, at: Date.now() }
     const qs = queryOf(form)
-    router.push(qs ? `/incidents?${qs}` : '/incidents', { scroll: false })
+    router.push(qs ? `${action}?${qs}` : action, { scroll: false })
   }
 
   return (
     <form
       ref={ref}
       method="get"
-      action="/incidents"
+      action={action}
       className={className}
       aria-label={label}
       role={role}

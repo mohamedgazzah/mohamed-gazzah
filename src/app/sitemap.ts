@@ -12,7 +12,7 @@ export const revalidate = 3600
  * out (their pages are noindex) until a reviewed version is published.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const pages = ['/', '/incidents', '/methodology', '/help', '/report', '/about'].map((p) => ({ url: absoluteUrl(p) }))
+  const pages = ['/', '/incidents', '/incidents/fbi', '/methodology', '/help', '/report', '/about'].map((p) => ({ url: absoluteUrl(p) }))
   let records: MetadataRoute.Sitemap = []
   try {
     records = (await allRecordPaths())

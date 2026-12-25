@@ -472,6 +472,11 @@ export default async function MethodologyPage() {
             <More id="fbi-by-year" title="The FBI and this record, year by year">
               <FbiComparison records={byYear} />
             </More>
+            <p className="t-body">
+              The FBI also publishes each incident it counts. Its anti-Muslim incidents since 1991, when its hate crime counts began, are on their own page,{' '}
+              <Link href="/incidents/fbi">FBI hate crime reports</Link>, with counts by year and state, every incident and free downloads. They are a separate
+              data set and are never added to this record’s counts.
+            </p>
           </Section>
 
           <Section id="limits" title="Limits">

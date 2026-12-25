@@ -6,6 +6,7 @@ import { Pagination } from '@/components/Pagination'
 import { RecordList, VerificationKey } from '@/components/RecordList'
 import { ChartPanel } from '@/components/explore/ChartPanel'
 import { ColumnsChooser } from '@/components/explore/ColumnsChooser'
+import { DatasetSwitch } from '@/components/explore/DatasetSwitch'
 import { DismissMenus } from '@/components/explore/DismissMenus'
 import { ExploreFilters } from '@/components/explore/ExploreFilters'
 import { FilterDrawer, FilterSheet } from '@/components/explore/FilterDrawer'
@@ -147,6 +148,7 @@ export default async function ExplorePage(props: PageProps<'/incidents'>) {
         Skip to results
       </a>
       <div className="page-head">
+        <DatasetSwitch current="record" />
         <h1 className="t-display">Incidents and data</h1>
         <p className="t-lede">
           Every published record, by date, place and type. Filter, sort and chart them, and download exactly what you see, free, in the format you choose.
