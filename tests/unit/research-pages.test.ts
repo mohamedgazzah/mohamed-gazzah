@@ -98,6 +98,7 @@ describe('a source’s address as a record cites it', () => {
     expect(citedUrl('https://wwjnewsradio.example/article/2-charged#:~:text=Alicia%20Choucair%20of%20Roseville%20was%20arraigned', names)).toBe(
       'https://wwjnewsradio.example/article/2-charged',
     )
+    expect(citedUrl('https://news.example/vigil#:~:text=Imam%20Said%20Shaker%20spoke%20at%20the%20vigil', names)).toBe('https://news.example/vigil')
     // A passage that names no one stays, as does an address without one.
     expect(citedUrl('https://wwjnewsradio.example/article/2-charged#:~:text=The%20woman%20called%20the%20dispatch', names)).toBe(
       'https://wwjnewsradio.example/article/2-charged#:~:text=The%20woman%20called%20the%20dispatch',

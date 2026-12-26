@@ -64,13 +64,15 @@ function decoded(url: string): string {
 /**
  * A source's address as a record cites it: without the passage research adds to open a page
  * about several incidents at this one (storedUrl(), ./import.ts) when that passage names one of
- * these people ("#:~:text=Alicia Choucair of Roseville was arraigned…"). The page's own address
- * is cited as it is; the passage is research's, and the link still opens the page.
+ * these people ("#:~:text=Alicia Choucair of Roseville was arraigned…") or someone by title
+ * ("Imam Said Shaker spoke…"). The page's own address is cited as it is; the passage is
+ * research's, and the link still opens the page.
  */
 export function citedUrl(url: string, names: readonly string[]): string {
   const at = url.indexOf('#:~:text=')
   if (at < 0) return url
-  return namesIn([decoded(url.slice(at))], names).length ? url.slice(0, at) : url
+  const passage = decoded(url.slice(at + '#:~:text='.length))
+  return namesIn([passage], names).length || namesByTitle([passage]) ? url.slice(0, at) : url
 }
 
 /** The people the reports' readings name, accused or not. */

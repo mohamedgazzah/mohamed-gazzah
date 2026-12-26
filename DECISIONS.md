@@ -2072,7 +2072,8 @@ and components stand.
      leads, two of them for no other reason.
      - **Now** (`citedUrl()`, src/server/jobs/research/publish.ts): the check reads such an
        address without its passage, and the record published by itself cites the page's own
-       address, without the passage, so the link still opens the page and names no one. The
+       address, without the passage, so the link still opens the page and names no one. A
+       passage that names someone by title ("Imam Said Shaker spoke…") is left out the same way. The
        page's own address is never changed: one that names someone still keeps the source out of
        a record published without an editor (item 113). The lead keeps the address with its
        passage, for the editors.
