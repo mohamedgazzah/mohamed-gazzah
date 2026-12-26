@@ -61,6 +61,18 @@ function decoded(url: string): string {
   }
 }
 
+/**
+ * A source's address as a record cites it: without the passage research adds to open a page
+ * about several incidents at this one (storedUrl(), ./import.ts) when that passage names one of
+ * these people ("#:~:text=Alicia Choucair of Roseville was arraigned…"). The page's own address
+ * is cited as it is; the passage is research's, and the link still opens the page.
+ */
+export function citedUrl(url: string, names: readonly string[]): string {
+  const at = url.indexOf('#:~:text=')
+  if (at < 0) return url
+  return namesIn([decoded(url.slice(at))], names).length ? url.slice(0, at) : url
+}
+
 /** The people the reports' readings name, accused or not. */
 const namedBy = (reports: readonly LeadReport[]) => unique(reports.flatMap((r) => [...(r.reading.person_names ?? []), ...(r.reading.charged_names ?? [])]))
 
@@ -78,7 +90,7 @@ export function namingReports(proposal: Proposal, reports: readonly LeadReport[]
   const names = namedBy(reports)
   const naming = new Set<number>()
   d.sources.forEach((s, i) => {
-    if (namesIn([s.title, decoded(s.url), s.claimAttribution ?? ''], names).length || namesByTitle([s.title, s.claimAttribution ?? ''])) naming.add(i + 1)
+    if (namesIn([s.title, decoded(citedUrl(s.url, names)), s.claimAttribution ?? ''], names).length || namesByTitle([s.title, s.claimAttribution ?? ''])) naming.add(i + 1)
   })
   return built.reports.filter((r) => r.source !== null && naming.has(r.source)).map((r) => r.id)
 }
@@ -146,7 +158,7 @@ export function researchGate(input: {
   const text = [d.title, d.summary, d.city ?? '', ...d.agenciesInvolved, ...d.legalEvents.flatMap((e) => [e.description, e.agency ?? ''])]
   if (namesIn(text, names).length) why.push('the public text names a person')
   if (namesByTitle(text)) why.push('the public text names someone by title')
-  const cited = d.sources.flatMap((s) => [s.title, decoded(s.url), s.claimAttribution ?? ''])
+  const cited = d.sources.flatMap((s) => [s.title, decoded(citedUrl(s.url, names)), s.claimAttribution ?? ''])
   if (namesIn(cited, names).length) why.push(NAMING_SOURCE[0])
   if (namesByTitle(d.sources.flatMap((s) => [s.title, s.claimAttribution ?? '']))) why.push(NAMING_SOURCE[1])
   if (d.legalStatus && ALLEGATION_STATUSES.includes(d.legalStatus) && !/\ballege(?:d|dly)\b/i.test(d.summary)) why.push('the summary does not say "allegedly" about the accused')
@@ -507,7 +519,8 @@ export async function publishResearchLeads(opts: {
         continue
       }
     }
-    const { draft, leftOut } = publishableDraft(checked, sourcesLeftOut)
+    const named = namedBy([...lp.reports, ...sourcesLeftOut])
+    const { draft, leftOut } = publishableDraft({ ...checked, sources: checked.sources.map((s) => ({ ...s, url: citedUrl(s.url, named) })) }, sourcesLeftOut)
     if (opts.dryRun) {
       const like = [...(await recordsLike(adminDb(), draft)), ...wouldPublish.filter((w) => alike(draft, w.draft)).map((w) => w.id)]
       if (like.length) {

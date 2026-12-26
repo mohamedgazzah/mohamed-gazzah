@@ -2062,6 +2062,21 @@ and components stand.
        Said Shaker Speaks" and "Mayor Wants Officer Smith Fired" still name someone. The same
        check reads the public text, which is in sentence case, so nothing changes there.
 
+123. **A research record cites a source without the passage research added to its address when
+     that passage names someone.** For a page about several incidents, research stores the
+     source's address with the first words of the passage about this one
+     (`#:~:text=…`, `storedUrl()`, src/server/jobs/research/import.ts), so that the link opens the
+     page there. When the passage begins with a name ("Alicia Choucair of Roseville was arraigned
+     last Thursday…"), the address named the accused, and the publish job held the record as
+     citing a source whose address names a person. On December 26 such passages held 18 research
+     leads, two of them for no other reason.
+     - **Now** (`citedUrl()`, src/server/jobs/research/publish.ts): the check reads such an
+       address without its passage, and the record published by itself cites the page's own
+       address, without the passage, so the link still opens the page and names no one. The
+       page's own address is never changed: one that names someone still keeps the source out of
+       a record published without an editor (item 113). The lead keeps the address with its
+       passage, for the editors.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.
