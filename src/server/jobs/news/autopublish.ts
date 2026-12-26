@@ -132,9 +132,25 @@ export function namesIn(texts: readonly string[], names: readonly string[]): str
   return names.filter((n) => wordsOf(n).some((w) => w.length >= 3 && !NAME_STOPWORDS.has(w) && words.has(w)))
 }
 
+/**
+ * Words that follow a title in a headline but are never a name. Headlines are in title case, so
+ * "Off-Duty Police Officer Arraigned on Indictment" and "Man Threatened Imam With Pipe" name no one.
+ * A word that is also a name ("Will", "Said", "An") is not here: "Imam Said" is still read as a name.
+ */
+const NOT_A_NAME = [
+  'With', 'Without', 'During', 'After', 'Before', 'Over', 'Under', 'Into', 'About', 'Against', 'Amid', 'Among',
+  'Outside', 'Inside', 'Near', 'From', 'The', 'And', 'For', 'Is', 'Was', 'Has', 'Says', 'Asks', 'Calls', 'Wants',
+  'Releases', 'Arraigned', 'Charged', 'Accused', 'Arrested', 'Attacked', 'Threatened', 'Condemns', 'Denounces',
+  'Urges', 'Suspended', 'Fired', 'Sentenced', 'Indicted', 'Convicted', 'Speaks', 'Responds', 'Defends', 'Apologizes',
+  'Resigns', 'Seeks', 'Testifies', 'Faces', 'Pleads', 'Found', 'Killed', 'Shot', 'Assaulted', 'Harassed',
+]
+const NAME_AFTER_TITLE = `(?!(?:${NOT_A_NAME.join('|')})\\b)[A-Z][a-z]`
+
 /** "Dr. Smith", "Mayor Jones": someone named by title, whether or not the model listed them. */
-export const TITLED_NAME =
-  /\b(?:Mr|Mrs|Ms|Mx|Dr|Prof|Rev|Sgt|Det|Lt|Capt|Gov|Sen|Rep)\.?\s+[A-Z][a-z]|\b(?:Mayor|Governor|Senator|Judge|Imam|Sheikh|Officer|Detective|Sheriff|Pastor|Rabbi|Councilman|Councilwoman|Councilmember|Commissioner|Superintendent)\s+[A-Z][a-z]/
+export const TITLED_NAME = new RegExp(
+  `\\b(?:Mr|Mrs|Ms|Mx|Dr|Prof|Rev|Sgt|Det|Lt|Capt|Gov|Sen|Rep)\\.?\\s+${NAME_AFTER_TITLE}` +
+    `|\\b(?:Mayor|Governor|Senator|Judge|Imam|Sheikh|Officer|Detective|Sheriff|Pastor|Rabbi|Councilman|Councilwoman|Councilmember|Commissioner|Superintendent)\\s+${NAME_AFTER_TITLE}`,
+)
 
 /**
  * Whether a reading may be published without an editor. Every condition must
