@@ -128,6 +128,20 @@ describe('finding names', () => {
     expect(namesByTitle(['Detective Jones is investigating.'])).toBe(true)
   })
 
+  it('does not read a title-case headline’s next word as a name', () => {
+    // Headlines of sources held as naming someone: none of them does.
+    expect(namesByTitle(['Police: Man Threatened Imam With Pipe In Hate Crime At Staten Island Mosque'])).toBe(false)
+    expect(namesByTitle(['Daviess County Sheriff Releases Photo of Car Possibly Related to Islamic Center Vandalism'])).toBe(false)
+    expect(namesByTitle(["New Jersey Mayor Wants State Worker Fired After Woman's Hijab Is Yanked Off"])).toBe(false)
+    expect(namesByTitle(['Off-Duty Police Officer Arraigned on Indictment Charging Him With Assault and Menacing'])).toBe(false)
+    expect(namesByTitle(["Man Attacks Imam During Passaic Co. Mosque's Services, Faces Bias Charges: Prosecutor"])).toBe(false)
+    // A name after a title is still found, in the same headline or when the word is also a name.
+    expect(namesByTitle(['Mayor Wants Officer Smith Fired'])).toBe(true)
+    expect(namesByTitle(['Imam Said Shaker Speaks at Vigil'])).toBe(true)
+    expect(namesByTitle(['Mayor Will Jones Condemns Vandalism'])).toBe(true)
+    expect(namesByTitle(['Imam Withers Speaks'])).toBe(true)
+  })
+
   it('cleans the summary sentences and gives each one its full stop', () => {
     expect(publicSentences([' One sentence [1] ', '', 'Two "quoted."'])).toEqual(['One sentence.', 'Two "quoted."'])
     // An item holding two sentences gives two, so each gets its source marker.

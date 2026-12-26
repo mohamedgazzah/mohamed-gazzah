@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { IncidentDraftInput } from '@/lib/validation'
-import { bylinePeople, outletsOnPages, sameStory, type PageRead } from '@/server/jobs/research/publish'
+import { bylinePeople, citedUrl, outletsOnPages, sameStory, type PageRead } from '@/server/jobs/research/publish'
 
 const VOCABULARY = 'the mosque fire police said night investigators city members community damage door window imam worshipers morning arson hate crime report officers neighbors building leaders federal agents county sheriff smoke'.split(' ')
 /** A story of its own for each seed: no two seeds share an eight-word run. */
@@ -89,5 +89,20 @@ describe('a V2 record’s pages read again', () => {
     expect(bylinePeople('By Kevin Murphy')).toEqual(['Kevin Murphy'])
     expect(bylinePeople('https://www.kcur.org/people/nadya-faulx')).toEqual(['nadya faulx'])
     for (const outlet of ['NBC News', 'KESQ News Team', 'FOX 32 Digital Staff', '1010 WINS Newsroom', 'City News Service', 'Associated Press', 'Bay City News', null, '']) expect(bylinePeople(outlet), String(outlet)).toEqual([])
+  })
+})
+
+describe('a source’s address as a record cites it', () => {
+  const names = ['Alicia Choucair', 'Dana Nessel']
+  it('leaves out the passage research adds when it names someone, and keeps the page’s own address', () => {
+    expect(citedUrl('https://wwjnewsradio.example/article/2-charged#:~:text=Alicia%20Choucair%20of%20Roseville%20was%20arraigned', names)).toBe(
+      'https://wwjnewsradio.example/article/2-charged',
+    )
+    expect(citedUrl('https://news.example/vigil#:~:text=Imam%20Said%20Shaker%20spoke%20at%20the%20vigil', names)).toBe('https://news.example/vigil')
+    // A passage that names no one stays, as does an address without one.
+    expect(citedUrl('https://wwjnewsradio.example/article/2-charged#:~:text=The%20woman%20called%20the%20dispatch', names)).toBe(
+      'https://wwjnewsradio.example/article/2-charged#:~:text=The%20woman%20called%20the%20dispatch',
+    )
+    expect(citedUrl('https://news.example/choucair-charged', names)).toBe('https://news.example/choucair-charged')
   })
 })

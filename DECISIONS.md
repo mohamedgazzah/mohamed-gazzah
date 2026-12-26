@@ -2045,6 +2045,39 @@ and components stand.
        to the FBI too, so most of their incidents are already in its file
        (src/lib/agency-hate-crime-files.ts).
 
+## A headline's next word after a title is not always a name (December 26, 2026)
+
+122. **The check for someone named by title no longer reads a title-case headline's next word as
+     a name.** A research record is not published by itself while a source's title names someone,
+     and "Mayor Smith" counts as a name whether or not a reading lists it (`TITLED_NAME`). But
+     headlines are in title case, so the check read any title followed by a capitalised word as a
+     name: "Off-Duty Police Officer Arraigned on Indictment…", "Man Threatened Imam With Pipe…",
+     "Daviess County Sheriff Releases Photo…", "New Jersey Mayor Wants State Worker Fired…" and
+     "Man Attacks Imam During Passaic Co. Mosque's Services…" name no one. On December 26 they
+     held five research leads, four of them for no other reason.
+     - **Now** (`NOT_A_NAME`, src/server/jobs/news/autopublish.ts): a word after a title that is
+       never a name (a preposition such as "With" or "During", "The", "And", or a headline verb
+       such as "Arraigned", "Releases" or "Wants") is not read as one. A word that is also a name
+       ("Will", "Said", "An") is still read as one, as is any other capitalised word, so "Imam
+       Said Shaker Speaks" and "Mayor Wants Officer Smith Fired" still name someone. The same
+       check reads the public text, which is in sentence case, so nothing changes there.
+
+123. **A research record cites a source without the passage research added to its address when
+     that passage names someone.** For a page about several incidents, research stores the
+     source's address with the first words of the passage about this one
+     (`#:~:text=…`, `storedUrl()`, src/server/jobs/research/import.ts), so that the link opens the
+     page there. When the passage begins with a name ("Alicia Choucair of Roseville was arraigned
+     last Thursday…"), the address named the accused, and the publish job held the record as
+     citing a source whose address names a person. On December 26 such passages held 18 research
+     leads, two of them for no other reason.
+     - **Now** (`citedUrl()`, src/server/jobs/research/publish.ts): the check reads such an
+       address without its passage, and the record published by itself cites the page's own
+       address, without the passage, so the link still opens the page and names no one. A
+       passage that names someone by title ("Imam Said Shaker spoke…") is left out the same way. The
+       page's own address is never changed: one that names someone still keeps the source out of
+       a record published without an editor (item 113). The lead keeps the address with its
+       passage, for the editors.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.
