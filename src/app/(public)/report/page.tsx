@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { SLA } from '@/db/enums'
 import { todayIso } from '@/lib/format'
 import { SITE } from '@/lib/site'
 import { ReportForm } from './ReportForm'
@@ -58,9 +57,7 @@ export default async function ReportPage(props: PageProps<'/report'>) {
                 <div className="side-note">
                   <h2 className="t-panel">What happens next</h2>
                   <p>
-                    If you leave an email, an editor replies within {SLA.correctionResponseHours} hours. Material errors are fixed within{' '}
-                    {SLA.correctionFixDays} days, with a note in the record’s change log. Requests to remove identifying details are handled within{' '}
-                    {SLA.privacyRemovalHours} hours.
+                    If you leave an email, an editor replies. Material errors are fixed, with a note in the record’s change log.
                   </p>
                 </div>
                 <div className="side-note">

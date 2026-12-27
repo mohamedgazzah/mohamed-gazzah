@@ -4,8 +4,10 @@
  * independently reported (V2: two or more independent news outlets among its
  * sources) or confirmed by authorities (V3: a police statement, a prosecutor's
  * release or a court record among them) is published by itself, labelled as
- * not yet reviewed by an editor; a single-source (V1) research lead waits for
- * the owner's vote.
+ * not yet reviewed by an editor. Since 2026-12-27 (item 124) a single-source
+ * (V1) research record is published by itself too, labelled as one, and so is
+ * a record whose legal step or official finding no source dates, with the
+ * step saying so.
  *
  * The record is the one the leads inbox puts to the vote (leadProposal()),
  * published only when every part of it is borne out by its sources, as
@@ -21,7 +23,7 @@
  * without those sources, and published if it passes every check without them
  * (withoutNamingSources(), DECISIONS.md item 117). Research's own
  * account writes it, and the database decides whether it may be published
- * (record.autopublish_research_incident(), drizzle/0019). A lead held back
+ * (record.autopublish_research_incident(), drizzle/0019 and 0020). A lead held back
  * stays in the inbox for the owner's vote, with the reasons it was held.
  *
  * No model is called: the readings were made when the research was done.
@@ -41,7 +43,7 @@ import { incidentDraftInput, type IncidentDraftInput } from '@/lib/validation'
 import { audit } from '@/server/admin/audit'
 import { incidentValues, syncChildren } from '@/server/admin/incidents'
 import type { LeadReport } from '@/server/admin/lead-group'
-import { AUTHORITY_SOURCES } from '@/server/admin/lead-proposal'
+import { AUTHORITY_SOURCES, type UndatedEvent } from '@/server/admin/lead-proposal'
 import { leadProposal, type Proposal } from '@/server/admin/leads'
 import { namesByTitle, namesIn } from '@/server/jobs/news/autopublish'
 import { readArticleText } from '@/server/jobs/news/feeds'
@@ -127,8 +129,8 @@ export function researchGate(input: {
   const d = built.draft
   why.push(...built.missing)
 
-  // Independently reported or confirmed by authorities, as its sources bear out.
-  if (d.verificationLevel !== 'V2' && d.verificationLevel !== 'V3') why.push(`it is ${d.verificationLevel === 'V1' ? 'a single-source report (V1)' : `at ${d.verificationLevel}`}: it waits for an editor's vote`)
+  // A single-source report, independently reported or confirmed by authorities, as its sources bear out (item 124: V1 too).
+  if (d.verificationLevel !== 'V1' && d.verificationLevel !== 'V2' && d.verificationLevel !== 'V3') why.push(`it is at ${d.verificationLevel}: it waits for an editor's vote`)
   if (d.verificationLevel === 'V2' && independentOutlets(d.sources) < 2) why.push('V2 without two independent news outlets among its sources')
   if (d.verificationLevel === 'V3' && !d.sources.some((s) => AUTHORITY_SOURCES[s.sourceType])) why.push('V3 without a police statement, a prosecutor’s release or a court record among its sources')
 
@@ -142,7 +144,7 @@ export function researchGate(input: {
 
   // Every date as a source states it.
   if (built.dateGuessed) why.push('no source gives the date of the incident')
-  for (const u of built.undated) why.push(`no source says when the ${u.kind === 'step' ? `legal step (${u.label}) was taken` : `official finding (${u.label}) was made`}: an editor dates it`)
+  // A legal step or official finding no source dates is published saying so (undatedSteps(), item 124).
   if (built.empty.some((l) => l.startsWith('The article dates the incident '))) why.push('the sources disagree on the date of the incident')
   // A year is all a reading gives when its source does not say when, often the year it was reported: an editor finds out.
   if (d.datePrecision === 'year') why.push('the incident is dated only to a year: an editor finds out when it happened')
@@ -173,7 +175,11 @@ export function researchGate(input: {
  * charged, the statements and the court cases, so that it names no one. The
  * editor notes list what was left out, for the editor who confirms it.
  */
-export function publishableDraft(draft: IncidentDraftInput, sourcesLeftOut: readonly LeadReport[] = []): { draft: IncidentDraftInput; leftOut: string[] } {
+export function publishableDraft(
+  draft: IncidentDraftInput,
+  sourcesLeftOut: readonly LeadReport[] = [],
+  undated: readonly UndatedEvent[] = [],
+): { draft: IncidentDraftInput; leftOut: string[] } {
   const leftOut: string[] = []
   if (sourcesLeftOut.length) {
     const list = sourcesLeftOut.map((r) => `${r.article.outlet ?? 'a source'}, ${r.article.url}`).join('; ')
@@ -191,10 +197,34 @@ export function publishableDraft(draft: IncidentDraftInput, sourcesLeftOut: read
     perpetratorNames: [],
     statements: [],
     caseIds: [],
-    legalEvents: draft.legalEvents.map((e) => ({ ...e, caseId: null })),
+    legalEvents: undatedSteps(draft.legalEvents, undated).map((e) => ({ ...e, caseId: null })),
     editorNotes: notes,
   })
   return { draft: out, leftOut }
+}
+
+/** What a published step says when no source dates it: the date it carries is the report's, or the incident's. */
+export function undatedNote(u: Pick<UndatedEvent, 'how'>): string {
+  return u.how === 'article'
+    ? 'No source says when; dated the day the source reporting it was published, by which time it had happened.'
+    : u.how === 'incident'
+      ? 'No source says when; dated the day of the incident.'
+      : 'No source says when; dated the day the source was read.'
+}
+
+/**
+ * The legal steps and official findings, each one no source dates saying so
+ * in its description (item 124), so that no date on the record reads as a
+ * source's when it is not.
+ */
+export function undatedSteps<E extends { id: string; description: string }>(events: readonly E[], undated: readonly UndatedEvent[]): E[] {
+  return events.map((e) => {
+    const u = undated.find((x) => x.id === e.id)
+    if (!u) return e
+    const note = undatedNote(u)
+    const description = e.description.includes(note) ? e.description : `${e.description ? `${e.description.replace(/\.?\s*$/, '.')} ` : ''}${note}`.slice(0, 1000)
+    return { ...e, description }
+  })
 }
 
 /**
@@ -516,13 +546,11 @@ export async function publishResearchLeads(opts: {
       const { outlets, wires, why } = outletsOnPages(built, await readPages(built, fetchImpl))
       if (wires.size && !opts.dryRun) await saveWires(lp.reports, wires)
       checked = withWires(built, wires)
-      if (outlets < 2) {
-        result.held.push({ leadId: lead.id, title, reasons: [`its pages read again show fewer than two independent news outlets (${why.join('; ')}): it waits for an editor's vote`] })
-        continue
-      }
+      // Fewer than two outlets on its pages read again: published as the single-source report it is then (item 124).
+      if (outlets < 2) checked = { ...checked, verificationLevel: 'V1', editorNotes: [checked.editorNotes, `Published as a single-source report (V1): its pages read again show fewer than two independent news outlets (${why.join('; ')}).`].filter(Boolean).join('\n') }
     }
     const named = namedBy([...lp.reports, ...sourcesLeftOut])
-    const { draft, leftOut } = publishableDraft({ ...checked, sources: checked.sources.map((s) => ({ ...s, url: citedUrl(s.url, named) })) }, sourcesLeftOut)
+    const { draft, leftOut } = publishableDraft({ ...checked, sources: checked.sources.map((s) => ({ ...s, url: citedUrl(s.url, named) })) }, sourcesLeftOut, lp.proposal.built?.undated ?? [])
     if (opts.dryRun) {
       const like = [...(await recordsLike(adminDb(), draft)), ...wouldPublish.filter((w) => alike(draft, w.draft)).map((w) => w.id)]
       if (like.length) {

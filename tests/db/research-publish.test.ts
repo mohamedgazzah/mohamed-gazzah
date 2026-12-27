@@ -217,23 +217,23 @@ describe('the research publish job', () => {
   it('works out what it would publish and hold on a dry run, and changes nothing', async () => {
     const out = await job({ dryRun: true, leadIds: [v2Lead, v3Lead, v1Lead] })
     expect(out.considered).toBe(3)
+    // A single-source report is published too, labelled as one (item 124).
     expect(out.published.map((p) => [p.leadId, p.level, p.id]).sort()).toEqual(
       [
         [v2Lead, 'V2', null],
         [v3Lead, 'V3', null],
+        [v1Lead, 'V1', null],
       ].sort(),
     )
-    expect(out.held).toHaveLength(1)
-    expect(out.held[0]!.leadId).toBe(v1Lead)
-    expect(out.held[0]!.reasons).toContain("it is a single-source report (V1): it waits for an editor's vote")
+    expect(out.held).toEqual([])
     expect(out.published.find((p) => p.leadId === v3Lead)!.leftOut).toEqual([expect.stringMatching(/^the people charged \(John Roe\)$/)])
     expect((await leadRow(v2Lead)).status).toBe('new')
   })
 
-  it('publishes the independently reported and the confirmed records as research’s own, labelled, naming no one, with their leads triaged', async () => {
+  it('publishes the single-source, the independently reported and the confirmed records as research’s own, labelled, naming no one, with their leads triaged', async () => {
     const out = await job({ dryRun: false, leadIds: [v2Lead, v3Lead, v1Lead] })
-    expect(out.held.map((h) => h.leadId)).toEqual([v1Lead])
-    expect(out.published).toHaveLength(2)
+    expect(out.held).toEqual([])
+    expect(out.published).toHaveLength(3)
     for (const p of out.published) {
       const lead = await leadRow(p.leadId)
       expect(lead).toMatchObject({ status: 'new_incident', incidentId: p.id, triagedBy: RESEARCH_ACTOR_ID })
@@ -256,51 +256,43 @@ describe('the research publish job', () => {
     // The editor who confirms it is told what was left out.
     const { draft } = (await wf.loadDraft(v3.id!))!
     expect(draft.editorNotes).toContain('Published automatically by research, without the people charged (John Roe)')
-    // Its lead stays in the inbox no longer; the single-source one does, for the owner's vote.
-    expect((await leadRow(v1Lead)).status).toBe('new')
+    // The single-source one is labelled as one.
+    const v1 = out.published.find((p) => p.leadId === v1Lead)!
+    expect((await getIncident(v1.id!))!.verificationLevel).toBe('V1')
   })
 
   it('does not publish the same lead twice', async () => {
-    const again = await job({ dryRun: false, leadIds: [v2Lead, v3Lead] })
+    const again = await job({ dryRun: false, leadIds: [v2Lead, v3Lead, v1Lead] })
     expect(again).toMatchObject({ considered: 0, published: [], held: [] })
   })
 
-  it('holds a record whose two outlets carry one wire story, and keeps the wire with the lead, so the inbox counts it once', async () => {
+  it('publishes a record whose two outlets carry one wire story as a single-source report, and keeps the wire with the lead', async () => {
     const lead = await leadRow(wireLead)
     // The inbox counts the outlet the research noted as the agency's: still two outlets, until the other page is read.
     expect((await leadProposal({ id: owner.id }, lead))!.proposal.built!.draft!.verificationLevel).toBe('V2')
     const dry = await job({ dryRun: true, leadIds: [wireLead] })
-    expect(dry.held).toEqual([
-      expect.objectContaining({
-        leadId: wireLead,
-        reasons: [expect.stringMatching(/^its pages read again show fewer than two independent news outlets \(source \[[12]\] \(plains-tv\.example\) carries the Associated Press’s story\): it waits for an editor's vote$/)],
-      }),
-    ])
+    expect(dry.held).toEqual([])
+    expect(dry.published).toEqual([expect.objectContaining({ leadId: wireLead, level: 'V1' })])
     const out = await job({ dryRun: false, leadIds: [wireLead] })
-    expect(out.published).toEqual([])
-    expect(out.held.map((h) => h.leadId)).toEqual([wireLead])
+    expect(out.published.map((p) => [p.leadId, p.level])).toEqual([[wireLead, 'V1']])
+    const { draft } = (await wf.loadDraft(out.published[0]!.id!))!
+    expect(draft.editorNotes).toMatch(/Published as a single-source report \(V1\): its pages read again show fewer than two independent news outlets \(source \[[12]\] \(plains-tv\.example\) carries the Associated Press’s story\)\./)
     const kept = await adminDb().select({ url: newsCandidates.url, wire: sql<string | null>`${newsCandidates.assessment} -> 'article' ->> 'wire'` }).from(newsCandidates).where(eq(newsCandidates.leadId, wireLead))
     // The page read again says so; the research's own note stays where it was, in the outlet's name.
     expect(kept.map((k) => [k.url.includes('plains-tv.example'), k.wire]).sort()).toEqual([
       [false, null],
       [true, 'Associated Press'],
     ])
-    const again = (await leadProposal({ id: owner.id }, await leadRow(wireLead)))!
-    expect(again.proposal.built!.draft!.verificationLevel).toBe('V1')
-    expect((await leadRow(wireLead)).status).toBe('new')
+    expect((await leadRow(wireLead)).status).toBe('new_incident')
   })
 
-  it('holds a V2 record whose news page cannot be read again', async () => {
+  it('publishes a V2 record whose news pages cannot be read again as a single-source report', async () => {
     const town = `Badlands ${run}`
     const id = await fileLead(`pub${run}-005`, [source(town, 'badlands-news.example'), source(town, 'badlands-radio.example')])
     const failing: typeof fetch = async () => new Response('Forbidden', { status: 403 })
     const out = await publishResearchLeads({ dryRun: true, limit: 10, deadline: Date.now() + 60_000, leadIds: [id], fetchImpl: failing })
-    expect(out.held).toEqual([
-      expect.objectContaining({
-        leadId: id,
-        reasons: [expect.stringMatching(/^its pages read again show fewer than two independent news outlets \(the page of source \[1\] \(.+\) could not be read again, so it is not counted; the page of source \[2\] \(.+\) could not be read again, so it is not counted\): it waits for an editor's vote$/)],
-      }),
-    ])
+    expect(out.held).toEqual([])
+    expect(out.published).toEqual([expect.objectContaining({ leadId: id, level: 'V1' })])
   })
 
   it('publishes a record without a source whose title names someone, when the rest pass every check without it (item 117)', async () => {
@@ -422,8 +414,14 @@ describe('the database', () => {
     expect(await rejectionCode(publishResearch(RESEARCH_ACTOR_ID, await researchDraft({}, 'news_monitor')))).toBe('autopublish_research_leads_only')
   })
 
-  it('refuses a single-source record, a V2 without two independent outlets and a V3 without an official source', async () => {
-    expect(await rejectionCode(publishResearch(RESEARCH_ACTOR_ID, await researchDraft({ verificationLevel: 'V1' })))).toBe('autopublish_research_requires_corroboration')
+  it('lets research publish a single-source research draft (item 124)', async () => {
+    const id = await researchDraft({ verificationLevel: 'V1' })
+    await publishResearch(RESEARCH_ACTOR_ID, id)
+    expect(await snapshot(id)).toMatchObject({ autoPublished: true, publishedBy: RESEARCH_ACTOR_ID, verificationLevel: 'V1' })
+  })
+
+  it('refuses a V2 without two independent outlets and a V3 without an official source', async () => {
+    // A single-source record is published (item 124); see 'lets research publish a single-source research draft'.
     const one = completeDraft().sources[0]!
     const sameOutlet = { ...one, id: randomUUID(), url: `https://example.org/other/${randomUUID()}` }
     expect(

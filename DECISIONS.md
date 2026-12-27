@@ -2078,6 +2078,45 @@ and components stand.
        a record published without an editor (item 113). The lead keeps the address with its
        passage, for the editors.
 
+## Before the site went public (December 27, 2026)
+
+124. **Research publishes single-source records, and records with an undated legal step, by
+     themselves (owner, December 27, 2026).** Before launch the owner chose to publish every
+     open research lead "but the risky ones" rather than leave them for the owner's vote. Item
+     108 published only V2 and V3 research records by themselves.
+     - **Now** (`researchGate()`, src/server/jobs/research/publish.ts;
+       `record.autopublish_research_incident()`, drizzle/0020): a single-source report (V1) is
+       published by itself too, labelled on the record as a single-source report and as not yet
+       reviewed by an editor, as the news scan's V1 records are. A V2 record whose pages read
+       again show fewer than two independent outlets is published as V1, with an editor note
+       saying why. A legal step or official finding no source dates is published, its
+       description saying so and how it was dated (`undatedSteps()`).
+     - **Still held for the owner:** a record that may be one already here, a record whose
+       public text or sources name someone, whose sources disagree on the date or give none,
+       dated only to a year, read with low confidence or not in full, or whose reading says to
+       close it. The leads the owner holds by hand (agency ruled bias out, accounts conflict,
+       held for a vote) are left out of the run by id.
+     - Every other rule of items 108, 113 and 117 holds: research's own account, its own
+       drafts, naming no one.
+
+125. **Search engines index every public record, including those published automatically
+     (owner, December 27, 2026).** Until launch every page carried `noindex` (SITE_INDEXING), and
+     records published automatically were also left out of the sitemap and marked `noindex`. The
+     owner turned indexing on for everything at once. Demo records stay `noindex`. Records
+     published automatically keep their label.
+
+126. **The public pages promise only what the project does today (owner, December 27, 2026).**
+     The owner asked that anything not true today be removed. Gone from the About, Methodology
+     and Report pages: fixed response times (72 hours to reply, 7 days to fix, 48 hours to remove
+     identifying details, 7 days after an acquittal, 30-day review reminders), legal notices
+     "handled by counsel", the cookie-free analytics line (no analytics script is configured),
+     and the "to be completed before launch" paragraph; the policy now carries its effective date. Kept, as the code does them:
+     encryption of reporters' contact details and files, photo metadata stripped, two-factor
+     sign-in for editors, the 12-month deletion of reporters' personal details, Turnstile. The
+     editors' own screens keep the target times as working goals (SLA, src/db/enums.ts). The
+     data page now says the versioned release is a copy built once a day, with its date, so its
+     count can trail the live one.
+
 ## Open questions (**Ask**)
 
 - Organizational home and media lawyer.

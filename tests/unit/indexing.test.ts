@@ -24,3 +24,13 @@ describe('pre-launch mode', () => {
     expect(robots().sitemap).toMatch(/\/sitemap\.xml$/)
   })
 })
+
+describe('records published automatically (owner, December 27, 2026)', () => {
+  it('are indexed and listed in the sitemap like every other record', async () => {
+    const { readFile } = await import('node:fs/promises')
+    const page = await readFile(new URL('../../src/app/(public)/incidents/[record]/page.tsx', import.meta.url), 'utf8')
+    const sitemap = await readFile(new URL('../../src/app/sitemap.ts', import.meta.url), 'utf8')
+    expect(page).not.toMatch(/autoPublished \? \{ index: false/)
+    expect(sitemap).not.toMatch(/filter\(\(r\) => !r\.autoPublished\)/)
+  })
+})

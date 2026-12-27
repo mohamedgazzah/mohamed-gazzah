@@ -67,20 +67,20 @@ export default function AboutPage() {
                 <div>
                   <dt>Corrections</dt>
                   <dd>
-                    <Mail address={SITE.emails.corrections} />. Reply within {SLA.correctionResponseHours} hours, or use the{' '}
+                    <Mail address={SITE.emails.corrections} />, or use the{' '}
                     <Link href="/report?mode=correction">correction form</Link>.
                   </dd>
                 </div>
                 <div>
                   <dt>Privacy</dt>
                   <dd>
-                    <Mail address={SITE.emails.privacy} />. Removal within {SLA.privacyRemovalHours} hours.
+                    <Mail address={SITE.emails.privacy} />. Requests to remove identifying details from a record.
                   </dd>
                 </div>
                 <div>
                   <dt>Legal</dt>
                   <dd>
-                    <Mail address={SITE.emails.legal} />. Subpoenas, takedown requests and other legal notices, handled by counsel.
+                    <Mail address={SITE.emails.legal} />. Subpoenas, takedown requests and other legal notices.
                   </dd>
                 </div>
               </dl>
@@ -115,7 +115,7 @@ export default function AboutPage() {
                   </div>
                   <div>
                     <dt>Analytics</dt>
-                    <dd>Visits are counted with a cookie-free analytics tool that does not identify you.</dd>
+                    <dd>None.</dd>
                   </div>
                   <div>
                     <dt>Searches</dt>
@@ -160,7 +160,7 @@ export default function AboutPage() {
                     <dt>Deleting it sooner</dt>
                     <dd>
                       Write to <Mail address={SITE.emails.privacy} /> and we will delete what you sent. If a published record describes you, you can ask for
-                      identifying details to be removed at any time; we do this within {SLA.privacyRemovalHours} hours.
+                      identifying details to be removed at any time.
                     </dd>
                   </div>
                   <div>
@@ -168,10 +168,7 @@ export default function AboutPage() {
                     <dd>The form uses Cloudflare Turnstile and counts submissions per connection using a one-way code, not your IP address.</dd>
                   </div>
                 </dl>
-                <p className="t-body">
-                  To be completed before launch: the legal entity responsible for the data and its address, the effective date of this policy, and review of
-                  the policy by counsel (and by the host institution’s IRB, if it applies).
-                </p>
+                <p className="t-small">Effective December 27, 2026.</p>
               </div>
             </details>
           </Section>

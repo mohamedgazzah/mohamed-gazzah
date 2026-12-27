@@ -20,7 +20,6 @@ import {
   REVIEW_CHECKLIST,
   SEVERITIES,
   SEVERITY_META,
-  SLA,
   SOURCE_AUTHORITY_ORDER,
   SOURCE_TYPE_META,
   VERIFICATION_META,
@@ -300,12 +299,12 @@ export default async function MethodologyPage() {
 
           <Section id="corrections" title="Corrections">
             <p className="t-body">
-              Correction requests get a reply within {SLA.correctionResponseHours} hours, and material errors are fixed within {SLA.correctionFixDays} days. People
-              described in a record can ask for identifying details to be removed, which happens within {SLA.privacyRemovalHours} hours.
+              Editors answer correction requests and fix material errors, with a note in the record’s change log. People described in a record can ask for
+              identifying details to be removed.
             </p>
             <p className="t-body">
-              Every change to a published record is listed in its change log, with the date and a one-line reason. Legal demands go to counsel: records are
-              removed only on a legal or factual basis, never because of pressure alone.
+              Every change to a published record is listed in its change log, with the date and a one-line reason. Records are removed only on a legal or
+              factual basis, never because of pressure alone.
             </p>
             <p className="t-body">
               When two records turn out to describe the same incident, a senior editor combines them: the record kept cites every source of both, the other
@@ -325,7 +324,7 @@ export default async function MethodologyPage() {
               <li>Records use no adjectives about motive beyond what sources state, and never speculate about motive.</li>
               <li>
                 A suspect is named only if authorities or court records have named them publicly and they have been charged. If charges are dropped or the
-                defendant is acquitted, the record is updated within {SLA.acquittalUpdateDays} days; on request the person’s name is removed and the incident
+                defendant is acquitted, the record is updated; on request the person’s name is removed and the incident
                 kept.
               </li>
               <li>
@@ -389,8 +388,7 @@ export default async function MethodologyPage() {
               </li>
               <li>A senior editor publishes. The first change-log entry reads “Published.”</li>
               <li>
-                Records whose legal status is not final get a review reminder every {SLA.openCaseReviewDays} days. Any later change goes back through drafting
-                and review before it appears.
+                Any later change made by an editor goes back through drafting and review before it appears.
               </li>
             </ol>
             {/* Its own group, boxed as the redesign separates groups of words (item 90), with the anchor on the box so its top line shows. */}
