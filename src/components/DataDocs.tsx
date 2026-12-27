@@ -218,7 +218,7 @@ export async function DataDocs() {
           {latest ? (
             <Row
               name={`Release ${latest.version}`}
-              desc={`Every published record, versioned and checksummed: ${plural(latest.recordCount, 'record')}, methodology ${latest.methodologyVersion}, built ${formatTimestamp(latest.createdAt)}.`}
+              desc={`A fixed, checksummed copy of every record published when it was built, ${formatTimestamp(latest.createdAt)}: ${plural(latest.recordCount, 'record')}, methodology ${latest.methodologyVersion}. A new copy is built each day, so records published since then are in the next one; the downloads above are always current.`}
             >
               {(['csv', 'json'] as const).map((ext) => (
                 <a

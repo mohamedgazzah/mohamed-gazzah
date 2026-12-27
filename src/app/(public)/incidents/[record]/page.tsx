@@ -40,7 +40,7 @@ export async function generateMetadata(props: PageProps<'/incidents/[record]'>):
     alternates: { canonical: incidentPath(inc.id, inc.slug) },
     openGraph: { type: 'article', title: inc.title, description: stripMarkers(inc.summary).slice(0, 300) },
     // A record no editor has reviewed yet stays out of search engines, whose results would drop its label.
-    robots: inc.isDemo ? { index: false, follow: false } : inc.autoPublished ? { index: false, follow: true } : undefined,
+    robots: inc.isDemo ? { index: false, follow: false } : undefined,
   }
 }
 

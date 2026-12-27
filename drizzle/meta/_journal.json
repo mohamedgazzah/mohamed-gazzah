@@ -141,6 +141,13 @@
       "when": 1798068284328,
       "tag": "0019_research_autopublish_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798372800000,
+      "tag": "0020_research_single_source",
+      "breakpoints": true
     }
   ]
 }

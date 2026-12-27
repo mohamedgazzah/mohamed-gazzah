@@ -236,9 +236,9 @@ export function ReportForm({ mode, recordId, siteKey, today }: { mode: 'report' 
           <ol className="doc-list">
             {isCorrection ? (
               <>
-                <li>If you left an email, an editor replies within {SLA.correctionResponseHours} hours.</li>
-                <li>Material errors are fixed within {SLA.correctionFixDays} days, with a note in the record’s change log.</li>
-                <li>Requests to remove identifying details are handled within {SLA.privacyRemovalHours} hours.</li>
+                <li>If you left an email, an editor replies.</li>
+                <li>Material errors are fixed, with a note in the record’s change log.</li>
+                <li>Requests to remove identifying details go to an editor.</li>
               </>
             ) : (
               <>

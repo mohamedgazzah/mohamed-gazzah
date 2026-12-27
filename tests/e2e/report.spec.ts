@@ -89,5 +89,5 @@ test('correction mode is tied to a record id and offers privacy removal', async 
   await page.getByRole('button', { name: 'Send correction request' }).click()
   await expect(page.getByRole('heading', { name: /Thank you for your request/ })).toBeVisible()
   // The confirmation says what happens next (the notes beside the form are hidden once it is sent).
-  await expect(page.getByRole('status').getByText(/within 48 hours/)).toBeVisible()
+  await expect(page.getByRole('status').getByText(/Requests to remove identifying details go to an editor/)).toBeVisible()
 })

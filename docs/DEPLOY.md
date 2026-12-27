@@ -494,13 +494,14 @@ after each save.
 
 Until launch every response carries `X-Robots-Tag: noindex` and robots.txt does not list the
 sitemap, so the site stays out of search engines while it is being prepared. When the
-checklist below is done, set `SITE_INDEXING=on` in Vercel and redeploy.
+checklist below is done, set `SITE_INDEXING=on` in Vercel and redeploy. The owner launched on
+December 27, 2026 (DECISIONS.md, items 125 and 126).
 
 - [ ] `npm run check:no-demo` passes against production (every deploy runs it).
 - [ ] The final name in `src/lib/site.ts`; the role addresses forward to a monitored inbox.
-- [ ] About page and privacy policy completed and reviewed by counsel (and the IRB, if a
-      university hosts the project).
-- [ ] A media lawyer has reviewed the editorial standards and 10 sample records.
+- [x] About page and privacy policy completed, promising only what the project does today
+      (DECISIONS.md, item 126). The owner decided on December 27, 2026 that no review by counsel,
+      a media lawyer or an IRB is needed before launch.
 - [ ] 50 seed records drafted, reviewed and published: approved by a second editor, or, while
       there is only one editor, by that editor and marked "Reviewed and published by one editor."
 - [ ] Every editor has two-factor authentication (Users shows "on").

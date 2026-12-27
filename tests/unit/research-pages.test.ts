@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { IncidentDraftInput } from '@/lib/validation'
-import { bylinePeople, citedUrl, outletsOnPages, sameStory, type PageRead } from '@/server/jobs/research/publish'
+import { bylinePeople, citedUrl, outletsOnPages, sameStory, undatedNote, undatedSteps, type PageRead } from '@/server/jobs/research/publish'
 
 const VOCABULARY = 'the mosque fire police said night investigators city members community damage door window imam worshipers morning arson hate crime report officers neighbors building leaders federal agents county sheriff smoke'.split(' ')
 /** A story of its own for each seed: no two seeds share an eight-word run. */
@@ -104,5 +104,27 @@ describe('a source’s address as a record cites it', () => {
       'https://wwjnewsradio.example/article/2-charged#:~:text=The%20woman%20called%20the%20dispatch',
     )
     expect(citedUrl('https://news.example/choucair-charged', names)).toBe('https://news.example/choucair-charged')
+  })
+})
+
+describe('a legal step no source dates, on a record research publishes (item 124)', () => {
+  const step = (id: string, description: string) => ({ id, eventType: 'charged', date: '2026-03-05', description })
+  const undated = { id: 'b', kind: 'step' as const, eventType: 'charged' as const, label: 'charged', how: 'article' as const, date: '2026-03-05', by: '2026-03-05' }
+
+  it('says so in its description, and leaves the dated steps as they are', () => {
+    const out = undatedSteps([step('a', 'Charged with arson.'), step('b', 'Charged with a hate crime')], [undated])
+    expect(out[0]!.description).toBe('Charged with arson.')
+    expect(out[1]!.description).toBe('Charged with a hate crime. ' + undatedNote(undated))
+    expect(undatedNote(undated)).toMatch(/^No source says when; dated the day the source reporting it was published/)
+  })
+
+  it('says it once, however often it is built', () => {
+    const once = undatedSteps([step('b', '')], [undated])
+    expect(undatedSteps(once, [undated])).toEqual(once)
+    expect(once[0]!.description).toBe(undatedNote(undated))
+  })
+
+  it('says how a step dated the day of the incident was dated', () => {
+    expect(undatedNote({ how: 'incident' })).toBe('No source says when; dated the day of the incident.')
   })
 })
