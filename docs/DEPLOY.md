@@ -7,9 +7,10 @@ to generate secrets (step 1) and, later, to make backup keys (step 8).
 
 | Service | Used for | Plan |
 | --- | --- | --- |
-| Cloudflare | domain and DNS; CDN and DDoS protection in front of the site; Turnstile spam check; email forwarding for the role addresses; R2 storage for evidence files and backups | Free (domain about $11/year) |
+| Cloudflare | domain and DNS; CDN and DDoS protection in front of the site; Turnstile spam check; R2 storage for evidence files and backups | Free (domain about $11/year) |
 | Supabase | PostgreSQL database | Free |
 | Vercel | runs the app and the nightly job | Hobby (free) |
+| Zoho Mail | the `editors@` mailbox; the other role addresses are its aliases | Forever Free |
 | GitHub | the code; archive retries every 5 minutes; daily encrypted backups | Free (public repository) |
 | Anthropic (optional) | the morning news scan reads each article with Claude (step 8.5); without it the scan uses a keyword rule | **Paid** per use, about $0.02 an article |
 
@@ -113,12 +114,24 @@ local and test databases use it.
    `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. Never set `TURNSTILE_DISABLED` in
    production; the app refuses it there.
 
-**Role addresses (Email Routing).** The site lists `editors@`, `corrections@`, `privacy@` and
-`legal@` at your domain (`src/lib/site.ts`), never personal addresses.
+**Role addresses (Zoho Mail).** The site lists `editors@`, `corrections@`, `privacy@` and
+`legal@` at your domain (`src/lib/site.ts`), never personal addresses. The site itself sends no
+email: the report form stores submissions in the database and only shows these addresses as links.
 
-4. Your domain → **Email → Email Routing**: turn it on, add and verify the inbox that should
-   receive the mail, and create a route for each of the four addresses. Cloudflare adds the
-   DNS records it needs.
+4. At zoho.com/mail, sign up for the free plan with your own domain and create the user `editors`.
+   Set its sender name to the publisher's name (The Record), not a person's, since the editors are
+   anonymous.
+5. Add `corrections`, `privacy` and `legal` as aliases of `editors` before changing any mail record,
+   so no mail to them is lost.
+6. In Cloudflare DNS, add Zoho's verification TXT record and its DKIM record, replace the MX records
+   with Zoho's (`mx.zoho.com` 10, `mx2.zoho.com` 20, `mx3.zoho.com` 50), and replace the SPF record with
+   `v=spf1 include:zohomail.com ~all`. Keep a single SPF record: two make the check fail. Turn
+   Cloudflare Email Routing off. A DMARC record is not set yet.
+7. Send a test to each of the four addresses, and one from `editors@` to an outside inbox, and check
+   that it passes SPF and DKIM.
+
+Mail is read in Zoho, on the web or in its phone app; the free plan neither forwards nor works with
+other mail apps.
 
 ## 5. The app (Vercel)
 

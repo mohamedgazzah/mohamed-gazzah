@@ -182,7 +182,7 @@ it surfaced a trade-off. Each says what was decided and why. Items marked
     your own copies. Restore was tested locally: row counts, the migration journal, triggers and
     policies all came back.
 45. **Role addresses follow the domain** (`editors@` and so on at the host of
-    `NEXT_PUBLIC_SITE_URL`); Cloudflare Email Routing forwards them for free.
+    `NEXT_PUBLIC_SITE_URL`); Cloudflare Email Routing forwarded them for free until December 29, 2026, when they became one free Zoho Mail mailbox (`editors@`, with the others as aliases) so the editors can send mail too.
 46. **Node.js 22** is pinned in `package.json` (`engines`), the version the tests ran on.
 
 ## Design (redesign, October 27, 2026)

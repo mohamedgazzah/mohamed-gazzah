@@ -14,7 +14,7 @@ export const SITE = {
   description:
     'A public, sourced record of anti-Muslim incidents in the United States, each linked to its sources and tracked through its legal outcome.',
   url: siteUrl,
-  /** Role addresses only. Never list personal emails. Forward them with Cloudflare Email Routing (docs/DEPLOY.md). */
+  /** Role addresses only. Never list personal emails. They are one Zoho Mail mailbox, editors@, with the others as aliases (docs/DEPLOY.md). */
   emails: {
     editors: `editors@${mail}`,
     corrections: `corrections@${mail}`,
